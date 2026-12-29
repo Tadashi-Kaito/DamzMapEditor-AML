@@ -21,10 +21,11 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 
 ## Katalog objek GTA SA
 
-- Katalog bawaan disimpan pada `catalog/gta_sa_objects.csv`: **9.930 model ID unik** dengan nama model asli, alias/kata kunci, dan sekitar 50 kelompok kategori.
-- Kategori bersarang ditampilkan sebagai jalur, misalnya `Buildings / Houses & Apartments` atau `Transportation / Roads & Bridges & Tunnels`.
+- Katalog bawaan disimpan pada `catalog/gta_sa_objects.csv`: **14.309 model ID unik** setelah menggabungkan 9.930 ID dari MTA Map Editor object browser dengan 4.379 ID tambahan dari definisi IDE retail GTA SA.
+- Data IDE mencakup section `objs`, `tobj`, dan `anim` dari 59 file IDE; kategori dikelompokkan menurut area dunia, interior, props, infrastruktur, detail level, dan bagian kendaraan. Definisi LOD/level-detail ikut dipertahankan sebagai entri terpisah bila ID-nya unik.
+- Total katalog terbagi ke **63 kategori**. Kategori bersarang ditampilkan sebagai jalur, misalnya `Buildings / Houses & Apartments`, `World / Los Santos`, dan `Interiors`.
 - Pencarian mencocokkan ID, nama tampilan, nama model/DFF, alias, kata kunci, dan kategori. Daftar menggunakan clipping agar hanya baris yang terlihat yang digambar setiap frame.
-- Sumber daftar: MTA Map Editor object browser `objects.xml`. Sumber tersebut tidak mencantumkan model LOD-only; karena itu angka 9.930 adalah jumlah ID unik pada katalog object browser, bukan klaim seluruh model internal/LOD di IDE retail.
+- Sumber data: MTA Map Editor object browser `objects.xml` serta retail GTA SA IDE definitions (branch `2.01` dari `Google61/gta3sa.app`). Karena beberapa ID terdefinisi ulang pada beberapa file IDE, katalog mempertahankan satu entri per ID dan menghindari duplikasi.
 - Salin file `catalog/gta_sa_objects.csv` dari artifact build ke `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/catalog/gta_sa_objects.csv`. Folder `catalog/` dibuat otomatis oleh plugin; file data harus ikut disalin sekali.
 
 Katalog tambahan tetap dapat dimasukkan melalui `catalog/custom.csv` dengan format:

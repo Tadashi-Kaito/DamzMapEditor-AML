@@ -87,8 +87,8 @@ int main() {
     Check(stockObjects.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
           "load the bundled GTA SA object catalog");
     const auto allStockObjects = stockObjects.Filter(1, "");
-    Check(allStockObjects.size() >= 9900,
-          "stock object catalog contains approximately ten thousand unique models");
+    Check(allStockObjects.size() >= 14000,
+          "stock object catalog includes the MTA browser and retail IDE model definitions");
 
     std::set<int32_t> uniqueObjectIds;
     for (const CatalogEntry& entry : allStockObjects) {
