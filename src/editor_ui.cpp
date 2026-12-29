@@ -894,6 +894,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             EntityType entityType = EntityType::Object;
             int32_t modelId = -1;
             std::string source;
+            int pendingIndex = -1;
             std::vector<size_t> visible;
             int current = -1;
         };
@@ -903,17 +904,28 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
             nav.typeFilter != state.catalogTypeFilter || nav.query != navQuery ||
             nav.category != navCategory || nav.entityType != ent->type ||
-            nav.modelId != ent->modelId || nav.source != ent->source) {
+            nav.modelId != ent->modelId || nav.source != ent->source ||
+            nav.pendingIndex != state.pendingCatalogIndex) {
             nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
             nav.current = -1;
-            for (size_t i = 0; i < nav.visible.size(); ++i) {
-                const CatalogEntry& item = catalog.All()[nav.visible[i]];
-                if (item.type == ent->type && item.modelId == ent->modelId &&
-                    item.source == ent->source) {
-                    nav.current = static_cast<int>(i);
-                    break;
+            if (state.pendingCatalogIndex >= 0) {
+                for (size_t i = 0; i < nav.visible.size(); ++i) {
+                    if (nav.visible[i] == static_cast<size_t>(state.pendingCatalogIndex)) {
+                        nav.current = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            if (nav.current < 0) {
+                for (size_t i = 0; i < nav.visible.size(); ++i) {
+                    const CatalogEntry& item = catalog.All()[nav.visible[i]];
+                    if (item.type == ent->type && item.modelId == ent->modelId &&
+                        item.source == ent->source) {
+                        nav.current = static_cast<int>(i);
+                        break;
+                    }
                 }
             }
             nav.catalog = &catalog;
@@ -924,64 +936,63 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             nav.entityType = ent->type;
             nav.modelId = ent->modelId;
             nav.source = ent->source;
+            nav.pendingIndex = state.pendingCatalogIndex;
         }
         const std::vector<size_t>& visible = nav.visible;
         const int current = nav.current;
 
-        // Stage 1: after spawning, show only model selection. The -/+ buttons
-        // cycle through the filtered catalog; the full-width button confirms it.
+        // Stage 1 is a dedicated model picker. Browsing changes only the
+        // pending catalog index; the live entity changes after the user taps Pilih.
         if (!state.transformControlsVisible) {
-            ImGui::TextColored(kAccent, "PILIH OBJEK");
-            ImGui::TextDisabled("Gunakan tombol - dan + untuk mencari model.");
-            const float arrowW = 64.0f * s;
-            if (TouchButton("-", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
-                !visible.empty() && cb.onCycleCatalog) {
+            ImGui::TextColored(kAccent, "PILIH MODEL");
+            const CatalogEntry* candidate = nullptr;
+            if (current >= 0 && !visible.empty())
+                candidate = &catalog.All()[visible[static_cast<size_t>(current)]];
+            if (candidate) {
+                ImGui::TextWrapped("%s", candidate->name.c_str());
+                ImGui::TextDisabled("Model ID: %d  |  %d / %zu",
+                                    candidate->modelId, current + 1, visible.size());
+            } else {
+                ImGui::TextDisabled("Tidak ada model yang cocok dengan filter.");
+            }
+
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            const float navW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+            ImGui::Spacing();
+            ImGui::BeginDisabled(!candidate || !cb.onCycleCatalog);
+            if (TouchButton("Sebelumnya", ImVec2(navW, 42.0f * s)) &&
+                current >= 0 && !visible.empty() && cb.onCycleCatalog) {
                 const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[prev]]);
             }
             ImGui::SameLine();
-            ImGui::BeginGroup();
-            ImGui::Text("%s", ent->label.c_str());
-            ImGui::TextDisabled("ID %d  |  %d / %zu", ent->modelId,
-                                current >= 0 ? current + 1 : 0, visible.size());
-            ImGui::EndGroup();
-            ImGui::SameLine();
-            if (TouchButton("+", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
-                !visible.empty() && cb.onCycleCatalog) {
+            if (TouchButton("Berikutnya", ImVec2(-1.0f, 42.0f * s)) &&
+                current >= 0 && !visible.empty() && cb.onCycleCatalog) {
                 const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[next]]);
             }
+            ImGui::EndDisabled();
 
             ImGui::Spacing();
             ImGui::Separator();
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.25f, 0.70f, 0.98f)));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-            if (TouchButton("GUNAKAN OBJEK INI", ImVec2(-1.0f, 42.0f * s))) {
-                state.transformControlsVisible = true;
+            ImGui::BeginDisabled(!candidate || !cb.onConfirmCatalogSelection);
+            if (TouchButton("PILIH", ImVec2(navW, 42.0f * s)) &&
+                cb.onConfirmCatalogSelection) {
+                cb.onConfirmCatalogSelection();
             }
-            ImGui::PopStyleColor(2);
             ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (TouchButton("CANCEL", ImVec2(-1.0f, 42.0f * s)) &&
+                cb.onCancelCatalogSelection) {
+                cb.onCancelCatalogSelection();
+            }
             ImGui::End();
             return;
         }
 
-        // Stage 2 starts immediately after catalog OKE. Keep quick model cycling
-        // available without requiring an intermediate "use this object" trigger.
+        // Stage 2 contains transform controls only; model browsing stays on
+        // the preceding dedicated picker screen.
         ImGui::TextColored(kAccent, "ATUR OBJEK");
-        const float navGap = ImGui::GetStyle().ItemSpacing.x;
-        const float navW = (ImGui::GetContentRegionAvail().x - navGap) * 0.5f;
-        if (current >= 0 && !visible.empty() && cb.onCycleCatalog) {
-            const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
-            const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
-            if (TouchButton("Objek sebelumnya", ImVec2(navW, 34.0f * s))) {
-                cb.onCycleCatalog(catalog.All()[visible[prev]]);
-            }
-            ImGui::SameLine();
-            if (TouchButton("Objek berikutnya", ImVec2(-1.0f, 34.0f * s))) {
-                cb.onCycleCatalog(catalog.All()[visible[next]]);
-            }
-        }
         ImGui::Text("%s", ent->label.c_str());
         ImGui::TextDisabled("Model ID: %d", ent->modelId);
         ImGui::Separator();
