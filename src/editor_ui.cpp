@@ -472,6 +472,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
 
     const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
+    if (state.selectedCatalogIndex >= 0 &&
+        static_cast<size_t>(state.selectedCatalogIndex) >= catalog.All().size()) {
+        state.selectedCatalogIndex = -1;
+    }
     ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
     if (!canSpawn) {
         ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
@@ -503,16 +507,38 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             const char* typeTag = entry.type == EntityType::Object ? "OBJ" : EntityTag(entry);
             std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%d",
                           typeTag, entry.modelId, entry.name.c_str(), row);
-            ImGui::BeginDisabled(!canSpawn);
-            const bool spawnPressed = ImGui::Button(label, ImVec2(-1.0f, btnH));
-            ImGui::EndDisabled();
-            if (spawnPressed && canSpawn && cb.onSpawnEntity) {
-                cb.onSpawnEntity(entry);
+            const int catalogIndex = static_cast<int>(cache.indices[static_cast<size_t>(row)]);
+            const bool selected = state.selectedCatalogIndex == catalogIndex;
+            if (ImGui::Selectable(label, selected, 0, ImVec2(0.0f, btnH))) {
+                state.selectedCatalogIndex = catalogIndex;
             }
         }
     }
     ImGui::EndDisabled();
     ImGui::EndChild();
+
+    // Selection is a separate stage: browsing only highlights an entry.
+    // Spawn and open the transform controls only after an explicit OKE tap.
+    const CatalogEntry* selectedEntry = nullptr;
+    if (state.selectedCatalogIndex >= 0 &&
+        static_cast<size_t>(state.selectedCatalogIndex) < catalog.All().size()) {
+        selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
+    }
+    ImGui::Separator();
+    if (selectedEntry) {
+        ImGui::TextColored(kAccent, "OBJEK DIPILIH");
+        ImGui::TextWrapped("[%s %d] %s",
+                           selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
+                           selectedEntry->modelId, selectedEntry->name.c_str());
+    } else {
+        ImGui::TextDisabled("Pilih objek dari daftar terlebih dahulu.");
+    }
+    ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
+    if (ImGui::Button("OKE - PASANG OBJEK", ImVec2(-1.0f, 42.0f * s))) {
+        cb.onSpawnEntity(*selectedEntry);
+        state.selectedCatalogIndex = -1;
+    }
+    ImGui::EndDisabled();
 }
 
 static void DrawEditTab(EditorState& state, float s) {
@@ -623,7 +649,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const int current = nav.current;
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
         const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
-        if (ImGui::Button("−", ImVec2(navW, 34.0f * s)) && current >= 0 &&
+        if (ImGui::Button("-", ImVec2(navW, 34.0f * s)) && current >= 0 &&
             !visible.empty() && cb.onCycleCatalog) {
             const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
             cb.onCycleCatalog(catalog.All()[visible[prev]]);
