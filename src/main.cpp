@@ -3,15 +3,19 @@
 #include "editor_ui.h"
 #include "map_storage.h"
 
+#include <algorithm>
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
-#include <mutex>
-#include <sys/stat.h>
-#include <vector>
+#include <cstdarg>
+#include <cstdio>
+#include <ctime>
 #include <dlfcn.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <mutex>
+#include <sys/stat.h>
+#include <vector>
 
 #if DAMZ_HAS_AML
 #include <mod/amlmod.h>
@@ -31,15 +35,53 @@ namespace {
 constexpr const char* kDataRootPrimary = "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
 constexpr const char* kDataRootFallback = "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
 
+constexpr int kTouchRelease = 1;
+constexpr int kTouchPush    = 2;
+constexpr int kTouchMove    = 3;
+
+struct QueuedTouch {
+    int action; // 0 = down, 1 = up, 2 = move
+    float x;
+    float y;
+};
+
 static EditorState g_state;
 static EntityCatalog g_catalog;
 static EditorUiCallbacks g_callbacks;
 static std::mutex g_stateMutex;
+static std::mutex g_touchMutex;
+static std::vector<QueuedTouch> g_touchQueue;
+static std::string g_logPath;
+
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
 static void* g_origTouchEvent = nullptr;
 static bool g_imguiReady = false;
 static std::atomic<int64_t> g_lastGameTickMs{0};
+static std::atomic<bool> g_overlayVisible{false};
+static std::atomic<bool> g_wantCaptureMouse{false};
+
+static void WriteLog(const char* fmt, ...) {
+    char msg[512];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(msg, sizeof(msg), fmt, args);
+    va_end(args);
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", msg);
+
+    if (g_logPath.empty()) return;
+    FILE* f = std::fopen(g_logPath.c_str(), "a");
+    if (!f) return;
+
+    std::time_t now = std::time(nullptr);
+    std::tm tmBuf {};
+    localtime_r(&now, &tmBuf);
+    char ts[32];
+    std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
+    std::fprintf(f, "[%s] %s\n", ts, msg);
+    std::fclose(f);
+}
 
 static int64_t NowMs() {
     using namespace std::chrono;
@@ -58,7 +100,6 @@ static void InitDataDirectories() {
     EnsureDir(g_state.dataRoot + "/catalog");
     EnsureDir(g_state.dataRoot + "/icons");
 
-    // Fallback check when using unprotected Android data directory
     struct stat st {};
     if (stat((g_state.dataRoot + "/maps").c_str(), &st) != 0) {
         g_state.dataRoot = kDataRootFallback;
@@ -68,6 +109,7 @@ static void InitDataDirectories() {
         EnsureDir(g_state.dataRoot + "/catalog");
         EnsureDir(g_state.dataRoot + "/icons");
     }
+    g_logPath = g_state.dataRoot + "/DamzMapEditor.log";
 }
 
 static void RefreshSlotList() {
@@ -101,8 +143,10 @@ static void SetupCallbacks() {
         std::string err;
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
             g_state.lastStatus = "Loaded slot " + std::to_string(slot);
+            WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
         } else {
             g_state.lastStatus = err;
+            WriteLog("Load slot %d failed: %s", slot, err.c_str());
         }
         RefreshSlotList();
     };
@@ -111,8 +155,10 @@ static void SetupCallbacks() {
         std::string err;
         if (SaveSlotAtomic(g_state.dataRoot + "/maps", slot, g_state.entities, &err)) {
             g_state.lastStatus = "Saved slot " + std::to_string(slot);
+            WriteLog("Saved slot %d atomically.", slot);
         } else {
             g_state.lastStatus = err;
+            WriteLog("Save slot %d failed: %s", slot, err.c_str());
         }
         RefreshSlotList();
     };
@@ -126,6 +172,7 @@ static void SetupCallbacks() {
             g_state.railTab = RailTab::Catalog;
         }
         g_state.lastStatus = "Unloaded slot " + std::to_string(slot);
+        WriteLog("Unloaded slot %d.", slot);
         RefreshSlotList();
     };
 
@@ -144,6 +191,9 @@ static void SetupCallbacks() {
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Editing " + ent.label;
+        WriteLog("Spawned %s [%d] as (S%d:#%llu).",
+                 ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
+                 static_cast<unsigned long long>(ent.key.uid));
         RefreshSlotList();
     };
 
@@ -151,8 +201,10 @@ static void SetupCallbacks() {
         std::string err;
         if (SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
             g_state.lastStatus = "Saved transform (OK)";
+            WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
         } else {
             g_state.lastStatus = err;
+            WriteLog("Transform OK save failed: %s", err.c_str());
         }
         g_state.backup.valid = false;
         g_state.uiMode = UiMode::Rail;
@@ -172,6 +224,7 @@ static void SetupCallbacks() {
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Catalog;
         g_state.lastStatus = "Transform reverted (Cancel)";
+        WriteLog("Transform cancelled and reverted.");
     };
 
     g_callbacks.onDeleteSelected = []() {
@@ -186,10 +239,31 @@ static void SetupCallbacks() {
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
             g_state.lastStatus = "Entity removed";
+            WriteLog("Deleted entity (S%d:#%llu).", target.ownerSlot,
+                     static_cast<unsigned long long>(target.uid));
             RefreshSlotList();
         }
     };
 }
+
+#if DAMZ_HAS_IMGUI
+static void FlushTouchQueue() {
+    std::vector<QueuedTouch> batch;
+    {
+        std::lock_guard<std::mutex> lock(g_touchMutex);
+        if (g_touchQueue.empty()) return;
+        batch.swap(g_touchQueue);
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    for (const QueuedTouch& ev : batch) {
+        io.AddMousePosEvent(ev.x, ev.y);
+        if (ev.action == 0) io.AddMouseButtonEvent(0, true);
+        else if (ev.action == 1) io.AddMouseButtonEvent(0, false);
+    }
+}
+#endif
 
 static void HookedGameProcess() {
     if (g_origGameProcess) {
@@ -201,6 +275,7 @@ static void HookedGameProcess() {
 static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
     const int64_t lastTick = g_lastGameTickMs.load(std::memory_order_relaxed);
     const bool inGame = (lastTick > 0) && (NowMs() - lastTick <= 350);
+    g_overlayVisible.store(inGame, std::memory_order_relaxed);
 
 #if DAMZ_HAS_IMGUI
     EGLint w = 0, h = 0;
@@ -213,16 +288,19 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             ImGui::CreateContext();
             ImGuiIO& io = ImGui::GetIO();
             io.IniFilename = nullptr;
+            io.LogFilename = nullptr;
             io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
-            io.FontGlobalScale = 1.5f;
+            io.FontGlobalScale = 1.55f;
             ApplyEditorTheme(1.0f);
             ImGui_ImplOpenGL3_Init("#version 300 es");
             g_imguiReady = true;
+            WriteLog("Dear ImGui initialized (%dx%d).", w, h);
         }
 
         ImGuiIO& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(static_cast<float>(w), static_cast<float>(h));
         io.DeltaTime = 1.0f / 60.0f;
+        FlushTouchQueue();
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
@@ -233,7 +311,10 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
                             static_cast<float>(w), static_cast<float>(h), io.DeltaTime);
         }
         ImGui::Render();
+        g_wantCaptureMouse.store(io.WantCaptureMouse, std::memory_order_relaxed);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    } else if (!inGame) {
+        g_wantCaptureMouse.store(false, std::memory_order_relaxed);
     }
 #endif
 
@@ -244,16 +325,23 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
 }
 
 static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
-#if DAMZ_HAS_IMGUI
-    if (g_imguiReady && fingerId == 0) {
-        ImGuiIO& io = ImGui::GetIO();
-        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-        io.AddMousePosEvent(static_cast<float>(x), static_cast<float>(y));
-        if (type == 2) io.AddMouseButtonEvent(0, true);
-        else if (type == 1) io.AddMouseButtonEvent(0, false);
-        if (io.WantCaptureMouse) return;
+    if (g_overlayVisible.load(std::memory_order_relaxed) && fingerId == 0) {
+        int action = -1;
+        if (type == kTouchPush) action = 0;
+        else if (type == kTouchRelease) action = 1;
+        else if (type == kTouchMove) action = 2;
+
+        if (action >= 0) {
+            std::lock_guard<std::mutex> lock(g_touchMutex);
+            if (g_touchQueue.size() < 64) {
+                g_touchQueue.push_back(QueuedTouch{ action, static_cast<float>(x), static_cast<float>(y) });
+            }
+            if (g_wantCaptureMouse.load(std::memory_order_relaxed)) {
+                return;
+            }
+        }
     }
-#endif
+
     if (g_origTouchEvent) {
         reinterpret_cast<void (*)(int, int, int, int)>(g_origTouchEvent)(type, fingerId, x, y);
     }
@@ -271,14 +359,18 @@ ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
-    g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
+    const bool loadedCustom = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
     SetupCallbacks();
     RefreshSlotList();
+
+    WriteLog("OnModLoad ready (root=%s, customCatalog=%d, entries=%zu).",
+             g_state.dataRoot.c_str(), loadedCustom ? 1 : 0, g_catalog.All().size());
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
     if (swapAddr && aml) {
         aml->Hook(swapAddr, reinterpret_cast<void*>(&HookedEglSwapBuffers), &g_origEglSwapBuffers);
+        WriteLog("Hooked eglSwapBuffers.");
     }
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
@@ -286,12 +378,15 @@ ON_MOD_LOAD() {
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
             aml->Hook(reinterpret_cast<void*>(procAddr), reinterpret_cast<void*>(&HookedGameProcess), &g_origGameProcess);
+            WriteLog("Hooked CGame::Process().");
         }
         const uintptr_t touchAddr = aml->GetSym(gameLib, "_Z14AND_TouchEventiiii");
         if (touchAddr) {
             aml->Hook(reinterpret_cast<void*>(touchAddr), reinterpret_cast<void*>(&HookedAndTouchEvent), &g_origTouchEvent);
+            WriteLog("Hooked AND_TouchEvent.");
         }
+    } else {
+        WriteLog("WARN: libGTASA.so not found.");
     }
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "DamzMapEditor64 ready (root=%s)", g_state.dataRoot.c_str());
 }
 #endif

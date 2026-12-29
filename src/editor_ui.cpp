@@ -4,11 +4,12 @@
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace damz::mapedit {
 namespace {
 
-const ImVec4 kBg        = ImVec4(0.063f, 0.067f, 0.086f, 0.95f); // #101116
+const ImVec4 kBg        = ImVec4(0.063f, 0.067f, 0.086f, 0.96f); // #101116
 const ImVec4 kCard      = ImVec4(0.094f, 0.102f, 0.129f, 1.00f); // #181A21
 const ImVec4 kCardHover = ImVec4(0.122f, 0.133f, 0.173f, 1.00f); // #1F222C
 const ImVec4 kBorder    = ImVec4(0.153f, 0.165f, 0.212f, 1.00f); // #272A36
@@ -17,6 +18,21 @@ const ImVec4 kDanger    = ImVec4(0.937f, 0.267f, 0.267f, 1.00f); // #EF4444
 const ImVec4 kSuccess   = ImVec4(0.176f, 0.831f, 0.749f, 1.00f); // #2DD4BF
 const ImVec4 kText      = ImVec4(0.953f, 0.957f, 0.965f, 1.00f);
 const ImVec4 kMuted     = ImVec4(0.510f, 0.537f, 0.608f, 1.00f);
+
+static const char* VehicleClassTag(VehicleClass cls) {
+    switch (cls) {
+        case VehicleClass::Boat: return "BOAT";
+        case VehicleClass::Plane: return "PLANE";
+        case VehicleClass::Heli: return "HELI";
+        default: return "LAND";
+    }
+}
+
+static const char* EntityTag(const CatalogEntry& e) {
+    if (e.type == EntityType::Actor) return "ACT";
+    if (e.type == EntityType::Vehicle) return VehicleClassTag(e.vehicleClass);
+    return "OBJ";
+}
 
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
@@ -38,33 +54,60 @@ static bool DrawSegTab(const char* label, bool selected) {
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb) {
     ImGui::TextColored(kMuted, "Active Slot");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SetNextItemWidth(92.0f);
     ImGui::InputInt("##slot_in", &state.activeSlot);
     if (state.activeSlot < 0) state.activeSlot = 0;
 
-    if (ImGui::Button("Load", ImVec2(-1.0f, 34.0f)) && cb.onLoadSlot) {
+    if (ImGui::Button("Load Slot", ImVec2(-1.0f, 36.0f)) && cb.onLoadSlot) {
         cb.onLoadSlot(state.activeSlot);
     }
-    if (ImGui::Button("Save Atomic", ImVec2(-1.0f, 34.0f)) && cb.onSaveSlot) {
+    if (ImGui::Button("Save Atomic", ImVec2(-1.0f, 36.0f)) && cb.onSaveSlot) {
         cb.onSaveSlot(state.activeSlot);
     }
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.09f, 0.12f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    if (ImGui::Button("Unload Slot", ImVec2(-1.0f, 32.0f)) && cb.onUnloadSlot) {
+    if (ImGui::Button("Unload Slot", ImVec2(-1.0f, 34.0f)) && cb.onUnloadSlot) {
         cb.onUnloadSlot(state.activeSlot);
     }
     ImGui::PopStyleColor(2);
 
     ImGui::Separator();
+    ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
     ImGui::TextColored(kMuted, "Slots (%zu)", state.slots.size());
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "slot_%d (%zu)%s",
+        std::snprintf(buf, sizeof(buf), "mapping_%d.json (%zu)%s",
                       info.slot, info.entityCount, info.dirty ? "*" : "");
         if (ImGui::Selectable(buf, state.activeSlot == info.slot)) {
             state.activeSlot = info.slot;
         }
     }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "Entities in Slot %d", state.activeSlot);
+    size_t shown = 0;
+    for (MapEntity& e : state.entities) {
+        if (e.key.ownerSlot != state.activeSlot) continue;
+        char label[128];
+        std::snprintf(label, sizeof(label), "#%llu [%d] %s##ent_%llu",
+                      static_cast<unsigned long long>(e.key.uid),
+                      e.modelId,
+                      e.label.c_str(),
+                      static_cast<unsigned long long>(e.key.uid));
+        if (ImGui::Button(label, ImVec2(-1.0f, 32.0f))) {
+            state.hasSelection = true;
+            state.selectedKey = e.key;
+            state.backup = { true, e.key, e.pos, e.rot, e.scale };
+            state.uiMode = UiMode::Gizmo;
+            state.lastStatus = "Editing " + e.label;
+        }
+        ++shown;
+    }
+    if (shown == 0) {
+        ImGui::TextColored(kMuted, "  (empty)");
+    }
+    ImGui::EndChild();
 }
 
 static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb) {
@@ -84,9 +127,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::BeginChild("##cat_list", ImVec2(0, 0), false);
     for (size_t i = 0; i < filtered.size(); ++i) {
         const CatalogEntry& e = filtered[i];
-        char label[128];
-        std::snprintf(label, sizeof(label), "[%d] %s##cat_%zu", e.modelId, e.name.c_str(), i);
-        if (ImGui::Button(label, ImVec2(-1.0f, 34.0f)) && cb.onSpawnEntity) {
+        char label[160];
+        std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%zu",
+                      EntityTag(e), e.modelId, e.name.c_str(), i);
+        if (ImGui::Button(label, ImVec2(-1.0f, 36.0f)) && cb.onSpawnEntity) {
             cb.onSpawnEntity(e);
         }
     }
@@ -99,8 +143,16 @@ static void DrawEditTab(EditorState& state) {
     ImGui::SliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
     ImGui::Spacing();
-    ImGui::TextColored(kMuted, "Entities in world: %zu", state.entities.size());
-    ImGui::TextColored(kMuted, "Status: %s", state.lastStatus.c_str());
+    ImGui::Separator();
+    ImGui::TextColored(kMuted, "World Entities: %zu", state.entities.size());
+    ImGui::TextColored(kMuted, "Active Slot: %d", state.activeSlot);
+    ImGui::TextColored(kMuted, "Coord Space: world");
+    ImGui::Spacing();
+    ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Hide UI (Tap edge to open)", ImVec2(-1.0f, 32.0f))) {
+        state.uiMode = UiMode::Chip;
+    }
 }
 
 static void DrawTransformGizmo(EditorState& state, const EditorUiCallbacks& cb, float displayW, float displayH) {
@@ -111,8 +163,9 @@ static void DrawTransformGizmo(EditorState& state, const EditorUiCallbacks& cb, 
         return;
     }
 
-    const float w = std::min(displayW * 0.42f, 320.0f);
-    const float h = 236.0f;
+    const bool isActor = (ent->type == EntityType::Actor);
+    const float w = std::min(displayW * 0.44f, 340.0f);
+    const float h = isActor ? 320.0f : 244.0f;
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 14.0f, displayH - h - 14.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
@@ -132,23 +185,38 @@ static void DrawTransformGizmo(EditorState& state, const EditorUiCallbacks& cb, 
         ImGui::DragFloat("Scale", &ent->scale, 0.05f, 0.1f, 10.0f);
         ImGui::SliderFloat("Speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
+        if (isActor) {
+            ImGui::Separator();
+            char dictBuf[64] = {};
+            char nameBuf[64] = {};
+            std::strncpy(dictBuf, ent->anim.dict.c_str(), sizeof(dictBuf) - 1);
+            std::strncpy(nameBuf, ent->anim.name.c_str(), sizeof(nameBuf) - 1);
+            if (ImGui::InputText("Anim Dict", dictBuf, sizeof(dictBuf))) {
+                ent->anim.dict = dictBuf;
+            }
+            if (ImGui::InputText("Anim Name", nameBuf, sizeof(nameBuf))) {
+                ent->anim.name = nameBuf;
+            }
+            ImGui::Checkbox("Loop Anim", &ent->anim.loop);
+        }
+
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.11f, 0.35f, 0.31f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-        if (ImGui::Button("OK", ImVec2(90.0f, 36.0f)) && cb.onTransformOk) {
+        if (ImGui::Button("OK", ImVec2(96.0f, 38.0f)) && cb.onTransformOk) {
             cb.onTransformOk();
         }
         ImGui::PopStyleColor(2);
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, kCardHover);
-        if (ImGui::Button("Cancel", ImVec2(90.0f, 36.0f)) && cb.onTransformCancel) {
+        if (ImGui::Button("Cancel", ImVec2(96.0f, 38.0f)) && cb.onTransformCancel) {
             cb.onTransformCancel();
         }
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.10f, 0.13f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (ImGui::Button("Del", ImVec2(-1.0f, 36.0f)) && cb.onDeleteSelected) {
+        if (ImGui::Button("Del", ImVec2(-1.0f, 38.0f)) && cb.onDeleteSelected) {
             cb.onDeleteSelected();
         }
         ImGui::PopStyleColor(2);
@@ -198,7 +266,7 @@ void DrawMapEditorUi(EditorState& state,
     // Compact right-edge Chip to open the Tall Right Rail
     if (state.uiMode == UiMode::Chip) {
         ImGui::SetNextWindowPos(ImVec2(displayW - 96.0f, displayH * 0.42f), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(84.0f, 44.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(84.0f, 46.0f), ImGuiCond_Always);
         const ImGuiWindowFlags flags =
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -215,7 +283,7 @@ void DrawMapEditorUi(EditorState& state,
 
     // Tall Right Rail (vertical slim panel sliding from right edge)
     if (state.railSlideProgress > 0.02f) {
-        const float railW = std::min(displayW * 0.30f, 250.0f);
+        const float railW = std::min(displayW * 0.32f, 268.0f);
         const float railH = displayH - 24.0f;
         const float xPos = displayW - (railW + 12.0f) * state.railSlideProgress;
 
@@ -226,10 +294,10 @@ void DrawMapEditorUi(EditorState& state,
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
         if (ImGui::Begin("##DamzRightRail", nullptr, flags)) {
-            ImGui::Text("MAP");
+            ImGui::Text("DAMZ MAP");
             ImGui::SameLine();
             ImGui::SetCursorPosX(railW - 44.0f);
-            if (ImGui::Button("X", ImVec2(28.0f, 24.0f))) {
+            if (ImGui::Button("X", ImVec2(28.0f, 26.0f))) {
                 state.uiMode = UiMode::Chip;
             }
 
