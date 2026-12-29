@@ -505,7 +505,7 @@ static void FlushWorldCommands() {
                 g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
             } else if (c.type == EntityType::Actor) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = "Ped gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
+                g_state.lastStatus = "Aktor gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
             } else if (c.type == EntityType::Vehicle) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
