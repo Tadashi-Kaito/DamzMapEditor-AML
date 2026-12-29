@@ -113,6 +113,28 @@ int main() {
     }
     Check(!LoadSlotIntoWorld(mapsDir, 1, loaded, &nextUid, &error), "malformed JSON is rejected");
     Check(loaded.size() == before && loaded[0].key.ownerSlot == 3, "failed load preserves memory");
+
+    {
+        std::ofstream incomplete(MakeSlotPath(mapsDir, 9), std::ios::binary | std::ios::trunc);
+        incomplete << "{\\"slot\\":9,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"object\\",\\"pos\\":[0,0,0],\\"rot\\":[0,0,0]}]}";
+    }
+    Check(!LoadSlotIntoWorld(mapsDir, 9, loaded, &nextUid, &error),
+          "entity without model_id is rejected");
+    Check(loaded.size() == before, "missing required entity field does not mutate loaded world");
+    {
+        std::ofstream invalidAnim(MakeSlotPath(mapsDir, 10), std::ios::binary | std::ios::trunc);
+        invalidAnim << "{\\"slot\\":10,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"actor\\",\\"model_id\\":280,\\"pos\\":[0,0,0],\\"rot\\":[0,0,0],\\"anim\\":{\\"dict\\":false}}]}";
+    }
+    Check(!LoadSlotIntoWorld(mapsDir, 10, loaded, &nextUid, &error),
+          "actor animation fields with wrong JSON types are rejected");
+    {
+        std::ofstream legacyScale(MakeSlotPath(mapsDir, 11), std::ios::binary | std::ios::trunc);
+        legacyScale << "{\\"slot\\":11,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"object\\",\\"model_id\\":1225,\\"pos\\":[0,0,0],\\"rot\\":[0,0,0]}]}";
+    }
+    Check(LoadSlotIntoWorld(mapsDir, 11, loaded, &nextUid, &error),
+          "older mapping entities without optional scale remain compatible");
+    Check(loaded.back().scale == 1.0f, "missing legacy scale defaults to one");
+    UnloadSlotFromWorld(11, loaded);
     {
         std::ofstream tmp(MakeSlotPath(mapsDir, 7) + ".tmp"); tmp << "{}";
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
@@ -127,6 +149,9 @@ int main() {
     std::remove(MakeNamedSlotPath(mapsDir, longSuggestion).c_str());
     std::remove((MakeSlotPath(mapsDir, 7) + ".tmp").c_str());
     std::remove((MakeSlotPath(mapsDir, 8) + ".bak").c_str());
+    std::remove(MakeSlotPath(mapsDir, 9).c_str());
+    std::remove(MakeSlotPath(mapsDir, 10).c_str());
+    std::remove(MakeSlotPath(mapsDir, 11).c_str());
     ::rmdir(mapsDir.c_str());
     ::rmdir(root);
     std::cout << "map_storage_tests: PASS\n";
