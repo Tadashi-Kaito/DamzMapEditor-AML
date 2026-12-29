@@ -76,7 +76,7 @@ using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using CWorldAddRemoveFn     = void (*)(void*);
 using SetPosnFn             = void (*)(void*, float, float, float);
 using SetOrientationFn      = void (*)(void*, float, float, float);
-using UpdateEntityFn        = void (*)(void*);
+using UpdateEntityFn        = void (*)(void*);\nusing SetObjectScaleFn      = void (*)(void*, float);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -107,7 +107,7 @@ static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static SetPosnFn             g_setPosn = nullptr;
 static SetOrientationFn      g_setOrientation = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
-static UpdateEntityFn        g_updateRW = nullptr;
+static UpdateEntityFn        g_updateRW = nullptr;\nstatic SetObjectScaleFn      g_setObjectScale = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -178,7 +178,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
     g_worldCmdQueue.push_back(cmd);
 }
 
-static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot) {
+static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot, float scale, bool isObject) {
     if (!gameEnt) return;
     if (g_setPosn) {
         g_setPosn(gameEnt, pos.x, pos.y, pos.z);
@@ -239,12 +239,12 @@ static void FlushWorldCommands() {
             void* gameEnt = nullptr;
             if (c.type == EntityType::Object) {
                 if (g_cobjectCreate) {
-                    gameEnt = g_cobjectCreate(c.modelId, false);
+                    gameEnt = g_cobjectCreate(c.modelId, true);
                 } else if (g_cobjectCreateSimple) {
                     gameEnt = g_cobjectCreateSimple(c.modelId);
                 }
                 if (gameEnt && g_worldAdd) {
-                    ApplyEntityTransform(gameEnt, spawnPos, c.rot);
+                    ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
                     g_worldAdd(gameEnt);
                     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
                     WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
@@ -263,7 +263,7 @@ static void FlushWorldCommands() {
                 if (g_createCarForScript) {
                     gameEnt = g_createCarForScript(c.modelId, spawnPos, 1);
                     if (gameEnt) {
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot);
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
                         WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     } else {
@@ -298,7 +298,7 @@ static void FlushWorldCommands() {
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end() && it->second) {
-                ApplyEntityTransform(it->second, c.pos, c.rot);
+                ApplyEntityTransform(it->second, c.pos, c.rot, c.scale, c.type == EntityType::Object);
             }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
@@ -725,7 +725,7 @@ ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
-    const bool loadedStockObjects = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
+    const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();\n    const bool loadedExternalCatalog = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
     SetupCallbacks();
     RefreshSlotList();
