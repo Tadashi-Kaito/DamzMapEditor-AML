@@ -20,6 +20,8 @@ struct EditorUiCallbacks {
     std::function<bool(const char* mappingName)> onNewSlot;
     std::function<void(const CatalogEntry& entry)> onSpawnEntity;
     std::function<void(const CatalogEntry& entry)> onCycleCatalog;
+    std::function<void()> onConfirmCatalogSelection;
+    std::function<void()> onCancelCatalogSelection;
     std::function<void(const MapEntity& entity)> onTransformChanged;
     std::function<void()> onTransformOk;
     std::function<void()> onTransformCancel;
