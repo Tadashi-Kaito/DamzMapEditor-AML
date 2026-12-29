@@ -1225,7 +1225,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::PopStyleColor(2);
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.14f, 0.16f, 0.21f, 1.0f), btnAlpha));
-        if (TouchButton("Batal", ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel) cb.onTransformCancel();
+        const char* cancelLabel = ent->pendingPlacement ? "Batal - Hapus Baru" : "Batal";
+        if (TouchButton(cancelLabel, ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel)
+            cb.onTransformCancel();
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
