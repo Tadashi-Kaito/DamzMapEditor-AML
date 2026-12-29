@@ -201,9 +201,13 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             if (!(it->key == cmd.key)) continue;
             if (it->cmd == WorldCmdType::Delete) return;
             if (it->cmd == WorldCmdType::Spawn) {
+                const bool positionEdited =
+                    it->pos.x != cmd.pos.x || it->pos.y != cmd.pos.y ||
+                    it->pos.z != cmd.pos.z;
                 it->pos = cmd.pos;
                 it->rot = cmd.rot;
                 it->scale = cmd.scale;
+                if (positionEdited) it->snapToGround = false;
                 return;
             }
             if (it->cmd == WorldCmdType::UpdateTransform) {
