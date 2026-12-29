@@ -152,10 +152,15 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
 
+    ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
     if (ImGui::Button("Unload active slot", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
+    ImGui::EndDisabled();
+    if (IsSlotDirty(state, state.activeSlot)) {
+        ImGui::TextColored(kDanger, "Perubahan belum disimpan. Simpan sebelum Unload atau Load ulang.");
+    }
 
     ImGui::Spacing();
     ImGui::Separator();
