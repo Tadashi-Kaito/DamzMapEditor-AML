@@ -12,7 +12,7 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 - Parser JSON ringan tanpa library eksternal, dengan validasi data world dan slot.
 - Entitas: 14.309 objek stock, 299 model Actor/Ped dari PEDS.IDE (ID 0-299), dan 212 kendaraan stock (ID 400-611, termasuk mobil, motor, sepeda, boat, heli, pesawat, kereta, dan trailer). Ped menyimpan metadata ePedType untuk proses spawn.
 
-Data perangkat: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/`
+Data perangkat utama: `/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/` (fallback: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/`).
 - `maps/` — file JSON hasil mapping, memakai nama yang diberikan saat membuat mapping (contoh `Kota_Bandung.json`).
 - `SA-MP/models/` — aset model SA-MP (.dff).
 - `SA-MP/textures/` — aset tekstur SA-MP (.txd).
