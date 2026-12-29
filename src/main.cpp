@@ -891,9 +891,12 @@ static void FlushWorldCommands() {
             // Ordinary models can still be requested/created if the optional
             // streaming-info table is unavailable; special peds need it for
             // reserving their dedicated 290..299 slot.
+            // Queue requests only. GTA's own CStreaming::Update calls
+            // LoadRequestedModels() once per frame; LoadAllRequestedModels()
+            // is synchronous and can block the game thread on disk I/O.
             const bool streamingHooksReady = modelIdValid &&
-                (specialActor ? (g_requestSpecialChar && g_loadAllModels && g_streamingInfoArray)
-                              : (g_requestModel && g_loadAllModels));
+                (specialActor ? (g_requestSpecialChar && g_streamingInfoArray)
+                              : (g_requestModel != nullptr));
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
             // Creation functions own their pool allocation. Pointer validators and
             // pool globals are for safe cleanup/diagnostics, not first-time creation.
@@ -951,17 +954,13 @@ static void FlushWorldCommands() {
                     g_requestSpecialChar(specialSlot, specialActorName.c_str(),
                                          kSpecialActorRequestFlags);
                     c.specialRequestIssued = true;
-                    WriteLog("ACTOR_STAGE after-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d.",
-                             c.modelId, specialSlot, effectiveModelId);
-                    // RequestSpecialChar queues the model; flush the priority
-                    // request before testing the special model's streaming state.
-                    WriteLog("ACTOR_STAGE before-LoadAllRequestedModels specialSlot=%d priorityOnly=1.",
-                             specialSlot);
-                    g_loadAllModels(true);
-                    WriteLog("ACTOR_STAGE after-LoadAllRequestedModels specialSlot=%d status=%u loaded=%d.",
-                             specialSlot,
+                    // Do not synchronously flush streaming here. The native
+                    // game loop advances this priority request via
+                    // CStreaming::Update -> LoadRequestedModels on later frames.
+                    WriteLog("ACTOR_STAGE special-request-queued sourceModel=%d slot=%d effectiveModel=%d status=%u cdSize=%u.",
+                             c.modelId, specialSlot, effectiveModelId,
                              static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status),
-                             IsStreamingModelLoaded(effectiveModelId) ? 1 : 0);
+                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].cdSize));
                 }
 
                 const unsigned status = static_cast<unsigned>(
@@ -1001,16 +1000,15 @@ static void FlushWorldCommands() {
                     WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d.",
                              static_cast<int>(c.type), c.modelId);
                     g_requestModel(c.modelId, kStreamingRequestFlags);
-                    g_loadAllModels(false);
                     c.modelRequestIssued = true;
                     if (g_streamingInfoArray) {
-                        WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u loaded=%d.",
-                                 static_cast<int>(c.type), c.modelId,
+                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x status=%u cdSize=%u.",
+                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags,
                                  static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                                 IsStreamingModelLoaded(c.modelId) ? 1 : 0);
+                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
                     } else {
-                        WriteLog("MODEL_STAGE streaming-info-unavailable type=%d model=%d; continuing after LoadAllRequestedModels.",
-                                 static_cast<int>(c.type), c.modelId);
+                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x; no status table, constructor fallback enabled.",
+                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
                     }
                 }
 
@@ -1043,9 +1041,9 @@ static void FlushWorldCommands() {
                              static_cast<int>(c.type), c.modelId,
                              static_cast<unsigned>(c.modelLoadAttempts));
                 } else {
-                    // Last-resort path: the game loader was asked to finish the
-                    // model, but without a status table there is no safe way to
-                    // poll it. Let the game-owned constructor report success/failure.
+                    // Last-resort path: the request was queued for the native
+                    // per-frame streaming loop, but without a status table there
+                    // is no safe way to poll it. Let the game-owned constructor report success/failure.
                     WriteLog("MODEL_STAGE no-status-table type=%d model=%d; attempting constructor.",
                              static_cast<int>(c.type), c.modelId);
                 }
