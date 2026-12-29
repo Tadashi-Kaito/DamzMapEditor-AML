@@ -135,9 +135,25 @@ int main() {
           "older mapping entities without optional scale remain compatible");
     Check(loaded.back().scale == 1.0f, "missing legacy scale defaults to one");
     UnloadSlotFromWorld(11, loaded);
+    {
+        std::ofstream unicodeMap(MakeSlotPath(mapsDir, 12), std::ios::binary | std::ios::trunc);
+        unicodeMap << R"json({"slot":12,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"label":"\\u0042andung","pos":[0,0,0],"rot":[0,0,0]}]})json";
+    }
+    Check(LoadSlotIntoWorld(mapsDir, 12, loaded, &nextUid, &error),
+          "valid Unicode JSON escapes are accepted");
+    Check(loaded.back().label == "Bandung", "Unicode JSON escapes decode to UTF-8 text");
+    UnloadSlotFromWorld(12, loaded);
+    {
+        std::ofstream badNumber(MakeSlotPath(mapsDir, 13), std::ios::binary | std::ios::trunc);
+        badNumber << R"json({"slot":13,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"pos":[01,0,0],"rot":[0,0,0]}]})json";
+    }
+    Check(!LoadSlotIntoWorld(mapsDir, 13, loaded, &nextUid, &error),
+          "invalid leading-zero JSON numbers are rejected");
     std::remove(MakeSlotPath(mapsDir, 9).c_str());
     std::remove(MakeSlotPath(mapsDir, 10).c_str());
     std::remove(MakeSlotPath(mapsDir, 11).c_str());
+    std::remove(MakeSlotPath(mapsDir, 12).c_str());
+    std::remove(MakeSlotPath(mapsDir, 13).c_str());
     {
         std::ofstream tmp(MakeSlotPath(mapsDir, 7) + ".tmp"); tmp << "{}";
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
