@@ -229,6 +229,7 @@ static void** g_pedIntelligencePoolGlobal = nullptr;
 static void** g_taskPoolGlobal = nullptr;
 static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
+static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -804,17 +805,31 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
 }
 
 static void RefreshStreamingInfoPointer() {
-    // ms_aInfoForModel is exported as the address of the static table itself.
-    // It is NOT a pointer variable: dereferencing symbolAddress reads the first
-    // 8 bytes of CStreamingInfo[0] as a pointer (normally null), which leaves
-    // every spawn request waiting forever.
     if (!g_streamingInfoSymbolAddress) return;
+
+    // The stock 2.10 symbol is the static CStreamingInfo array. Some adjusted
+    // builds can redirect the active table, so prefer CStreamingInfo's runtime
+    // array-base pointer whenever the game has populated it.
     const auto* current = reinterpret_cast<const StreamingInfoLayout*>(
         g_streamingInfoSymbolAddress);
+    const char* source = "CStreaming::ms_aInfoForModel";
+
+    if (g_streamingInfoArrayBaseSymbolAddress) {
+        const auto* runtimeBase =
+            *reinterpret_cast<const StreamingInfoLayout* const*>(
+                g_streamingInfoArrayBaseSymbolAddress);
+        if (runtimeBase) {
+            current = runtimeBase;
+            source = "CStreamingInfo::ms_pArrayBase";
+        }
+    }
+
     if (current != g_streamingInfoArray) {
         g_streamingInfoArray = current;
-        WriteLog("Streaming info table bound directly (symbol=%p array=%p).",
+        WriteLog("Streaming info table bound (source=%s symbol=%p baseSymbol=%p array=%p).",
+                 source,
                  reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
+                 reinterpret_cast<const void*>(g_streamingInfoArrayBaseSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
     }
 }
@@ -2095,14 +2110,17 @@ ON_MOD_LOAD() {
         g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
         g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
         g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
-        // ms_aInfoForModel is exported as a static pointer variable, not
-        // an inline array. GetSym returns the address of that pointer; read
-        // the actual array base before indexing CStreamingInfo entries.
+        // The stock 2.10 export is the static table. Also resolve the runtime
+        // base pointer used by CStreamingInfo's linked-list helpers; it can
+        // identify a relocated table when a limit-adjuster build redirects it.
         g_streamingInfoSymbolAddress =
             aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE");
+        g_streamingInfoArrayBaseSymbolAddress =
+            aml->GetSym(gameLib, "_ZN14CStreamingInfo13ms_pArrayBaseE");
         RefreshStreamingInfoPointer();
-        WriteLog("Streaming info pointer initial check (symbol=%p array=%p); will retry after game initialization.",
+        WriteLog("Streaming info initial check (tableSymbol=%p baseSymbol=%p array=%p); retrying after game initialization.",
                  reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
+                 reinterpret_cast<const void*>(g_streamingInfoArrayBaseSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
