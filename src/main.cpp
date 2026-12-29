@@ -106,7 +106,6 @@ using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
 using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
-using CObjectCreateSimpleFn = void* (*)(int);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, bool);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
@@ -135,7 +134,6 @@ static FindGroundZFn         g_findGroundZ = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
 static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
-static CObjectCreateSimpleFn g_cobjectCreateSimple = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
 static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
@@ -348,7 +346,7 @@ static void FlushWorldCommands() {
                                           g_worldRemove && g_updateRwFrame;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && (g_cobjectCreate || g_cobjectCreateSimple)) ||
+                    g_worldAdd && g_cobjectCreate) ||
                 (c.type == EntityType::Vehicle && g_createCarForScript) ||
                 (c.type == EntityType::Actor && g_populationAddPed);
             if (!commonHooksReady || !typeHooksReady) {
@@ -376,11 +374,7 @@ static void FlushWorldCommands() {
 
             void* gameEnt = nullptr;
             if (c.type == EntityType::Object) {
-                if (g_cobjectCreate) {
-                    gameEnt = g_cobjectCreate(c.modelId, true);
-                } else if (g_cobjectCreateSimple) {
-                    gameEnt = g_cobjectCreateSimple(c.modelId);
-                }
+                gameEnt = g_cobjectCreate(c.modelId, true);
                 if (gameEnt && g_worldAdd) {
                     ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
                     g_worldAdd(gameEnt);
@@ -391,7 +385,6 @@ static void FlushWorldCommands() {
                     WriteLog("WARN: Failed to add OBJECT id=%d (create=%p createSimple=%p worldAdd=%p)",
                              c.modelId,
                              reinterpret_cast<void*>(g_cobjectCreate),
-                             reinterpret_cast<void*>(g_cobjectCreateSimple),
                              reinterpret_cast<void*>(g_worldAdd));
                     gameEnt = nullptr;
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
@@ -1054,7 +1047,6 @@ ON_MOD_LOAD() {
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
-        g_cobjectCreateSimple = reinterpret_cast<CObjectCreateSimpleFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEi"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorb"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
@@ -1064,14 +1056,13 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p objS=%p car=%p ped=%p add=%p rem=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
                  reinterpret_cast<void*>(g_loadAllModels),
                  reinterpret_cast<void*>(g_cobjectCreate),
-                 reinterpret_cast<void*>(g_cobjectCreateSimple),
                  reinterpret_cast<void*>(g_createCarForScript),
                  reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
