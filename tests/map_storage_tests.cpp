@@ -51,7 +51,38 @@ int main() {
     std::string error;
     Check(SaveSlotAtomic(mapsDir, 1, source, &error), "atomic save slot 1");
     Check(::access((MakeSlotPath(mapsDir, 1) + ".tmp").c_str(), F_OK) != 0, "tmp file is renamed");
+
     Check(SaveSlotAtomic(mapsDir, 2, source, &error), "atomic save slot 2");
+
+    std::vector<MapEntity> namedEntities;
+    namedEntities.push_back(MakeEntity(3, 30, EntityType::Object, 1234));
+    Check(SaveNamedSlotAtomic(mapsDir, 3, "Kota Bandung", namedEntities, &error),
+          "create named mapping");
+    const std::string namedPath = MakeNamedSlotPath(mapsDir, "Kota Bandung");
+    Check(namedPath == mapsDir + "/Kota_Bandung.json", "spaces become safe filename underscores");
+    Check(::access(namedPath.c_str(), F_OK) == 0, "named JSON file exists");
+    Check(MappingNameExists(mapsDir, "kota_bandung"), "duplicate detection is case-insensitive");
+    Check(SuggestAvailableMappingName(mapsDir, "Kota Bandung") == "Kota_Bandung (1)",
+          "duplicate name gets next numeric suffix");
+    Check(!SaveNamedSlotAtomic(mapsDir, 4, "Kota Bandung", namedEntities, &error),
+          "duplicate named mapping cannot overwrite original");
+    Check(SaveNamedSlotAtomic(mapsDir, 4, "Kota_Bandung (1)", namedEntities, &error),
+          "create mapping with automatic suffix");
+    std::string namedFilename, displayName;
+    Check(GetSlotFileInfo(mapsDir, 3, namedFilename, displayName), "read named slot metadata");
+    Check(namedFilename == "Kota_Bandung.json" && displayName == "Kota_Bandung",
+          "named slot metadata preserves mapping file and name");
+    std::vector<MapEntity> namedLoaded;
+    Check(LoadSlotIntoWorld(mapsDir, 3, namedLoaded, nullptr, &error),
+          "load mapping by metadata slot");
+    Check(namedLoaded.size() == 1 && namedLoaded[0].key.uid == 30,
+          "named map entities round-trip");
+    namedLoaded[0].pos.x = 99.0f;
+    Check(SaveSlotAtomic(mapsDir, 3, namedLoaded, &error),
+          "regular save updates original named file");
+    Check(::access((MakeSlotPath(mapsDir, 3)).c_str(), F_OK) != 0,
+          "saving named slot does not create legacy slot filename");
+
     std::vector<MapEntity> loaded;
     loaded.push_back(MakeEntity(1, 99, EntityType::Object, 1238));
     loaded.push_back(MakeEntity(3, 100, EntityType::Object, 1422));
@@ -77,9 +108,11 @@ int main() {
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
     }
     const auto slots = DiscoverSlotFiles(mapsDir);
-    Check(slots.size() == 2 && slots[0] == 1 && slots[1] == 2, "temporary files are not listed");
+    Check(slots.size() == 4 && slots[0] == 1 && slots[1] == 2 && slots[2] == 3 && slots[3] == 4, "named maps are discovered and temporary files are ignored");
     std::remove(MakeSlotPath(mapsDir, 1).c_str());
     std::remove(MakeSlotPath(mapsDir, 2).c_str());
+    std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung").c_str());
+    std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung (1)").c_str());
     std::remove((MakeSlotPath(mapsDir, 7) + ".tmp").c_str());
     std::remove((MakeSlotPath(mapsDir, 8) + ".bak").c_str());
     ::rmdir(mapsDir.c_str());
