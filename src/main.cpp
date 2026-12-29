@@ -487,10 +487,8 @@ static void SetupCallbacks() {
             g_playerY.load(std::memory_order_relaxed) + std::cos(heading) * spawnDistance,
             g_playerZ.load(std::memory_order_relaxed)
         };
-        if (g_findGroundZ) {
-            const float groundZ = g_findGroundZ(spawnPos.x, spawnPos.y);
-            if (groundZ > -90.0f) spawnPos.z = groundZ + 0.15f;
-        }
+        // Ground-height queries are deferred to HookedGameProcess/FlushWorldCommands.
+        // Calling CWorld from the EGL/UI thread can race the game world and crash.
 
         MapEntity ent;
         ent.key = { g_state.activeSlot, g_state.nextUid++ };
@@ -681,7 +679,10 @@ static bool IsActivelyInGame(int64_t& outTickDelta) {
     const int64_t lastTick = g_lastGameTickMs.load(std::memory_order_relaxed);
     outTickDelta = (lastTick > 0) ? (NowMs() - lastTick) : -1;
 
-    const bool hasPlayer = !g_findPlayerPed || g_hasPlayer.load(std::memory_order_relaxed);
+    // Do not expose spawn controls when the player lookup hooks are unavailable:
+    // otherwise a tap would create entities around the world origin (0,0,0).
+    const bool hasPlayer = g_findPlayerPed && g_findPlayerCoors &&
+                           g_hasPlayer.load(std::memory_order_relaxed);
     const bool userPaused = g_userPause && (*g_userPause == 1);
     const bool codePaused = g_codePause && (*g_codePause == 1);
     const bool ticking = (lastTick > 0) && (outTickDelta <= 500);
