@@ -199,6 +199,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         state.suggestedMappingName[0] = '\0';
         state.newMappingNameCollision = false;
         state.mappingKeyboardShift = false;
+        state.lastStatus.clear();
         ImGui::OpenPopup("Buat Mapping Baru");
     }
     ImGui::PopStyleColor();
@@ -210,17 +211,16 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         ImGui::InputTextWithHint("##new_mapping_name", "Contoh: Kota_Bandung",
                                  state.newMappingName, sizeof(state.newMappingName));
         ImGui::TextWrapped("Nama ini akan digunakan sebagai nama file JSON di folder maps.");
-        DrawMappingKeyboard(state, s);
-        ImGui::Spacing();
 
+        // Keep the primary actions directly below the name field. The on-screen
+        // keyboard is tall on phones and must never push the Create button
+        // outside the visible popup area.
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float actionW = (320.0f * s - gap) * 0.5f;
         if (state.newMappingNameCollision) {
-            ImGui::Spacing();
             ImGui::TextColored(kDanger, "Nama mapping sudah digunakan!");
             ImGui::TextWrapped("Gunakan nama otomatis berikut agar file lama tidak tertimpa:");
             ImGui::TextColored(kSuccess, "%s.json", state.suggestedMappingName);
-
-            const float gap = ImGui::GetStyle().ItemSpacing.x;
-            const float actionW = (320.0f * s - gap) * 0.5f;
             if (ImGui::Button("Gunakan nama otomatis", ImVec2(actionW, btnH))) {
                 std::snprintf(state.newMappingName, sizeof(state.newMappingName), "%s",
                               state.suggestedMappingName);
@@ -228,24 +228,24 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     state.newMappingNameCollision = false;
                     ImGui::CloseCurrentPopup();
                 } else {
-                    state.newMappingNameCollision = true;
+                    if (state.lastStatus.empty())
+                        state.lastStatus = "Tidak dapat membuat mapping. Periksa penyimpanan.";
                     const std::string next = SuggestAvailableMappingName(mapsDir, state.newMappingName);
-                    std::snprintf(state.suggestedMappingName, sizeof(state.suggestedMappingName), "%s", next.c_str());
+                    std::snprintf(state.suggestedMappingName, sizeof(state.suggestedMappingName),
+                                  "%s", next.c_str());
                 }
             }
             ImGui::SameLine(0.0f, gap);
             if (ImGui::Button("Ganti nama", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
-                state.suggestedMappingName[0] = '\0';
+                state.suggestedMappingName[0] = '\\0';
             }
             if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
-                state.suggestedMappingName[0] = '\0';
+                state.suggestedMappingName[0] = '\\0';
                 ImGui::CloseCurrentPopup();
             }
         } else {
-            const float gap = ImGui::GetStyle().ItemSpacing.x;
-            const float actionW = (320.0f * s - gap) * 0.5f;
             if (ImGui::Button("Buat", ImVec2(actionW, btnH))) {
                 const std::string safeName = SanitizeMappingName(state.newMappingName);
                 if (safeName.empty()) {
@@ -255,9 +255,14 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     state.newMappingNameCollision = true;
                     std::snprintf(state.suggestedMappingName, sizeof(state.suggestedMappingName),
                                   "%s", suggestion.c_str());
+                    state.lastStatus = "Nama mapping sudah digunakan.";
                 } else if (cb.onNewSlot && cb.onNewSlot(safeName.c_str())) {
                     state.newMappingNameCollision = false;
                     ImGui::CloseCurrentPopup();
+                } else if (!cb.onNewSlot) {
+                    state.lastStatus = "Callback pembuatan mapping tidak tersedia.";
+                } else if (state.lastStatus.empty()) {
+                    state.lastStatus = "Gagal membuat mapping. Periksa folder penyimpanan.";
                 }
             }
             ImGui::SameLine(0.0f, gap);
@@ -266,6 +271,11 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 ImGui::CloseCurrentPopup();
             }
         }
+
+        if (!state.lastStatus.empty()) {
+            ImGui::TextWrapped("%s", state.lastStatus.c_str());
+        }
+        DrawMappingKeyboard(state, s);
         ImGui::EndPopup();
     }
 
