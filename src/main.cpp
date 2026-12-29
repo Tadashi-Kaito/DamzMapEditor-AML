@@ -494,6 +494,7 @@ static void SetupCallbacks() {
                 g_state.hasSelection = false;
                 g_state.backup.valid = false;
             }
+            ++g_state.entitiesRevision;
             g_state.lastStatus = "Loaded slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
             for (const MapEntity& entity : g_state.entities) {
@@ -528,6 +529,7 @@ static void SetupCallbacks() {
             }
         }
         UnloadSlotFromWorld(slot, g_state.entities);
+        ++g_state.entitiesRevision;
         if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
             g_state.hasSelection = false;
             g_state.backup.valid = false;
@@ -566,6 +568,7 @@ static void SetupCallbacks() {
         ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
         g_state.entities.push_back(ent);
+        ++g_state.entitiesRevision;
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
@@ -673,6 +676,7 @@ static void SetupCallbacks() {
                 std::remove_if(g_state.entities.begin(), g_state.entities.end(),
                                [&](const MapEntity& e) { return e.key == target; }),
                 g_state.entities.end());
+            ++g_state.entitiesRevision;
             g_state.hasSelection = false;
             g_state.backup.valid = false;
             g_state.uiMode = UiMode::Rail;
