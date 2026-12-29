@@ -117,8 +117,9 @@ struct EditorState {
     uint64_t nextUid = 1;
 };
 
-inline bool IsAllowedVehicleClass(VehicleClass cls) {
-    return cls == VehicleClass::Land;
+inline bool IsAllowedVehicleClass(VehicleClass /*cls*/) {
+    // All vehicle classes enabled (Land, Boat, Plane, Heli)
+    return true;
 }
 
 inline const char* EntityTypeToString(EntityType type) {

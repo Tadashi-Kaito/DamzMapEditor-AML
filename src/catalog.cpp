@@ -50,12 +50,17 @@ void EntityCatalog::LoadBuiltInDefaults() {
     entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land });
     entries_.push_back({ EntityType::Actor, 17,  "Business Suit", "Civilian", "sa_stock", VehicleClass::Land });
 
-    // Starter vehicles (land only; Boat/Plane/Heli are filtered out automatically)
+    // Starter vehicles (all classes: Land, Boat, Plane, Heli)
     entries_.push_back({ EntityType::Vehicle, 411, "Infernus", "Sports", "sa_stock", VehicleClass::Land });
     entries_.push_back({ EntityType::Vehicle, 560, "Sultan", "Sedan", "sa_stock", VehicleClass::Land });
     entries_.push_back({ EntityType::Vehicle, 596, "Police LS", "Emergency", "sa_stock", VehicleClass::Land });
     entries_.push_back({ EntityType::Vehicle, 522, "NRG-500", "Bike", "sa_stock", VehicleClass::Land });
     entries_.push_back({ EntityType::Vehicle, 422, "Bobcat", "Utility", "sa_stock", VehicleClass::Land });
+    entries_.push_back({ EntityType::Vehicle, 452, "Speeder", "Boat", "sa_stock", VehicleClass::Boat });
+    entries_.push_back({ EntityType::Vehicle, 473, "Dinghy", "Boat", "sa_stock", VehicleClass::Boat });
+    entries_.push_back({ EntityType::Vehicle, 593, "Dodo", "Plane", "sa_stock", VehicleClass::Plane });
+    entries_.push_back({ EntityType::Vehicle, 520, "Hydra", "Plane", "sa_stock", VehicleClass::Plane });
+    entries_.push_back({ EntityType::Vehicle, 487, "Maverick", "Heli", "sa_stock", VehicleClass::Heli });
 }
 
 bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
@@ -88,9 +93,6 @@ bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
 
         const EntityType type = EntityTypeFromString(ToLower(typeStr));
         const VehicleClass vClass = ParseVehicleClass(vClassStr);
-        if (type == EntityType::Vehicle && !IsAllowedVehicleClass(vClass)) {
-            continue; // Exclude Boat, Plane, and Heli
-        }
 
         CatalogEntry entry;
         entry.type = type;
