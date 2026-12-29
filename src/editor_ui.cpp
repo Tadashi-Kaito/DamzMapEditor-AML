@@ -440,6 +440,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float rotateStep = 5.0f * state.gizmoSpeed;
         const float scaleStep = 0.05f * state.gizmoSpeed;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
         const float bw = (ImGui::GetContentRegionAvail().x - gap * 5.0f) / 6.0f;
         const ImVec2 smallButton(bw, 34.0f * s);
 
@@ -465,7 +466,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "SKALA");
-            const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
             if (ImGui::Button("Skala −", ImVec2(halfW, 38.0f * s))) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
                 changed = true;
