@@ -252,7 +252,7 @@ static void DrawEditTab(EditorState& state, float s) {
     }
 }
 
-static void DrawTransformGizmo(EditorState& state, const EditorUiCallbacks& cb, float displayW, float displayH) {
+static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float displayW, float displayH) {
     MapEntity* ent = FindSelectedEntity(state);
     if (!ent) {
         state.uiMode = UiMode::Rail;
@@ -272,9 +272,35 @@ static void DrawTransformGizmo(EditorState& state, const EditorUiCallbacks& cb, 
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::Begin("##DamzGizmo", nullptr, flags)) {
+        // Navigation is restricted to the currently filtered catalog category.
+        const std::vector<size_t> visible = catalog.FilterIndices(
+            state.catalogTypeFilter, state.searchQuery, state.catalogCategoryFilter);
+        int current = -1;
+        for (size_t i = 0; i < visible.size(); ++i) {
+            const CatalogEntry& item = catalog.All()[visible[i]];
+            if (item.type == ent->type && item.modelId == ent->modelId && item.source == ent->source) {
+                current = static_cast<int>(i);
+                break;
+            }
+        }
+        const float navGap = ImGui::GetStyle().ItemSpacing.x;
+        const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
+        if (ImGui::Button("-", ImVec2(navW, 34.0f * s)) && current >= 0 &&
+            !visible.empty() && cb.onCycleCatalog) {
+            const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
+            cb.onCycleCatalog(catalog.All()[visible[prev]]);
+        }
+        ImGui::SameLine(0.0f, navGap);
+        ImGui::BeginGroup();
         ImGui::Text("%s [%d]", ent->label.c_str(), ent->modelId);
-        ImGui::SameLine();
-        ImGui::TextColored(kMuted, "(S%d:#%llu)", ent->key.ownerSlot, static_cast<unsigned long long>(ent->key.uid));
+        ImGui::TextDisabled("%d / %zu", current >= 0 ? current + 1 : 0, visible.size());
+        ImGui::EndGroup();
+        ImGui::SameLine(0.0f, navGap);
+        if (ImGui::Button("+", ImVec2(navW, 34.0f * s)) && current >= 0 &&
+            !visible.empty() && cb.onCycleCatalog) {
+            const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
+            cb.onCycleCatalog(catalog.All()[visible[next]]);
+        }
         ImGui::Separator();
 
         bool changed = false;
@@ -392,7 +418,7 @@ void DrawMapEditorUi(EditorState& state,
     state.railSlideProgress += (targetSlide - state.railSlideProgress) * blend;
 
     if (state.uiMode == UiMode::Gizmo) {
-        DrawTransformGizmo(state, callbacks, displayW, displayH);
+        DrawTransformGizmo(state, catalog, callbacks, displayW, displayH);
         return;
     }
 

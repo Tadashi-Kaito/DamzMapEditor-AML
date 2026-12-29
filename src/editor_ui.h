@@ -11,6 +11,7 @@ struct EditorUiCallbacks {
     std::function<void(int32_t slot)> onSaveSlot;
     std::function<void(int32_t slot)> onUnloadSlot;
     std::function<void(const CatalogEntry& entry)> onSpawnEntity;
+    std::function<void(const CatalogEntry& entry)> onCycleCatalog;
     std::function<void(const MapEntity& entity)> onTransformChanged;
     std::function<void()> onTransformOk;
     std::function<void()> onTransformCancel;

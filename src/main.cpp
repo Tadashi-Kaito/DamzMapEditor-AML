@@ -432,6 +432,37 @@ static void SetupCallbacks() {
         RefreshSlotList();
     };
 
+    g_callbacks.onCycleCatalog = [](const CatalogEntry& entry) {
+        MapEntity* selected = FindSelectedEntity();
+        if (!selected) return;
+        if (selected->type == entry.type && selected->modelId == entry.modelId &&
+            selected->source == entry.source) return;
+
+        const EntityKey key = selected->key;
+        const Vec3 pos = selected->pos;
+        const Vec3 rot = selected->rot;
+        const float scale = selected->scale;
+        const AnimMetadata anim = selected->anim;
+
+        EnqueueWorldCommand({ WorldCmdType::Delete, key, selected->type, selected->modelId, {}, {}, 1.0f });
+        selected->type = entry.type;
+        selected->modelId = entry.modelId;
+        selected->label = entry.name;
+        selected->source = entry.source;
+        selected->pos = pos;
+        selected->rot = rot;
+        selected->scale = scale;
+        selected->anim = anim;
+        g_state.backup = { true, key, pos, rot, scale, anim };
+        EnqueueWorldCommand({ WorldCmdType::Spawn, key, selected->type, selected->modelId,
+                              selected->pos, selected->rot, selected->scale });
+        g_state.lastStatus = "Beralih ke " + selected->label + " [" +
+                             std::to_string(selected->modelId) + "]";
+        WriteLog("Catalog cycle -> %s [%d] (S%d:#%llu).", selected->label.c_str(),
+                 selected->modelId, key.ownerSlot, static_cast<unsigned long long>(key.uid));
+        RefreshSlotList();
+    };
+
     g_callbacks.onTransformChanged = [](const MapEntity& ent) {
         EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
     };
