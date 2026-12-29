@@ -397,7 +397,8 @@ static void FlushWorldCommands() {
                                           g_worldRemoveRefs && g_updateRwFrame;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && g_cobjectCreate && g_isObjectPointerValid) ||
+                    g_worldAdd && g_cobjectCreate && g_createRwObject &&
+                    g_isObjectPointerValid) ||
                 (c.type == EntityType::Vehicle &&
                     g_createCarForScript && g_isVehiclePointerValid) ||
                 (c.type == EntityType::Actor &&
@@ -432,15 +433,28 @@ static void FlushWorldCommands() {
             void* gameEnt = nullptr;
             if (c.type == EntityType::Object) {
                 gameEnt = g_cobjectCreate(c.modelId, true);
-                if (gameEnt && g_worldAdd) {
-                    ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
-                    g_worldAdd(gameEnt);
-                    WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                             c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                if (gameEnt && g_worldAdd && g_createRwObject) {
+                    auto* entityPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
+                    // CObject::Create constructs with CreateRWObject=false in
+                    // this game build; create the RenderWare instance explicitly.
+                    if (!entityPrefix->rwObject) g_createRwObject(gameEnt);
+                    if (!entityPrefix->rwObject) {
+                        const LiveEntity failedObject{ gameEnt, EntityType::Object,
+                                                       c.modelId, entityPrefix->randomSeed };
+                        DestroyGameEntity(failedObject);
+                        gameEnt = nullptr;
+                        WriteLog("WARN: CObject::CreateRwObject failed for id=%d.", c.modelId);
+                    } else {
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
+                        g_worldAdd(gameEnt);
+                        WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                    }
                 } else {
-                    WriteLog("WARN: Failed to add OBJECT id=%d (create=%p worldAdd=%p)",
+                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p worldAdd=%p createRw=%p)",
                              c.modelId, reinterpret_cast<void*>(g_cobjectCreate),
-                             reinterpret_cast<void*>(g_worldAdd));
+                             reinterpret_cast<void*>(g_worldAdd),
+                             reinterpret_cast<void*>(g_createRwObject));
                     gameEnt = nullptr;
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
                     g_state.lastStatus = "Entitas gagal muncul di dunia game (hook tidak tersedia)";
@@ -1108,6 +1122,7 @@ ON_MOD_LOAD() {
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
+        g_createRwObject      = reinterpret_cast<CreateRwObjectFn>(aml->GetSym(gameLib, "_ZN7CEntity14CreateRwObjectEv"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
@@ -1121,13 +1136,14 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p createRw=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
                  reinterpret_cast<void*>(g_loadAllModels),
                  reinterpret_cast<void*>(g_cobjectCreate),
+                 reinterpret_cast<void*>(g_createRwObject),
                  reinterpret_cast<void*>(g_createCarForScript),
                  reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
