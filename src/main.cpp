@@ -17,6 +17,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <mutex>
+#include <limits>
 #include <sys/stat.h>
 #include <unordered_map>
 #include <utility>
@@ -537,6 +538,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (g_state.nextUid == std::numeric_limits<uint64_t>::max()) {
+            g_state.lastStatus = "Batas ID entitas tercapai; mapping tidak dapat menambah objek lagi.";
+            return;
+        }
         // GTA SA heading 0 faces +Y. Compute a forward vector from CJ's
         // current heading so every catalog spawn lands in front of the player.
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
