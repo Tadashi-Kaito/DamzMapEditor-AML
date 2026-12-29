@@ -328,12 +328,229 @@ static bool IsDirectoryWritable(const std::string& path, std::string* outError =
     return true;
 }
 
+struct AndroidStorageContext {
+    std::string packageName;
+    std::string externalFilesDir;
+    bool fastmanModified = false;
+    int allFilesAccess = -1; // -1 = unavailable / Android version does not expose it
+};
+
+#if DAMZ_HAS_AML
+static void ClearJniException(JNIEnv* env) {
+    if (env && env->ExceptionCheck()) env->ExceptionClear();
+}
+
+static std::string JavaFileAbsolutePath(JNIEnv* env, jobject fileObject) {
+    if (!env || !fileObject) return {};
+    jclass fileClass = env->GetObjectClass(fileObject);
+    if (!fileClass) {
+        ClearJniException(env);
+        return {};
+    }
+    jmethodID getAbsolutePath = env->GetMethodID(
+        fileClass, "getAbsolutePath", "()Ljava/lang/String;");
+    if (!getAbsolutePath) {
+        ClearJniException(env);
+        env->DeleteLocalRef(fileClass);
+        return {};
+    }
+    jstring pathString = static_cast<jstring>(
+        env->CallObjectMethod(fileObject, getAbsolutePath));
+    if (env->ExceptionCheck() || !pathString) {
+        ClearJniException(env);
+        env->DeleteLocalRef(fileClass);
+        return {};
+    }
+    const char* chars = env->GetStringUTFChars(pathString, nullptr);
+    std::string path;
+    if (chars) {
+        path.assign(chars);
+        env->ReleaseStringUTFChars(pathString, chars);
+    }
+    ClearJniException(env);
+    env->DeleteLocalRef(pathString);
+    env->DeleteLocalRef(fileClass);
+    return path;
+}
+
+static AndroidStorageContext QueryAndroidStorageContext() {
+    AndroidStorageContext result;
+    if (!aml) return result;
+
+    result.fastmanModified = aml->HasFastmanAPKModified();
+    JNIEnv* env = aml->GetJNIEnvironment();
+    jobject context = aml->GetCurrentContext();
+    if (!env || !context) {
+        WriteLog("Storage context unavailable: JNI=%d context=%d.",
+                 env ? 1 : 0, context ? 1 : 0);
+        return result;
+    }
+
+    jclass contextClass = env->GetObjectClass(context);
+    if (!contextClass) {
+        ClearJniException(env);
+        return result;
+    }
+
+    // Read the package name from the running game instead of assuming that
+    // every GTA SA APK uses the same application ID.
+    jmethodID getPackageName = env->GetMethodID(
+        contextClass, "getPackageName", "()Ljava/lang/String;");
+    if (getPackageName) {
+        jstring packageString = static_cast<jstring>(
+            env->CallObjectMethod(context, getPackageName));
+        if (!env->ExceptionCheck() && packageString) {
+            const char* chars = env->GetStringUTFChars(packageString, nullptr);
+            if (chars) {
+                result.packageName.assign(chars);
+                env->ReleaseStringUTFChars(packageString, chars);
+            }
+            env->DeleteLocalRef(packageString);
+        }
+        ClearJniException(env);
+    } else {
+        ClearJniException(env);
+    }
+
+    // Verify the special all-files permission for this exact game process.
+    // A launcher having the permission does not prove the game APK has it.
+    jclass environmentClass = env->FindClass("android/os/Environment");
+    if (environmentClass) {
+        jmethodID isExternalStorageManager = env->GetStaticMethodID(
+            environmentClass, "isExternalStorageManager", "()Z");
+        if (isExternalStorageManager) {
+            result.allFilesAccess =
+                env->CallStaticBooleanMethod(environmentClass,
+                                             isExternalStorageManager) ? 1 : 0;
+            ClearJniException(env);
+        } else {
+            ClearJniException(env);
+        }
+        env->DeleteLocalRef(environmentClass);
+    } else {
+        ClearJniException(env);
+    }
+
+    // Follow AML/Fastman92's own lookup first. The launcher may redirect
+    // getExternalFilesDir() into Android_unprotected; this is the authoritative
+    // app-specific directory for the modified APK.
+    jobject classLoader = nullptr;
+    jmethodID getClassLoader = env->GetMethodID(
+        contextClass, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    if (getClassLoader) {
+        classLoader = env->CallObjectMethod(context, getClassLoader);
+        ClearJniException(env);
+    } else {
+        ClearJniException(env);
+    }
+
+    jclass settingsClass = nullptr;
+    if (classLoader) {
+        jclass loaderClass = env->GetObjectClass(classLoader);
+        if (loaderClass) {
+            jmethodID loadClass = env->GetMethodID(
+                loaderClass, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+            if (loadClass) {
+                jstring className = env->NewStringUTF(
+                    "com.fastman92.main_activity_launcher.Settings");
+                if (className) {
+                    settingsClass = static_cast<jclass>(
+                        env->CallObjectMethod(classLoader, loadClass, className));
+                    ClearJniException(env);
+                    env->DeleteLocalRef(className);
+                }
+            } else {
+                ClearJniException(env);
+            }
+            env->DeleteLocalRef(loaderClass);
+        } else {
+            ClearJniException(env);
+        }
+        env->DeleteLocalRef(classLoader);
+    }
+
+    if (settingsClass) {
+        jmethodID getFlaExternalFilesDir = env->GetStaticMethodID(
+            settingsClass, "getExternalFilesDir",
+            "(Landroid/content/Context;)Ljava/io/File;");
+        if (getFlaExternalFilesDir) {
+            jobject files = env->CallStaticObjectMethod(
+                settingsClass, getFlaExternalFilesDir, context);
+            if (!env->ExceptionCheck() && files) {
+                result.externalFilesDir = JavaFileAbsolutePath(env, files);
+                env->DeleteLocalRef(files);
+            }
+            ClearJniException(env);
+        } else {
+            ClearJniException(env);
+        }
+        env->DeleteLocalRef(settingsClass);
+    }
+
+    // Standard Context fallback is accepted only when it points into
+    // Android_unprotected. Never silently use the restricted Android/data path.
+    if (result.externalFilesDir.empty()) {
+        jmethodID getExternalFilesDir = env->GetMethodID(
+            contextClass, "getExternalFilesDir", "(Ljava/lang/String;)Ljava/io/File;");
+        if (getExternalFilesDir) {
+            jobject files = env->CallObjectMethod(context, getExternalFilesDir, nullptr);
+            if (!env->ExceptionCheck() && files) {
+                result.externalFilesDir = JavaFileAbsolutePath(env, files);
+                env->DeleteLocalRef(files);
+            }
+            ClearJniException(env);
+        } else {
+            ClearJniException(env);
+        }
+    }
+
+    env->DeleteLocalRef(contextClass);
+
+    // Reject standard Android/data and any non-files path. The plugin must not
+    // create mapping files under Android/data or assume a different app ID.
+    const std::string marker = "/Android_unprotected/";
+    const bool isUnprotectedPath =
+        result.externalFilesDir.find(marker) != std::string::npos;
+    const bool endsInFiles =
+        result.externalFilesDir.size() >= 6 &&
+        result.externalFilesDir.compare(result.externalFilesDir.size() - 6, 6, "/files") == 0;
+    if (!isUnprotectedPath || !endsInFiles) {
+        WriteLog("Android external files path rejected: '%s' (package=%s fastman=%d allFiles=%d).",
+                 result.externalFilesDir.c_str(), result.packageName.c_str(),
+                 result.fastmanModified ? 1 : 0, result.allFilesAccess);
+        result.externalFilesDir.clear();
+    } else {
+        WriteLog("Resolved Android_unprotected files dir='%s' package='%s' fastman=%d allFiles=%d.",
+                 result.externalFilesDir.c_str(), result.packageName.c_str(),
+                 result.fastmanModified ? 1 : 0, result.allFilesAccess);
+    }
+    return result;
+}
+#endif
+
 static void InitDataDirectories() {
-    // Try the shared DamzMods folder first as requested. If the game process
-    // cannot create and write there, retain Android_unprotected as the fallback.
-    // Never redirect mapping files to Android/data.
+    // The shared folder is the preferred destination. Android_unprotected is
+    // resolved from the running app's Java Context / Fastman92 launcher path.
+    // This avoids a hard-coded package name and never writes to Android/data.
     const std::string preferredRoot = "/storage/emulated/0/DamzMods";
-    const std::string fallbackRoot = kDataRootPrimary;
+    AndroidStorageContext androidContext;
+#if DAMZ_HAS_AML
+    androidContext = QueryAndroidStorageContext();
+#endif
+
+    std::string fallbackRoot;
+    if (!androidContext.externalFilesDir.empty()) {
+        fallbackRoot = androidContext.externalFilesDir + "/DamzMods/MapEditor";
+    } else if (!androidContext.packageName.empty() && androidContext.fastmanModified) {
+        // Last-resort layout used by Fastman92 APK-modified builds. The package
+        // name still comes from the running process, never a hard-coded ID.
+        fallbackRoot = "/storage/emulated/0/Android_unprotected/data/" +
+            androidContext.packageName + "/files/DamzMods/MapEditor";
+    } else {
+        // Legacy GTA SA package path is the final fallback only when AML cannot
+        // expose a Java context. It is still outside Android/data.
+        fallbackRoot = kDataRootPrimary;
+    }
 
     auto prepareRoot = [](const std::string& root, std::string* outError) -> bool {
         const std::array<std::string, 6> directories = {
@@ -354,31 +571,34 @@ static void InitDataDirectories() {
     if (prepareRoot(preferredRoot, &preferredError)) {
         g_state.dataRoot = preferredRoot;
         g_state.lastStatus = "Penyimpanan aktif: /storage/emulated/0/DamzMods/maps";
-        WriteLog("Using preferred shared map directory: %s",
-                 (g_state.dataRoot + "/maps").c_str());
+        WriteLog("Using preferred shared map directory: %s (package=%s fastman=%d allFiles=%d).",
+                 (g_state.dataRoot + "/maps").c_str(), androidContext.packageName.c_str(),
+                 androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
         return;
     }
 
-    WriteLog("Preferred shared map directory unavailable (%s); trying Android_unprotected.",
-             preferredError.c_str());
+    WriteLog("Preferred shared map directory unavailable (%s); trying resolved Android_unprotected root '%s'.",
+             preferredError.c_str(), fallbackRoot.c_str());
 
     std::string fallbackError;
     if (prepareRoot(fallbackRoot, &fallbackError)) {
         g_state.dataRoot = fallbackRoot;
         g_state.lastStatus =
             "Folder DamzMods utama tidak bisa ditulis. Penyimpanan aktif: Android_unprotected/DamzMods/MapEditor/maps";
-        WriteLog("Using Android_unprotected fallback map directory: %s",
-                 (g_state.dataRoot + "/maps").c_str());
+        WriteLog("Using resolved Android_unprotected map directory: %s (package=%s fastman=%d allFiles=%d).",
+                 (g_state.dataRoot + "/maps").c_str(), androidContext.packageName.c_str(),
+                 androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
         return;
     }
 
     g_state.dataRoot = fallbackRoot;
     g_state.lastStatus = "Gagal menulis ke /storage/emulated/0/DamzMods/maps (" +
         preferredError + ") dan Android_unprotected (" + fallbackError + ").";
-    WriteLog("ERROR: Both map storage locations are not writable. Shared: %s; Android_unprotected: %s",
-             preferredError.c_str(), fallbackError.c_str());
+    WriteLog("ERROR: Both map storage locations are not writable. Shared: %s; Android_unprotected: %s; package=%s fastman=%d allFiles=%d.",
+             preferredError.c_str(), fallbackError.c_str(),
+             androidContext.packageName.c_str(),
+             androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
 }
-
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
     if (cmd.cmd == WorldCmdType::UpdateTransform) {
