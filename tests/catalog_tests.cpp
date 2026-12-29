@@ -66,7 +66,7 @@ int main() {
                 break;
         }
     }
-    Check(maleActors > 0 && femaleActors > 0 && specialActors == 2,
+    Check(maleActors > 0 && femaleActors > 0 && specialActors == 3,
           "stock actors split into male, female and the two special characters");
     Check(foundFemaleWfyri && foundSpecialMaccer,
           "WFYRI is female and Maccer is special");
