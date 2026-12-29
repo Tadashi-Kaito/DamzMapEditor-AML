@@ -171,27 +171,54 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kMuted, "Entities in Slot %d", state.activeSlot);
-    size_t shown = 0;
-    for (MapEntity& e : state.entities) {
-        if (e.key.ownerSlot != state.activeSlot) continue;
-        char label[128];
-        std::snprintf(label, sizeof(label), "#%llu [%d] %s##ent_%llu",
-                      static_cast<unsigned long long>(e.key.uid),
-                      e.modelId,
-                      e.label.c_str(),
-                      static_cast<unsigned long long>(e.key.uid));
-        if (ImGui::Button(label, ImVec2(-1.0f, itemH))) {
-            state.hasSelection = true;
-            state.selectedKey = e.key;
-            state.backup = { true, e.key, e.pos, e.rot, e.scale, e.anim,
-                             e.type, e.modelId, e.label, e.source };
-            state.uiMode = UiMode::Gizmo;
-            state.lastStatus = "Editing " + e.label;
+    struct SlotEntityIndexCache {
+        const EditorState* state = nullptr;
+        const MapEntity* data = nullptr;
+        size_t size = 0;
+        int32_t slot = -1;
+        std::vector<size_t> indices;
+    };
+    static SlotEntityIndexCache entityCache;
+    if (entityCache.state != &state || entityCache.data != state.entities.data() ||
+        entityCache.size != state.entities.size() || entityCache.slot != state.activeSlot) {
+        entityCache.indices.clear();
+        entityCache.indices.reserve(state.entities.size());
+        for (size_t i = 0; i < state.entities.size(); ++i) {
+            if (state.entities[i].key.ownerSlot == state.activeSlot)
+                entityCache.indices.push_back(i);
         }
-        ++shown;
+        entityCache.state = &state;
+        entityCache.data = state.entities.data();
+        entityCache.size = state.entities.size();
+        entityCache.slot = state.activeSlot;
     }
-    if (shown == 0) {
+
+    if (entityCache.indices.empty()) {
         ImGui::TextColored(kMuted, "  (empty)");
+    } else {
+        // Clip the active slot's entity list too; large mappings should not
+        // create a button for every saved entity on every UI frame.
+        ImGuiListClipper entityClipper;
+        entityClipper.Begin(static_cast<int>(entityCache.indices.size()), itemH);
+        while (entityClipper.Step()) {
+            for (int row = entityClipper.DisplayStart; row < entityClipper.DisplayEnd; ++row) {
+                MapEntity& e = state.entities[entityCache.indices[static_cast<size_t>(row)]];
+                char label[128];
+                std::snprintf(label, sizeof(label), "#%llu [%d] %s##ent_%llu",
+                              static_cast<unsigned long long>(e.key.uid),
+                              e.modelId,
+                              e.label.c_str(),
+                              static_cast<unsigned long long>(e.key.uid));
+                if (ImGui::Button(label, ImVec2(-1.0f, itemH))) {
+                    state.hasSelection = true;
+                    state.selectedKey = e.key;
+                    state.backup = { true, e.key, e.pos, e.rot, e.scale, e.anim,
+                                     e.type, e.modelId, e.label, e.source };
+                    state.uiMode = UiMode::Gizmo;
+                    state.lastStatus = "Editing " + e.label;
+                }
+            }
+        }
     }
     ImGui::EndChild();
 }
