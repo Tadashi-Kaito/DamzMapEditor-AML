@@ -437,25 +437,56 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         }
     }
 
+    static bool categoryPickerOpen = false;
+    static TouchScrollState categoryTouchScroll;
     ImGui::SetNextItemWidth(-1.0f);
     const char* categoryPreview = state.catalogCategoryFilter[0]
         ? state.catalogCategoryFilter : "Semua kategori";
-    if (ImGui::BeginCombo("##cat_category", categoryPreview, ImGuiComboFlags_HeightLarge)) {
-        const bool allSelected = state.catalogCategoryFilter[0] == '\0';
-        if (ImGui::Selectable("Semua kategori", allSelected)) {
-            state.catalogCategoryFilter[0] = '\0';
-            state.searchQuery[0] = '\0';
-        }
-        for (const std::string& category : cache.categories) {
-            const bool selected = category == state.catalogCategoryFilter;
-            if (ImGui::Selectable(category.c_str(), selected)) {
-                std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
-                              "%s", category.c_str());
-                // Start a clean category list; an old search term must not hide every model.
+    if (ImGui::Button(categoryPreview, ImVec2(-1.0f, btnH))) {
+        categoryPickerOpen = !categoryPickerOpen;
+        categoryTouchScroll = TouchScrollState{};
+    }
+
+    // A dedicated overlay window replaces ImGui's native combo popup. This
+    // gives the category list the same finger-drag scrolling as other panels
+    // and removes the Android scrollbar entirely.
+    if (categoryPickerOpen) {
+        const ImVec2 anchor = ImGui::GetItemRectMin();
+        const ImVec2 anchorMax = ImGui::GetItemRectMax();
+        const float popupW = anchorMax.x - anchor.x;
+        const float popupH = std::min(260.0f * s, displayH - anchorMax.y - 12.0f);
+        ImGui::SetNextWindowPos(ImVec2(anchor.x, anchorMax.y + 4.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.98f);
+        const ImGuiWindowFlags popupFlags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (ImGui::Begin("##DamzCategoryPicker", &categoryPickerOpen, popupFlags)) {
+            ImGui::BeginChild("##DamzCategoryPickerList", ImVec2(0, 0), false,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
+            ImGui::BeginDisabled(categorySwipeActive);
+            const bool allSelected = state.catalogCategoryFilter[0] == '\0';
+            if (ImGui::Selectable("Semua kategori", allSelected, 0, ImVec2(0, btnH))) {
+                state.catalogCategoryFilter[0] = '\0';
                 state.searchQuery[0] = '\0';
+                categoryPickerOpen = false;
             }
+            for (const std::string& category : cache.categories) {
+                const bool selected = category == state.catalogCategoryFilter;
+                if (ImGui::Selectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
+                    std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
+                                  "%s", category.c_str());
+                    // Start a clean category list; an old search term must not hide every model.
+                    state.searchQuery[0] = '\0';
+                    categoryPickerOpen = false;
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::EndChild();
         }
-        ImGui::EndCombo();
+        ImGui::End();
     }
 
     const std::string selectedCategory(state.catalogCategoryFilter);
