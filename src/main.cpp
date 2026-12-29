@@ -742,6 +742,22 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
     g_worldCmdQueue.push_back(cmd);
 }
 
+// Cancel work that belongs to a slot before rebuilding or unloading it.
+// This prevents stale retries from spawning deleted/replaced entities later.
+static void CancelQueuedWorldCommandsForSlot(int32_t slot) {
+    std::lock_guard<std::mutex> lock(g_worldCmdMutex);
+    for (auto it = g_worldCmdQueue.begin(); it != g_worldCmdQueue.end();) {
+        if (it->key.ownerSlot != slot) {
+            ++it;
+            continue;
+        }
+        if (it->cmd == WorldCmdType::Spawn && it->specialSlot >= 0) {
+            ReleaseSpecialActorSlot(it->specialSlot);
+        }
+        it = g_worldCmdQueue.erase(it);
+    }
+}
+
 static float GetEntityHeading(void* gameEnt) {
     if (!gameEnt) return 0.0f;
     const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
@@ -953,17 +969,11 @@ static void FlushWorldCommands() {
                     c.specialRequestIssued = true;
                     WriteLog("ACTOR_STAGE after-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d.",
                              c.modelId, specialSlot, effectiveModelId);
-                    // RequestSpecialChar queues the model; flush the priority
-                    // request before testing the special model's streaming state.
-                    WriteLog("ACTOR_STAGE before-LoadAllRequestedModels specialSlot=%d priorityOnly=1.",
-                             specialSlot);
-                    g_loadAllModels(true);
-                    WriteLog("ACTOR_STAGE after-LoadAllRequestedModels specialSlot=%d status=%u loaded=%d.",
-                             specialSlot,
-                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status),
-                             IsStreamingModelLoaded(effectiveModelId) ? 1 : 0);
                 }
 
+                // Keep servicing the priority request while the special model
+                // is pending. The CD read is asynchronous on Android 2.10.
+                g_loadAllModels(true);
                 const unsigned status = static_cast<unsigned>(
                     g_streamingInfoArray[effectiveModelId].status);
                 const unsigned cdSize = static_cast<unsigned>(
@@ -994,80 +1004,32 @@ static void FlushWorldCommands() {
                     continue;
                 }
             } else {
-                // Objects, vehicles and ordinary peds must be resident before
-                // their constructors run. Request once, then retry on later
-                // game ticks until CStreaming reports MODEL_LOADED.
+                // Use GTA's native streaming request path without trusting the
+                // private CStreamingInfo status byte as a hard gate. On this
+                // Android 2.10 build that byte remained zero for valid stock
+                // models even after the native request, so the old gate caused
+                // every saved object to time out and never reach its constructor.
                 if (!c.modelRequestIssued) {
-                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d.",
-                             static_cast<int>(c.type), c.modelId);
+                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d flags=0x%x.",
+                             static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
                     g_requestModel(c.modelId, kStreamingRequestFlags);
-                    g_loadAllModels(false);
                     c.modelRequestIssued = true;
-                    if (g_streamingInfoArray) {
-                        WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u loaded=%d.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                                 IsStreamingModelLoaded(c.modelId) ? 1 : 0);
-                    } else {
-                        WriteLog("MODEL_STAGE streaming-info-unavailable type=%d model=%d; continuing after LoadAllRequestedModels.",
-                                 static_cast<int>(c.type), c.modelId);
-                    }
                 }
-
-                if (g_streamingInfoArray) {
-                    const unsigned status = static_cast<unsigned>(
-                        g_streamingInfoArray[c.modelId].status);
-                    const bool loaded = IsStreamingModelLoaded(c.modelId);
-                    if (!loaded) {
-                        if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                            WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
-                                     static_cast<int>(c.type), c.modelId,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status,
-                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                            if (g_state.hasSelection && g_state.selectedKey == c.key)
-                                g_state.modelWorldSpawned = false;
-                            g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
-                        } else {
-                            if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                                WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
-                                         static_cast<int>(c.type), c.modelId,
-                                         static_cast<unsigned>(c.modelLoadAttempts), status,
-                                         static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            }
-                            EnqueueWorldCommand(c);
-                        }
-                        continue;
-                    }
-                    WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
+                // Streaming is asynchronous. Continue servicing the queue on
+                // each game tick, then let the native entity constructor decide
+                // whether its model resources are available.
+                g_loadAllModels(false);
+                if (g_streamingInfoArray &&
+                    (c.modelLoadAttempts == 0 || (c.modelLoadAttempts % 120) == 0)) {
+                    WriteLog("MODEL_STAGE request-serviced type=%d model=%d status=%u cdSize=%u attempt=%u.",
                              static_cast<int>(c.type), c.modelId,
+                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
+                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize),
                              static_cast<unsigned>(c.modelLoadAttempts));
-                } else {
-                    // Last-resort path: the game loader was asked to finish the
-                    // model, but without a status table there is no safe way to
-                    // poll it. Let the game-owned constructor report success/failure.
-                    WriteLog("MODEL_STAGE no-status-table type=%d model=%d; attempting constructor.",
-                             static_cast<int>(c.type), c.modelId);
                 }
-            }
-
-            // Keep the current live entity until the replacement model is fully
-            // resident. A failed/timeout streaming request must never erase an
-            // already placed object, actor, or vehicle.
-            // Replace an existing instance only after model loading and hook
-            // preflight have succeeded. This prevents failed spawns from
-            // deleting an already placed entity.
-            auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end()) {
-                if (!DestroyGameEntity(it->second)) {
-                    WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    if (g_state.hasSelection && g_state.selectedKey == c.key)
-                        g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "Gagal mengganti entitas lama; hook penghapusan tidak tersedia.";
-                    continue;
+                if (c.modelLoadAttempts < std::numeric_limits<uint16_t>::max()) {
+                    ++c.modelLoadAttempts;
                 }
-                g_liveEntities.erase(it);
             }
 
             Vec3 spawnPos = c.pos;
@@ -1181,9 +1143,29 @@ static void FlushWorldCommands() {
             if (gameEnt) {
                 const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
                 const Vec3 actualPos = GetEntityPosition(gameEnt);
-                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, effectiveModelId,
-                                                     entityPrefix->randomSeed,
-                                                     static_cast<int8_t>(specialSlot) };
+                LiveEntity newLive { gameEnt, c.type, effectiveModelId,
+                                     entityPrefix->randomSeed,
+                                     static_cast<int8_t>(specialSlot) };
+
+                // Do not remove the current entity until the new constructor
+                // has actually succeeded. This also protects saved map entries
+                // when a model request or pool allocation fails.
+                auto previousLive = g_liveEntities.find(packed);
+                if (previousLive != g_liveEntities.end()) {
+                    if (!DestroyGameEntity(previousLive->second)) {
+                        WriteLog("WARN: replacement created but old entity could not be safely removed (S%d:#%llu).",
+                                 c.key.ownerSlot,
+                                 static_cast<unsigned long long>(c.key.uid));
+                        DestroyGameEntity(newLive);
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
+                        g_state.lastStatus = "Pengganti dibuat, tetapi entitas lama tidak dapat dihapus dengan aman.";
+                        continue;
+                    }
+                    g_liveEntities.erase(previousLive);
+                }
+                g_liveEntities[packed] = newLive;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
@@ -1315,15 +1297,19 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Mapping memiliki perubahan belum disimpan. Simpan dulu sebelum Load ulang.";
             return;
         }
-        std::vector<EntityKey> previousKeys;
+
+        // Keep a snapshot of the currently live entities. A reload must not
+        // delete them just because the replacement request has not streamed yet.
+        std::vector<MapEntity> previousEntities;
         for (const MapEntity& entity : g_state.entities) {
-            if (entity.key.ownerSlot == slot) previousKeys.push_back(entity.key);
+            if (entity.key.ownerSlot == slot) previousEntities.push_back(entity);
         }
+
         std::string err;
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
-            for (const EntityKey& key : previousKeys) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, key, EntityType::Object, 0, {}, {}, 1.0f });
-            }
+            // Drop stale retries only after the file was parsed successfully.
+            CancelQueuedWorldCommandsForSlot(slot);
+
             if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
                 g_state.hasSelection = false;
                 g_state.transformControlsVisible = false;
@@ -1334,13 +1320,48 @@ static void SetupCallbacks() {
             SetSlotFlag(g_state.dirtySlots, slot, false);
             g_state.lastStatus = "Mapping dimuat: Slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
-            for (const MapEntity& entity : g_state.entities) {
-                if (entity.key.ownerSlot == slot) {
-                    WorldCommand spawn { WorldCmdType::Spawn, entity.key, entity.type,
-                                         entity.modelId, entity.pos, entity.rot, entity.scale };
-                    spawn.axisScale = entity.axisScale;
-                    EnqueueWorldCommand(spawn);
+
+            // Delete only records that were actually removed from the mapping.
+            // A same-key replacement is handled by Spawn after its constructor
+            // succeeds, so the currently visible entity remains as a fallback.
+            for (const MapEntity& previous : previousEntities) {
+                const auto retained = std::find_if(g_state.entities.begin(), g_state.entities.end(),
+                    [&](const MapEntity& current) { return current.key == previous.key; });
+                if (retained == g_state.entities.end()) {
+                    EnqueueWorldCommand({ WorldCmdType::Delete, previous.key,
+                                          previous.type, previous.modelId, {}, {}, 1.0f });
                 }
+            }
+
+            for (MapEntity& entity : g_state.entities) {
+                if (entity.key.ownerSlot != slot) continue;
+
+                const auto previous = std::find_if(previousEntities.begin(), previousEntities.end(),
+                    [&](const MapEntity& old) { return old.key == entity.key; });
+                const bool sameModel = previous != previousEntities.end() &&
+                    previous->type == entity.type &&
+                    previous->modelId == entity.modelId &&
+                    previous->source == entity.source;
+
+                if (sameModel && previous->gameEntity) {
+                    // Reuse the existing game object instead of streaming and
+                    // reconstructing a model that is already placed.
+                    entity.gameEntity = previous->gameEntity;
+                    WorldCommand update { WorldCmdType::UpdateTransform, entity.key,
+                                          entity.type, entity.modelId,
+                                          entity.pos, entity.rot, entity.scale };
+                    update.axisScale = entity.axisScale;
+                    EnqueueWorldCommand(update);
+                    WriteLog("Retained live entity on slot reload (S%d:#%llu model=%d).",
+                             slot, static_cast<unsigned long long>(entity.key.uid),
+                             entity.modelId);
+                    continue;
+                }
+
+                WorldCommand spawn { WorldCmdType::Spawn, entity.key, entity.type,
+                                     entity.modelId, entity.pos, entity.rot, entity.scale };
+                spawn.axisScale = entity.axisScale;
+                EnqueueWorldCommand(spawn);
             }
         } else {
             g_state.lastStatus = err;
@@ -1375,6 +1396,7 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Mapping belum disimpan. Simpan dulu sebelum Unload agar perubahan tidak hilang.";
             return;
         }
+        CancelQueuedWorldCommandsForSlot(slot);
         for (const MapEntity& e : g_state.entities) {
             if (e.key.ownerSlot == slot) {
                 EnqueueWorldCommand({ WorldCmdType::Delete, e.key, e.type, e.modelId, {}, {}, 1.0f });
