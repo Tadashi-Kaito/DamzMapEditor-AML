@@ -765,7 +765,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
     const bool isActor = (ent->type == EntityType::Actor);
     const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
     const float panelBaseHeight = state.transformControlsVisible
-        ? (isActor ? 520.0f : 430.0f)
+        ? (isActor ? 640.0f : 560.0f)
         : 250.0f;
     const float h = std::min(panelBaseHeight * s, displayH - 18.0f);
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
@@ -876,8 +876,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float scaleStep = 0.05f * state.gizmoSpeed;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-        const float bw = (ImGui::GetContentRegionAvail().x - gap * 5.0f) / 6.0f;
-        const ImVec2 smallButton(bw, 34.0f * s);
 
         const ImVec2 axisButton(halfW, 38.0f * s);
         ImGui::TextColored(kAccent, "GERAKAN");
