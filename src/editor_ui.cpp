@@ -43,6 +43,8 @@ static MapEntity* FindSelectedEntity(EditorState& state) {
     return nullptr;
 }
 
+static bool TouchButton(const char* label, const ImVec2& size);
+
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
     const float btnAlpha = selected ? std::clamp(opacity + 0.18f, 0.65f, 0.96f)
                                     : std::clamp(opacity * 0.90f, 0.30f, 0.85f);
