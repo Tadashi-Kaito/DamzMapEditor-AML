@@ -293,17 +293,22 @@ static void FlushWorldCommands() {
                     }
                 }
                 if (g_populationAddPed && pedType >= 0 && pedType <= 31) {
+                    // CPopulation::AddPed treats PEDTYPE_COP's second argument as eCopType,
+                    // not a model ID. Use civilian construction for COP/PLAYER1 so their
+                    // selected model ID is preserved and no invalid eCopType is passed.
+                    const int createPedType = (pedType == 0 || pedType == 6) ? 4 : pedType;
                     // CPopulation::AddPed creates the CPed and inserts it into CWorld.
-                    gameEnt = g_populationAddPed(pedType, static_cast<uint32_t>(c.modelId),
+                    gameEnt = g_populationAddPed(createPedType, static_cast<uint32_t>(c.modelId),
                                                  spawnPos, false);
                     if (gameEnt) {
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
                         if (g_updateRwFrame) g_updateRwFrame(gameEnt);
-                        WriteLog("Spawned ACTOR id=%d pedType=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, pedType, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                        WriteLog("Spawned ACTOR id=%d pedType=%d createType=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                                 c.modelId, pedType, createPedType,
+                                 spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     } else {
                         WriteLog("WARN: CPopulation::AddPed returned null for id=%d pedType=%d",
-                                 c.modelId, pedType);
+                                 c.modelId, createPedType);
                     }
                 } else {
                     WriteLog("WARN: ped spawn hook unavailable or invalid pedType for id=%d type=%d",
