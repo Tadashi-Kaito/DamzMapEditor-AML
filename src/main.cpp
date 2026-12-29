@@ -192,6 +192,12 @@ static std::atomic<int64_t> g_lastGameTickMs{0};
 static std::atomic<bool> g_hasPlayer{false};
 static std::atomic<bool> g_overlayVisible{false};
 static std::atomic<bool> g_wantCaptureMouse{false};
+static std::atomic<bool> g_menuInputCapture{false};
+static std::atomic<bool> g_chipTouchActive{false};
+static std::atomic<float> g_chipLeft{0.0f};
+static std::atomic<float> g_chipTop{0.0f};
+static std::atomic<float> g_chipRight{0.0f};
+static std::atomic<float> g_chipBottom{0.0f};
 static std::atomic<float> g_playerX{0.0f};
 static std::atomic<float> g_playerY{0.0f};
 static std::atomic<float> g_playerZ{0.0f};
@@ -1453,6 +1459,22 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             g_state.inGame = true;
             DrawMapEditorUi(g_state, g_catalog, g_callbacks,
                             static_cast<float>(w), static_cast<float>(h), io.DeltaTime);
+
+            // While the editor is open, route touch input only to ImGui. This
+            // prevents taps/drags on its panel from also rotating the GTA camera.
+            const bool menuOpen = g_state.uiMode == UiMode::Rail ||
+                                  g_state.uiMode == UiMode::Gizmo;
+            g_menuInputCapture.store(menuOpen, std::memory_order_relaxed);
+
+            // The compact MAP chip is visible in Chip mode. Capture a touch
+            // beginning inside its bounds so the opening tap never leaks to GTA.
+            const float chipScale = std::clamp(g_state.uiScale, 0.85f, 2.20f);
+            const float chipW = 92.0f * chipScale;
+            const float chipH = 50.0f * chipScale;
+            g_chipLeft.store(static_cast<float>(w) - chipW - 10.0f, std::memory_order_relaxed);
+            g_chipTop.store(static_cast<float>(h) * 0.40f, std::memory_order_relaxed);
+            g_chipRight.store(static_cast<float>(w) - 10.0f, std::memory_order_relaxed);
+            g_chipBottom.store(static_cast<float>(h) * 0.40f + chipH, std::memory_order_relaxed);
         }
         ImGui::Render();
         g_wantCaptureMouse.store(io.WantCaptureMouse, std::memory_order_relaxed);
@@ -1466,6 +1488,8 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         if (prevScissorTest) glEnable(GL_SCISSOR_TEST);
     } else if (!inGame) {
         g_wantCaptureMouse.store(false, std::memory_order_relaxed);
+        g_menuInputCapture.store(false, std::memory_order_relaxed);
+        g_chipTouchActive.store(false, std::memory_order_relaxed);
     }
 #endif
 
@@ -1476,20 +1500,47 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
 }
 
 static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
-    if (g_overlayVisible.load(std::memory_order_relaxed) && fingerId == 0) {
-        int action = -1;
-        if (type == kTouchPush) action = 0;
-        else if (type == kTouchRelease) action = 1;
-        else if (type == kTouchMove) action = 2;
+    if (g_overlayVisible.load(std::memory_order_relaxed)) {
+        const bool primaryFinger = (fingerId == 0);
+        bool captureTouch = g_menuInputCapture.load(std::memory_order_relaxed);
 
-        if (action >= 0) {
-            std::lock_guard<std::mutex> lock(g_touchMutex);
-            if (g_touchQueue.size() < 64) {
-                g_touchQueue.push_back(QueuedTouch{ action, static_cast<float>(x), static_cast<float>(y) });
+        // Capture the complete gesture that begins on the MAP chip. Latching
+        // until release prevents the initial tap from moving the game camera.
+        if (primaryFinger && type == kTouchPush) {
+            const float px = static_cast<float>(x);
+            const float py = static_cast<float>(y);
+            const bool insideChip =
+                px >= g_chipLeft.load(std::memory_order_relaxed) &&
+                px <= g_chipRight.load(std::memory_order_relaxed) &&
+                py >= g_chipTop.load(std::memory_order_relaxed) &&
+                py <= g_chipBottom.load(std::memory_order_relaxed);
+            if (insideChip) g_chipTouchActive.store(true, std::memory_order_relaxed);
+        }
+        captureTouch = captureTouch ||
+                       g_chipTouchActive.load(std::memory_order_relaxed);
+
+        if (captureTouch) {
+            // Do not pass secondary fingers to the game while the panel is
+            // open; only the primary finger is translated to ImGui mouse input.
+            if (primaryFinger) {
+                int action = -1;
+                if (type == kTouchPush) action = 0;
+                else if (type == kTouchRelease) action = 1;
+                else if (type == kTouchMove) action = 2;
+
+                if (action >= 0) {
+                    std::lock_guard<std::mutex> lock(g_touchMutex);
+                    if (g_touchQueue.size() < 64) {
+                        g_touchQueue.push_back(QueuedTouch{
+                            action, static_cast<float>(x), static_cast<float>(y)
+                        });
+                    }
+                }
+                if (type == kTouchRelease) {
+                    g_chipTouchActive.store(false, std::memory_order_relaxed);
+                }
             }
-            if (g_wantCaptureMouse.load(std::memory_order_relaxed)) {
-                return;
-            }
+            return;
         }
     }
 
