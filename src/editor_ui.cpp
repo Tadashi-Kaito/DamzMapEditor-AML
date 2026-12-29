@@ -132,13 +132,13 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
     const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 0;
+    if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 1;
+    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Act", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 2;
+    if (DrawSegTab("Act", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 3;
+    if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -177,12 +177,15 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         const bool allSelected = state.catalogCategoryFilter[0] == '\0';
         if (ImGui::Selectable("Semua kategori", allSelected)) {
             state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
         }
         for (const std::string& category : cache.categories) {
             const bool selected = category == state.catalogCategoryFilter;
             if (ImGui::Selectable(category.c_str(), selected)) {
                 std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
                               "%s", category.c_str());
+                // Start a clean category list; an old search term must not hide every model.
+                state.searchQuery[0] = '\0';
             }
         }
         ImGui::EndCombo();
@@ -203,6 +206,16 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
 
     ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
+    if (cache.indices.empty()) {
+        ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
+        if (ImGui::Button("Reset filter", ImVec2(-1.0f, 34.0f * s))) {
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
+            cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
+            cache.query.clear();
+            cache.category.clear();
+        }
+    }
     ImGui::Separator();
     ImGui::BeginChild("##cat_list", ImVec2(0, 0), false);
 
