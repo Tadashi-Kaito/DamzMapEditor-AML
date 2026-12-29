@@ -197,6 +197,10 @@ int main() {
     Check(LoadSlotIntoWorld(mapsDir, 11, loaded, &nextUid, &error),
           "older mapping entities without optional scale remain compatible");
     Check(loaded.back().scale == 1.0f, "missing legacy scale defaults to one");
+    Check(loaded.back().axisScale.x == 1.0f &&
+          loaded.back().axisScale.y == 1.0f &&
+          loaded.back().axisScale.z == 1.0f,
+          "missing legacy axis scale defaults to unchanged dimensions");
     UnloadSlotFromWorld(11, loaded);
     {
         std::ofstream unicodeMap(MakeSlotPath(mapsDir, 12), std::ios::binary | std::ios::trunc);
