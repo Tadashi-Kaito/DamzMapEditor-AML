@@ -68,6 +68,7 @@ struct WorldCommand {
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
 using FindGroundZFn         = float (*)(float, float);
+using GetHeadingFn           = float (*)(void*);
 using RequestModelFn        = void (*)(int, int);
 using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
@@ -98,6 +99,7 @@ static void* g_origTouchEvent = nullptr;
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
 static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
 static FindGroundZFn         g_findGroundZ = nullptr;
+static GetHeadingFn           g_getHeading = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
 static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
@@ -121,6 +123,7 @@ static std::atomic<bool> g_wantCaptureMouse{false};
 static std::atomic<float> g_playerX{0.0f};
 static std::atomic<float> g_playerY{0.0f};
 static std::atomic<float> g_playerZ{0.0f};
+static std::atomic<float> g_playerHeading{0.0f};
 static bool g_lastLoggedVisible = false;
 static bool g_loggedFirstDraw = false;
 
@@ -425,11 +428,19 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
-        const Vec3 spawnPos {
-            g_playerX.load(std::memory_order_relaxed) + 4.0f,
-            g_playerY.load(std::memory_order_relaxed) + 4.0f,
+        // GTA SA heading 0 faces +Y. Compute a forward vector from CJ's
+        // current heading so every catalog spawn lands in front of the player.
+        const float heading = g_playerHeading.load(std::memory_order_relaxed);
+        constexpr float kSpawnDistance = 3.0f;
+        Vec3 spawnPos {
+            g_playerX.load(std::memory_order_relaxed) - std::sin(heading) * kSpawnDistance,
+            g_playerY.load(std::memory_order_relaxed) + std::cos(heading) * kSpawnDistance,
             g_playerZ.load(std::memory_order_relaxed)
         };
+        if (g_findGroundZ) {
+            const float groundZ = g_findGroundZ(spawnPos.x, spawnPos.y);
+            if (groundZ > -90.0f) spawnPos.z = groundZ + 0.15f;
+        }
 
         MapEntity ent;
         ent.key = { g_state.activeSlot, g_state.nextUid++ };
@@ -605,6 +616,10 @@ static void HookedGameProcess() {
         g_playerX.store(p.x, std::memory_order_relaxed);
         g_playerY.store(p.y, std::memory_order_relaxed);
         g_playerZ.store(p.z, std::memory_order_relaxed);
+        if (g_getHeading) {
+            void* playerPed = g_findPlayerPed(-1);
+            if (playerPed) g_playerHeading.store(g_getHeading(playerPed), std::memory_order_relaxed);
+        }
     }
 
     if (hasPlayer) {
@@ -771,6 +786,7 @@ ON_MOD_LOAD() {
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
+        g_getHeading          = reinterpret_cast<GetHeadingFn>(aml->GetSym(gameLib, "_ZN10CPlaceable10GetHeadingEv"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
