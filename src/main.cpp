@@ -106,6 +106,7 @@ struct WorldCommand {
     int8_t specialSlot = -1;        // reserved special-character slot, if any
     bool specialRequestIssued = false;
     bool modelRequestIssued = false;
+    uint64_t generation = 0; // nonzero for replaceable live catalog previews
 };
 
 /*
@@ -708,6 +709,9 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             }
             if (it->cmd == WorldCmdType::Delete) return;
             if (it->cmd == WorldCmdType::Spawn) {
+                // A streaming retry from an older picker selection must never
+                // replace a newer Previous/Next choice.
+                if (it->generation > cmd.generation) return;
                 if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
                 *it = cmd;
                 return;
@@ -921,6 +925,25 @@ static void FlushWorldCommands() {
     for (size_t commandIndex = 0; commandIndex < batchSize; ++commandIndex) {
         WorldCommand c = batch[commandIndex];
         const EntityKey packed = c.key;
+        if (c.cmd == WorldCmdType::Spawn && c.generation != 0) {
+            bool currentPreview = false;
+            {
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                const auto current = std::find_if(g_state.entities.begin(), g_state.entities.end(),
+                    [&](const MapEntity& entity) { return entity.key == c.key; });
+                currentPreview = current != g_state.entities.end() &&
+                                 current->worldSpawnGeneration == c.generation &&
+                                 current->type == c.type &&
+                                 current->modelId == c.modelId;
+            }
+            if (!currentPreview) {
+                WriteLog("Dropped stale picker preview spawn type=%d model=%d generation=%llu (S%d:#%llu).",
+                         static_cast<int>(c.type), c.modelId,
+                         static_cast<unsigned long long>(c.generation),
+                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
+                continue;
+            }
+        }
         if (c.cmd == WorldCmdType::Spawn) {
             // Verify every lifecycle hook before requesting a model. A failed
             // preflight must not pin models in the streaming system.
@@ -1525,6 +1548,7 @@ static void SetupCallbacks() {
         ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
         ent.axisScale = { 1.0f, 1.0f, 1.0f };
+        ent.worldSpawnGeneration = 1;
         g_state.entities.push_back(ent);
         ++g_state.entitiesRevision;
 
@@ -1541,6 +1565,7 @@ static void SetupCallbacks() {
                                ent.modelId, ent.pos, ent.rot, ent.scale };
         preview.snapToGround = true;
         preview.axisScale = ent.axisScale;
+        preview.generation = ent.worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
         g_state.uiMode = UiMode::Gizmo;
@@ -1589,11 +1614,14 @@ static void SetupCallbacks() {
         selected->source = entry.source;
         selected->anim = AnimMetadata{};
 
+        ++selected->worldSpawnGeneration;
+        if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
         WorldCommand preview { WorldCmdType::Spawn, selected->key,
                                selected->type, selected->modelId,
                                selected->pos, selected->rot, selected->scale };
         preview.snapToGround = false;
         preview.axisScale = selected->axisScale;
+        preview.generation = selected->worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
         g_state.modelWorldSpawned = true;
@@ -1632,8 +1660,13 @@ static void SetupCallbacks() {
             WorldCommand preview { WorldCmdType::Spawn, selected->key,
                                    selected->type, selected->modelId,
                                    selected->pos, selected->rot, selected->scale };
+            if (modelChanged) {
+                ++selected->worldSpawnGeneration;
+                if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
+            }
             preview.snapToGround = !g_state.modelWorldSpawned;
             preview.axisScale = selected->axisScale;
+            preview.generation = selected->worldSpawnGeneration;
             EnqueueWorldCommand(preview);
         }
 
