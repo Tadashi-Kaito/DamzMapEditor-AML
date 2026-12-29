@@ -918,6 +918,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             const EntityCatalog* catalog = nullptr;
             size_t catalogSize = 0;
             int typeFilter = -1;
+            int genderFilter = -1;
             std::string query;
             std::string category;
             EntityType entityType = EntityType::Object;
@@ -931,13 +932,22 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const std::string navQuery(state.searchQuery);
         const std::string navCategory(state.catalogCategoryFilter);
         if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
-            nav.typeFilter != state.catalogTypeFilter || nav.query != navQuery ||
+            nav.typeFilter != state.catalogTypeFilter ||
+            nav.genderFilter != state.actorGenderFilter || nav.query != navQuery ||
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
             nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
+            if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
+                const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
+                    state.actorGenderFilter - 1);
+                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
+                    [&](size_t index) {
+                        return GetActorGenderCategory(catalog.All()[index]) != wanted;
+                    }), nav.visible.end());
+            }
             nav.current = -1;
             if (state.pendingCatalogIndex >= 0) {
                 for (size_t i = 0; i < nav.visible.size(); ++i) {
@@ -960,6 +970,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             nav.catalog = &catalog;
             nav.catalogSize = catalog.All().size();
             nav.typeFilter = state.catalogTypeFilter;
+            nav.genderFilter = state.actorGenderFilter;
             nav.query = navQuery;
             nav.category = navCategory;
             nav.entityType = ent->type;
