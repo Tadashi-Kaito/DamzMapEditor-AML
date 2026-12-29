@@ -52,7 +52,7 @@ static bool DrawSegTab(const char* label, bool selected, float opacity, float he
     ImGui::PushStyleColor(ImGuiCol_Button, selected ? WithAlpha(kAccent, btnAlpha) : card);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected ? WithAlpha(kAccent, 0.98f) : cardHover);
     ImGui::PushStyleColor(ImGuiCol_Text, selected ? kText : kMuted);
-    const bool clicked = ImGui::Button(label, ImVec2(width, height));
+    const bool clicked = TouchButton(label, ImVec2(width, height));
     ImGui::PopStyleColor(3);
     return clicked;
 }
@@ -90,6 +90,92 @@ static bool ApplyTouchDragScroll(TouchScrollState& state) {
     state.pressedInside = false;
     state.dragging = false;
     return consumedGesture;
+}
+
+// The overlay should capture only actual editor controls and scrollable
+// lists. Touches over unused panel background or open gameplay stay with GTA.
+static std::vector<UiTouchRect>* g_touchCaptureRects = nullptr;
+
+static void CaptureLastItemForTouch() {
+    if (!g_touchCaptureRects) return;
+    const ImVec2 lo = ImGui::GetItemRectMin();
+    const ImVec2 hi = ImGui::GetItemRectMax();
+    if (hi.x > lo.x && hi.y > lo.y) {
+        g_touchCaptureRects->push_back({lo.x, lo.y, hi.x, hi.y});
+    }
+}
+
+static void CaptureCurrentWindowForTouch() {
+    if (!g_touchCaptureRects) return;
+    const ImVec2 lo = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    const ImVec2 hi(lo.x + size.x, lo.y + size.y);
+    if (hi.x > lo.x && hi.y > lo.y) {
+        g_touchCaptureRects->push_back({lo.x, lo.y, hi.x, hi.y});
+    }
+}
+
+static bool TouchButton(const char* label, const ImVec2& size) {
+    const bool pressed = ImGui::Button(label, size);
+    CaptureLastItemForTouch();
+    return pressed;
+}
+
+static bool TouchSelectable(const char* label, bool selected,
+                            ImGuiSelectableFlags flags = 0,
+                            const ImVec2& size = ImVec2(0.0f, 0.0f)) {
+    const bool pressed = ImGui::Selectable(label, selected, flags, size);
+    CaptureLastItemForTouch();
+    return pressed;
+}
+
+static bool TouchInputTextWithHint(const char* label, const char* hint,
+                                   char* buffer, size_t bufferSize,
+                                   ImGuiInputTextFlags flags = 0) {
+    const bool changed = ImGui::InputTextWithHint(label, hint, buffer, bufferSize, flags);
+    CaptureLastItemForTouch();
+    return changed;
+}
+
+static bool TouchInputText(const char* label, char* buffer, size_t bufferSize,
+                           ImGuiInputTextFlags flags = 0) {
+    const bool changed = ImGui::InputText(label, buffer, bufferSize, flags);
+    CaptureLastItemForTouch();
+    return changed;
+}
+
+static bool TouchSliderFloat(const char* label, float* value, float minValue,
+                             float maxValue, const char* format = "%.3f",
+                             ImGuiSliderFlags flags = 0) {
+    const bool changed = ImGui::SliderFloat(label, value, minValue, maxValue, format, flags);
+    CaptureLastItemForTouch();
+    return changed;
+}
+
+static bool TouchCheckbox(const char* label, bool* value) {
+    const bool changed = ImGui::Checkbox(label, value);
+    CaptureLastItemForTouch();
+    return changed;
+}
+
+static void TouchInvisibleButton(const char* id, const ImVec2& size,
+                                 ImGuiButtonFlags flags = 0) {
+    ImGui::InvisibleButton(id, size, flags);
+    CaptureLastItemForTouch();
+}
+
+static bool TouchBeginChild(const char* id, const ImVec2& size, bool border,
+                            ImGuiWindowFlags flags) {
+    const bool visible = ImGui::BeginChild(id, size, border, flags);
+    if (visible) CaptureCurrentWindowForTouch();
+    return visible;
+}
+
+static bool TouchBeginPopupModal(const char* name, bool* open,
+                                 ImGuiWindowFlags flags = 0) {
+    const bool visible = ImGui::BeginPopupModal(name, open, flags);
+    if (visible) CaptureCurrentWindowForTouch();
+    return visible;
 }
 
 static void AppendMappingCharacter(EditorState& state, char value) {
@@ -134,7 +220,7 @@ static void DrawMappingCharacterRow(EditorState& state, const char* keys,
         if (raw >= 'a' && raw <= 'z' && state.mappingKeyboardShift) {
             label[0] = static_cast<char>(raw - 'a' + 'A');
         }
-        if (ImGui::Button(label, ImVec2(keyWidth, 30.0f * s))) {
+        if (TouchButton(label, ImVec2(keyWidth, 30.0f * s))) {
             AppendMappingCharacter(state, label[0]);
         }
     }
@@ -155,7 +241,7 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
     // Shift + seven letters + underscore + delete, sized to one full row.
     const float unit = (rowWidth - gap * 9.0f) / 11.0f;
     ImGui::PushID("mapping_keyboard_bottom_letters");
-    if (ImGui::Button(state.mappingKeyboardShift ? "SHIFT" : "shift",
+    if (TouchButton(state.mappingKeyboardShift ? "SHIFT" : "shift",
                       ImVec2(unit * 1.25f, keyHeight))) {
         state.mappingKeyboardShift = !state.mappingKeyboardShift;
     }
@@ -164,25 +250,25 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
         ImGui::SameLine(0.0f, gap);
         char label[2] = { tail[i], '\0' };
         if (state.mappingKeyboardShift) label[0] = static_cast<char>(tail[i] - 'a' + 'A');
-        if (ImGui::Button(label, ImVec2(unit, keyHeight))) {
+        if (TouchButton(label, ImVec2(unit, keyHeight))) {
             AppendMappingCharacter(state, label[0]);
         }
     }
     ImGui::SameLine(0.0f, gap);
-    if (ImGui::Button("_", ImVec2(unit, keyHeight))) AppendMappingCharacter(state, '_');
+    if (TouchButton("_", ImVec2(unit, keyHeight))) AppendMappingCharacter(state, '_');
     ImGui::SameLine(0.0f, gap);
-    if (ImGui::Button("DEL", ImVec2(unit * 1.75f, keyHeight))) BackspaceMappingName(state);
+    if (TouchButton("DEL", ImVec2(unit * 1.75f, keyHeight))) BackspaceMappingName(state);
     ImGui::PopID();
 
     const float bottomUnit = (rowWidth - gap * 2.0f) / 10.0f;
     ImGui::PushID("mapping_keyboard_bottom_actions");
-    if (ImGui::Button("SPASI", ImVec2(bottomUnit * 6.0f, keyHeight))) {
+    if (TouchButton("SPASI", ImVec2(bottomUnit * 6.0f, keyHeight))) {
         AppendMappingCharacter(state, ' ');
     }
     ImGui::SameLine(0.0f, gap);
-    if (ImGui::Button("-", ImVec2(bottomUnit, keyHeight))) AppendMappingCharacter(state, '-');
+    if (TouchButton("-", ImVec2(bottomUnit, keyHeight))) AppendMappingCharacter(state, '-');
     ImGui::SameLine(0.0f, gap);
-    if (ImGui::Button("BERSIHKAN", ImVec2(bottomUnit * 3.0f, keyHeight))) {
+    if (TouchButton("BERSIHKAN", ImVec2(bottomUnit * 3.0f, keyHeight))) {
         state.newMappingName[0] = '\0';
     }
     ImGui::PopID();
@@ -194,7 +280,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     const std::string mapsDir = state.dataRoot + "/maps";
 
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
-    if (ImGui::Button("+  Mapping Baru", ImVec2(-1.0f, btnH))) {
+    if (TouchButton("+  Mapping Baru", ImVec2(-1.0f, btnH))) {
         state.newMappingName[0] = '\0';
         state.suggestedMappingName[0] = '\0';
         state.newMappingNameCollision = false;
@@ -204,11 +290,11 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     }
     ImGui::PopStyleColor();
 
-    if (ImGui::BeginPopupModal("Buat Mapping Baru", nullptr,
+    if (TouchBeginPopupModal("Buat Mapping Baru", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextColored(kAccent, "NAMA MAPPING");
         ImGui::SetNextItemWidth(320.0f * s);
-        ImGui::InputTextWithHint("##new_mapping_name", "Contoh: Kota_Bandung",
+        TouchInputTextWithHint("##new_mapping_name", "Contoh: Kota_Bandung",
                                  state.newMappingName, sizeof(state.newMappingName));
         ImGui::TextWrapped("Nama ini akan digunakan sebagai nama file JSON di folder maps.");
 
@@ -221,7 +307,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
             ImGui::TextColored(kDanger, "Nama mapping sudah digunakan!");
             ImGui::TextWrapped("Gunakan nama otomatis berikut agar file lama tidak tertimpa:");
             ImGui::TextColored(kSuccess, "%s.json", state.suggestedMappingName);
-            if (ImGui::Button("Gunakan nama otomatis", ImVec2(actionW, btnH))) {
+            if (TouchButton("Gunakan nama otomatis", ImVec2(actionW, btnH))) {
                 std::snprintf(state.newMappingName, sizeof(state.newMappingName), "%s",
                               state.suggestedMappingName);
                 if (cb.onNewSlot && cb.onNewSlot(state.newMappingName)) {
@@ -236,17 +322,17 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 }
             }
             ImGui::SameLine(0.0f, gap);
-            if (ImGui::Button("Ganti nama", ImVec2(-1.0f, btnH))) {
+            if (TouchButton("Ganti nama", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
                 state.suggestedMappingName[0] = '\0';
             }
-            if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
+            if (TouchButton("Batal", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
                 state.suggestedMappingName[0] = '\0';
                 ImGui::CloseCurrentPopup();
             }
         } else {
-            if (ImGui::Button("Buat", ImVec2(actionW, btnH))) {
+            if (TouchButton("Buat", ImVec2(actionW, btnH))) {
                 const std::string safeName = SanitizeMappingName(state.newMappingName);
                 if (safeName.empty()) {
                     state.lastStatus = "Nama mapping tidak valid.";
@@ -266,7 +352,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 }
             }
             ImGui::SameLine(0.0f, gap);
-            if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
+            if (TouchButton("Batal", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -287,19 +373,19 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
 
     const float actionGap = ImGui::GetStyle().ItemSpacing.x;
     const float actionW = (ImGui::GetContentRegionAvail().x - actionGap) * 0.5f;
-    if (ImGui::Button("Muat", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
+    if (TouchButton("Muat", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
     ImGui::SameLine(0.0f, actionGap);
     ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
     ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-    if (ImGui::Button("Simpan", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
+    if (TouchButton("Simpan", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
 
     ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    if (ImGui::Button("Lepas slot aktif", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
+    if (TouchButton("Lepas slot aktif", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
     if (IsSlotDirty(state, state.activeSlot)) {
@@ -310,7 +396,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::Separator();
     ImGui::TextColored(kAccent, "DAFTAR SLOT  ·  %zu", state.slots.size());
     static TouchScrollState mapsTouchScroll;
-    ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false,
+    TouchBeginChild("##maps_scroll", ImVec2(0, 0), false,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const bool mapsSwipeActive = ApplyTouchDragScroll(mapsTouchScroll);
     ImGui::BeginDisabled(mapsSwipeActive);
@@ -324,7 +410,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
             std::snprintf(buf, sizeof(buf), "%s (belum dimuat)",
                           info.filename.c_str());
         }
-        if (ImGui::Selectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
+        if (TouchSelectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
             state.activeSlot = info.slot;
         }
     }
@@ -374,7 +460,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                               e.modelId,
                               e.label.c_str(),
                               static_cast<unsigned long long>(e.key.uid));
-                if (ImGui::Button(label, ImVec2(-1.0f, itemH))) {
+                if (TouchButton(label, ImVec2(-1.0f, itemH))) {
                     state.hasSelection = true;
                     state.selectedKey = e.key;
                     state.transformControlsVisible = true; // existing entities open directly in transform mode
@@ -395,7 +481,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     const float btnH = 42.0f * s;
 
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##cat_search", "Cari ID / nama / model DFF...", state.searchQuery, sizeof(state.searchQuery));
+    TouchInputTextWithHint("##cat_search", "Cari ID / nama / model DFF...", state.searchQuery, sizeof(state.searchQuery));
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
     const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
@@ -442,7 +528,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::SetNextItemWidth(-1.0f);
     const char* categoryPreview = state.catalogCategoryFilter[0]
         ? state.catalogCategoryFilter : "Semua kategori";
-    if (ImGui::Button(categoryPreview, ImVec2(-1.0f, btnH))) {
+    if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
         categoryPickerOpen = !categoryPickerOpen;
         categoryTouchScroll = TouchScrollState{};
     }
@@ -467,19 +553,19 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         if (ImGui::Begin("##DamzCategoryPicker", &categoryPickerOpen, popupFlags)) {
-            ImGui::BeginChild("##DamzCategoryPickerList", ImVec2(0, 0), false,
+            TouchBeginChild("##DamzCategoryPickerList", ImVec2(0, 0), false,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
             ImGui::BeginDisabled(categorySwipeActive);
             const bool allSelected = state.catalogCategoryFilter[0] == '\0';
-            if (ImGui::Selectable("Semua kategori", allSelected, 0, ImVec2(0, btnH))) {
+            if (TouchSelectable("Semua kategori", allSelected, 0, ImVec2(0, btnH))) {
                 state.catalogCategoryFilter[0] = '\0';
                 state.searchQuery[0] = '\0';
                 categoryPickerOpen = false;
             }
             for (const std::string& category : cache.categories) {
                 const bool selected = category == state.catalogCategoryFilter;
-                if (ImGui::Selectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
+                if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
                     std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
                                   "%s", category.c_str());
                     // Start a clean category list; an old search term must not hide every model.
@@ -518,7 +604,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
-        if (ImGui::Button("Atur ulang filter", ImVec2(-1.0f, 34.0f * s))) {
+        if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 34.0f * s))) {
             state.catalogCategoryFilter[0] = '\0';
             state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
@@ -544,7 +630,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         ImGui::TextDisabled("Pilih item dari daftar di bawah.");
     }
     ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
-    if (ImGui::Button("OKE - PASANG OBJEK", ImVec2(-1.0f, 38.0f * s))) {
+    if (TouchButton("OKE - PASANG OBJEK", ImVec2(-1.0f, 38.0f * s))) {
         cb.onSpawnEntity(*selectedEntry);
         state.selectedCatalogIndex = -1;
     }
@@ -552,7 +638,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     ImGui::Separator();
     static TouchScrollState catalogTouchScroll;
-    ImGui::BeginChild("##cat_list", ImVec2(0, 0), false,
+    TouchBeginChild("##cat_list", ImVec2(0, 0), false,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const bool catalogSwipeActive = ApplyTouchDragScroll(catalogTouchScroll);
     ImGui::BeginDisabled(catalogSwipeActive);
@@ -569,7 +655,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
                           typeTag, entry.modelId, entry.name.c_str(), row);
             const int catalogIndex = static_cast<int>(cache.indices[static_cast<size_t>(row)]);
             const bool selected = state.selectedCatalogIndex == catalogIndex;
-            if (ImGui::Selectable(label, selected, 0, ImVec2(0.0f, btnH))) {
+            if (TouchSelectable(label, selected, 0, ImVec2(0.0f, btnH))) {
                 state.selectedCatalogIndex = catalogIndex;
             }
         }
@@ -583,13 +669,13 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::TextDisabled("Atur tampilan panel editor.");
     ImGui::Text("Skala menu");
     ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::SliderFloat("##ui_scale", &state.uiScale, 0.85f, 2.20f, "%.2fx")) {
+    if (TouchSliderFloat("##ui_scale", &state.uiScale, 0.85f, 2.20f, "%.2fx")) {
         ApplyEditorTheme(state.uiScale, state.uiOpacity);
     }
 
     ImGui::Text("Transparansi");
     ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::SliderFloat("##ui_opacity", &state.uiOpacity, 0.25f, 1.00f, "%.0f%%")) {
+    if (TouchSliderFloat("##ui_opacity", &state.uiOpacity, 0.25f, 1.00f, "%.0f%%")) {
         ApplyEditorTheme(state.uiScale, state.uiOpacity);
     }
 
@@ -598,14 +684,14 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::TextColored(kAccent, "TRANSFORMASI");
     ImGui::TextDisabled("Kecepatan geser dan rotasi objek.");
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::SliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
+    TouchSliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "JARAK SPAWN");
     ImGui::TextDisabled("Atur jarak objek dari posisi CJ saat dibuat.");
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::SliderFloat("##spawn_distance", &state.spawnDistance, 1.0f, 12.0f, "%.1f meter");
+    TouchSliderFloat("##spawn_distance", &state.spawnDistance, 1.0f, 12.0f, "%.1f meter");
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -615,7 +701,7 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::Text("Font: %s", state.usingTtfFont ? "Roboto" : "Default");
     ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
     ImGui::Spacing();
-    if (ImGui::Button("Tutup panel", ImVec2(-1.0f, 36.0f * s))) {
+    if (TouchButton("Tutup panel", ImVec2(-1.0f, 36.0f * s))) {
         state.uiMode = UiMode::Chip;
     }
 }
@@ -699,7 +785,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::TextColored(kAccent, "PILIH OBJEK");
             ImGui::TextDisabled("Gunakan tombol - dan + untuk mencari model.");
             const float arrowW = 64.0f * s;
-            if (ImGui::Button("-", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
+            if (TouchButton("-", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
                 !visible.empty() && cb.onCycleCatalog) {
                 const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[prev]]);
@@ -711,7 +797,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                                 current >= 0 ? current + 1 : 0, visible.size());
             ImGui::EndGroup();
             ImGui::SameLine();
-            if (ImGui::Button("+", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
+            if (TouchButton("+", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
                 !visible.empty() && cb.onCycleCatalog) {
                 const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[next]]);
@@ -722,7 +808,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::PushStyleColor(ImGuiCol_Button,
                 WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.25f, 0.70f, 0.98f)));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-            if (ImGui::Button("GUNAKAN OBJEK INI", ImVec2(-1.0f, 42.0f * s))) {
+            if (TouchButton("GUNAKAN OBJEK INI", ImVec2(-1.0f, 42.0f * s))) {
                 state.transformControlsVisible = true;
             }
             ImGui::PopStyleColor(2);
@@ -748,32 +834,32 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         ImGui::TextColored(kAccent, "GERAKAN");
         ImGui::TextDisabled("Geser objek pada sumbu X, Y, dan Z.");
-        if (ImGui::Button("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
+        if (TouchButton("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
 
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "ROTASI");
         ImGui::TextDisabled("Putar objek pada sumbu X, Y, dan Z.");
-        if (ImGui::Button("RX -", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RX +", smallButton)) { ent->rot.x += rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RY -", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RY +", smallButton)) { ent->rot.y += rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RZ -", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
+        if (TouchButton("RX -", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("RX +", smallButton)) { ent->rot.x += rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("RY -", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("RY +", smallButton)) { ent->rot.y += rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("RZ -", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchButton("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "SKALA");
-            if (ImGui::Button("Skala -", ImVec2(halfW, 38.0f * s))) {
+            if (TouchButton("Skala -", ImVec2(halfW, 38.0f * s))) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
                 changed = true;
             }
             ImGui::SameLine();
-            if (ImGui::Button("Skala +", ImVec2(-1.0f, 38.0f * s))) {
+            if (TouchButton("Skala +", ImVec2(-1.0f, 38.0f * s))) {
                 ent->scale = std::min(10.0f, ent->scale + scaleStep);
                 changed = true;
             }
@@ -787,9 +873,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             char nameBuf[64] = {};
             std::strncpy(dictBuf, ent->anim.dict.c_str(), sizeof(dictBuf) - 1);
             std::strncpy(nameBuf, ent->anim.name.c_str(), sizeof(nameBuf) - 1);
-            if (ImGui::InputText("Grup Animasi", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
-            if (ImGui::InputText("Nama Animasi", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
-            ImGui::Checkbox("Ulangi animasi", &ent->anim.loop);
+            if (TouchInputText("Grup Animasi", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
+            if (TouchInputText("Nama Animasi", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
+            TouchCheckbox("Ulangi animasi", &ent->anim.loop);
         }
 
         ImGui::Spacing();
@@ -798,16 +884,16 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float btnAlpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.11f, 0.35f, 0.31f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-        if (ImGui::Button("SIMPAN", ImVec2(-1.0f, btnH)) && cb.onTransformOk) cb.onTransformOk();
+        if (TouchButton("SIMPAN", ImVec2(-1.0f, btnH)) && cb.onTransformOk) cb.onTransformOk();
         ImGui::PopStyleColor(2);
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.14f, 0.16f, 0.21f, 1.0f), btnAlpha));
-        if (ImGui::Button("Batal", ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel) cb.onTransformCancel();
+        if (TouchButton("Batal", ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel) cb.onTransformCancel();
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (ImGui::Button("Hapus", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
+        if (TouchButton("Hapus", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
         ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
         ImGui::EndDisabled();
@@ -864,7 +950,15 @@ void DrawMapEditorUi(EditorState& state,
                      const EditorUiCallbacks& callbacks,
                      float displayW,
                      float displayH,
-                     float dt) {
+                     float dt,
+                     std::vector<UiTouchRect>* touchCaptureRects) {
+    struct TouchCaptureScope {
+        std::vector<UiTouchRect>* previous;
+        explicit TouchCaptureScope(std::vector<UiTouchRect>* current)
+            : previous(g_touchCaptureRects) { g_touchCaptureRects = current; }
+        ~TouchCaptureScope() { g_touchCaptureRects = previous; }
+    } touchScope(touchCaptureRects);
+    if (touchCaptureRects) touchCaptureRects->clear();
     if (state.uiMode == UiMode::Hidden) return;
 
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
@@ -892,7 +986,7 @@ void DrawMapEditorUi(EditorState& state,
             ImGuiWindowFlags_NoScrollbar;
         if (ImGui::Begin("##DamzMapChip", nullptr, flags)) {
             ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.12f, 0.55f, 0.96f)));
-            if (ImGui::Button("MAP", ImVec2(-1.0f, -1.0f))) {
+            if (TouchButton("MAP", ImVec2(-1.0f, -1.0f))) {
                 state.uiMode = UiMode::Rail;
             }
             ImGui::PopStyleColor();
@@ -927,7 +1021,7 @@ void DrawMapEditorUi(EditorState& state,
             const float closeSz = 30.0f * s;
             ImGui::SameLine();
             ImGui::SetCursorPosX(railW - closeSz - 16.0f * s);
-            if (ImGui::Button("X", ImVec2(closeSz, closeSz))) {
+            if (TouchButton("X", ImVec2(closeSz, closeSz))) {
                 state.uiMode = UiMode::Chip;
             }
 
@@ -955,7 +1049,7 @@ void DrawMapEditorUi(EditorState& state,
             // to the right edge, so it never drifts over the game controls.
             const float gripSize = 24.0f * s;
             ImGui::SetCursorPos(ImVec2(7.0f * s, railH - gripSize - 5.0f * s));
-            ImGui::InvisibleButton("##damz_rail_resize_grip", ImVec2(gripSize, gripSize));
+            TouchInvisibleButton("##damz_rail_resize_grip", ImVec2(gripSize, gripSize));
             const ImVec2 gripMin = ImGui::GetItemRectMin();
             const ImVec2 gripMax = ImGui::GetItemRectMax();
             ImDrawList* draw = ImGui::GetWindowDrawList();
