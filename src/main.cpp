@@ -177,6 +177,8 @@ static EntityPointerValidFn  g_isPedPointerValid = nullptr;
 static void** g_objectPoolGlobal = nullptr;
 static void** g_vehiclePoolGlobal = nullptr;
 static void** g_pedPoolGlobal = nullptr;
+static void** g_pedIntelligencePoolGlobal = nullptr;
+static void** g_taskPoolGlobal = nullptr;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -426,7 +428,8 @@ static void FlushWorldCommands() {
                 (c.type == EntityType::Vehicle &&
                     g_createCarForScript && g_isVehiclePointerValid && g_vehiclePoolGlobal) ||
                 (c.type == EntityType::Actor &&
-                    g_populationAddPed && g_isPedPointerValid && g_pedPoolGlobal);
+                    g_populationAddPed && g_isPedPointerValid && g_pedPoolGlobal &&
+                    g_pedIntelligencePoolGlobal && g_taskPoolGlobal);
             if (!streamingHooksReady || !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
                     ? "hook streaming model tidak lengkap"
@@ -446,10 +449,18 @@ static void FlushWorldCommands() {
             void** poolGlobal = c.type == EntityType::Object ? g_objectPoolGlobal
                 : (c.type == EntityType::Vehicle ? g_vehiclePoolGlobal : g_pedPoolGlobal);
             const int32_t freePoolSlots = CountPoolFreeSlots(poolGlobal);
-            if (freePoolSlots <= 0) {
+            const int32_t freePedIntelligence = c.type == EntityType::Actor
+                ? CountPoolFreeSlots(g_pedIntelligencePoolGlobal) : 1;
+            const int32_t freeTasks = c.type == EntityType::Actor
+                ? CountPoolFreeSlots(g_taskPoolGlobal) : 4;
+            const bool poolCapacityReady = freePoolSlots > 0 &&
+                freePedIntelligence > 0 && freeTasks >= 4;
+            if (!poolCapacityReady) {
+                const bool capacityFull = freePoolSlots == 0 ||
+                    freePedIntelligence == 0 || freeTasks < 4;
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = freePoolSlots == 0
-                    ? "Pool game penuh; entitas baru tidak dapat dibuat."
+                g_state.lastStatus = capacityFull
+                    ? "Pool game hampir/penuh; spawn dibatalkan agar tidak crash."
                     : "Status pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
                 continue;
             }
@@ -1176,12 +1187,14 @@ ON_MOD_LOAD() {
         g_objectPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools14ms_pObjectPoolE"));
         g_vehiclePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools15ms_pVehiclePoolE"));
         g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
+        g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
+        g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -1199,6 +1212,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_objectPoolGlobal),
                  reinterpret_cast<void*>(g_vehiclePoolGlobal),
                  reinterpret_cast<void*>(g_pedPoolGlobal),
+                 reinterpret_cast<void*>(g_pedIntelligencePoolGlobal),
+                 reinterpret_cast<void*>(g_taskPoolGlobal),
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_updateRwFrame));
 
