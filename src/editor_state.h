@@ -73,7 +73,8 @@ struct MapEntity {
     std::string source = "sa_stock"; // "sa_stock" | "samp_local"
     Vec3 pos {};
     Vec3 rot {};   // degrees: rx, ry, rz
-    float scale = 1.0f;
+    float scale = 1.0f;              // legacy uniform scale
+    Vec3 axisScale { 1.0f, 1.0f, 1.0f }; // local X/Y/Z stretch multipliers
     AnimMetadata anim {}; // used for Actors
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
 };
@@ -84,6 +85,7 @@ struct TransformBackup {
     Vec3 pos {};
     Vec3 rot {};
     float scale = 1.0f;
+    Vec3 axisScale { 1.0f, 1.0f, 1.0f };
     AnimMetadata anim {};
     EntityType type = EntityType::Object;
     int32_t modelId = 0;
@@ -103,6 +105,7 @@ inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& ba
     entity.pos = backup.pos;
     entity.rot = backup.rot;
     entity.scale = backup.scale;
+    entity.axisScale = backup.axisScale;
     entity.anim = backup.anim;
     return modelChanged;
 }
