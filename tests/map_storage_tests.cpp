@@ -135,6 +135,9 @@ int main() {
           "older mapping entities without optional scale remain compatible");
     Check(loaded.back().scale == 1.0f, "missing legacy scale defaults to one");
     UnloadSlotFromWorld(11, loaded);
+    std::remove(MakeSlotPath(mapsDir, 9).c_str());
+    std::remove(MakeSlotPath(mapsDir, 10).c_str());
+    std::remove(MakeSlotPath(mapsDir, 11).c_str());
     {
         std::ofstream tmp(MakeSlotPath(mapsDir, 7) + ".tmp"); tmp << "{}";
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
