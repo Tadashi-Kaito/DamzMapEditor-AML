@@ -145,6 +145,7 @@ struct EditorState {
     bool newMappingNameCollision = false;
     char newMappingName[96] = {};
     char suggestedMappingName[112] = {};
+    bool mappingKeyboardShift = false;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
