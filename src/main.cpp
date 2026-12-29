@@ -524,6 +524,9 @@ static void FlushWorldCommands() {
                     }
                 }
                 g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
+            } else if (c.type == EntityType::Object) {
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = "Objek gagal dibuat atau RenderWare tidak tersedia.";
             } else if (c.type == EntityType::Actor) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = "Aktor gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
