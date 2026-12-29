@@ -546,74 +546,57 @@ static AndroidStorageContext QueryAndroidStorageContext() {
 #endif
 
 static void InitDataDirectories() {
-    // The shared folder is the preferred destination. Android_unprotected is
-    // resolved from the running app's Java Context / Fastman92 launcher path.
-    // This avoids a hard-coded package name and never writes to Android/data.
-    const std::string preferredRoot = "/storage/emulated/0/DamzMods";
+    // Mapping files and MapEditor assets belong inside Android_unprotected only.
+    // Do not probe or create /storage/emulated/0/DamzMods as an external fallback.
     AndroidStorageContext androidContext;
 #if DAMZ_HAS_AML
     androidContext = QueryAndroidStorageContext();
 #endif
 
-    std::string fallbackRoot;
+    std::string root;
     if (!androidContext.externalFilesDir.empty()) {
-        fallbackRoot = androidContext.externalFilesDir + "/DamzMods/MapEditor";
+        root = androidContext.externalFilesDir + "/DamzMods/MapEditor";
     } else if (!androidContext.packageName.empty()) {
-        // Last-resort Android_unprotected layout. The package name still comes
-        // from the running process, never a hard-coded application ID.
-        fallbackRoot = "/storage/emulated/0/Android_unprotected/data/" +
+        root = "/storage/emulated/0/Android_unprotected/data/" +
             androidContext.packageName + "/files/DamzMods/MapEditor";
     } else {
-        // Legacy GTA SA package path is the final fallback only when AML cannot
-        // expose a Java context. It is still outside Android/data.
-        fallbackRoot = kDataRootPrimary;
+        root = kDataRootPrimary;
     }
 
-    auto prepareRoot = [](const std::string& root, std::string* outError) -> bool {
-        const std::array<std::string, 6> directories = {
-            root,
-            root + "/maps",
-            root + "/SA-MP",
-            root + "/SA-MP/models",
-            root + "/SA-MP/textures",
-            root + "/SA-MP/collision"
-        };
-        for (const std::string& directory : directories) {
-            if (!EnsureDirTree(directory, outError)) return false;
-        }
-        return IsDirectoryWritable(root + "/maps", outError);
+    const std::array<std::string, 6> directories = {
+        root,
+        root + "/maps",
+        root + "/SA-MP",
+        root + "/SA-MP/models",
+        root + "/SA-MP/textures",
+        root + "/SA-MP/collision"
     };
 
-    std::string preferredError;
-    if (prepareRoot(preferredRoot, &preferredError)) {
-        g_state.dataRoot = preferredRoot;
-        g_state.lastStatus = "Penyimpanan aktif: /storage/emulated/0/DamzMods/maps";
-        WriteLog("Using preferred shared map directory: %s (package=%s fastman=%d allFiles=%d).",
-                 (g_state.dataRoot + "/maps").c_str(), androidContext.packageName.c_str(),
-                 androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
+    std::string error;
+    for (const std::string& directory : directories) {
+        if (!EnsureDirTree(directory, &error)) {
+            g_state.dataRoot = root;
+            g_state.lastStatus = "Gagal menyiapkan Android_unprotected: " + error;
+            WriteLog("ERROR: Android_unprotected directory setup failed: %s (package=%s fastman=%d allFiles=%d).",
+                     error.c_str(), androidContext.packageName.c_str(),
+                     androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
+            return;
+        }
+    }
+
+    if (!IsDirectoryWritable(root + "/maps", &error)) {
+        g_state.dataRoot = root;
+        g_state.lastStatus = "Folder Android_unprotected/maps tidak bisa ditulis: " + error;
+        WriteLog("ERROR: Android_unprotected map folder is not writable: %s", error.c_str());
         return;
     }
 
-    WriteLog("Preferred shared map directory unavailable (%s); trying resolved Android_unprotected root '%s'.",
-             preferredError.c_str(), fallbackRoot.c_str());
-
-    std::string fallbackError;
-    if (prepareRoot(fallbackRoot, &fallbackError)) {
-        g_state.dataRoot = fallbackRoot;
-        g_state.lastStatus =
-            "Folder DamzMods utama tidak bisa ditulis. Penyimpanan aktif: Android_unprotected/DamzMods/MapEditor/maps";
-        WriteLog("Using resolved Android_unprotected map directory: %s (package=%s fastman=%d allFiles=%d).",
-                 (g_state.dataRoot + "/maps").c_str(), androidContext.packageName.c_str(),
-                 androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
-        return;
-    }
-
-    g_state.dataRoot = fallbackRoot;
-    g_state.lastStatus = "Gagal menulis ke /storage/emulated/0/DamzMods/maps (" +
-        preferredError + ") dan Android_unprotected (" + fallbackError + ").";
-    WriteLog("ERROR: Both map storage locations are not writable. Shared: %s; Android_unprotected: %s; package=%s fastman=%d allFiles=%d.",
-             preferredError.c_str(), fallbackError.c_str(),
-             androidContext.packageName.c_str(),
+    g_state.dataRoot = root;
+    g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/data/" +
+        (androidContext.packageName.empty() ? std::string("com.rockstargames.gtasa") :
+         androidContext.packageName) + "/files/DamzMods/MapEditor/maps";
+    WriteLog("Using Android_unprotected map directory: %s (package=%s fastman=%d allFiles=%d).",
+             (root + "/maps").c_str(), androidContext.packageName.c_str(),
              androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
 }
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
