@@ -582,16 +582,7 @@ static void DrawSearchKeyboard(EditorState& state, float s) {
     DrawSearchKeyRow(state, "qwertyuiop", 202, s, width);
     DrawSearchKeyRow(state, "asdfghjkl", 203, s, width, true);
 
-    const float unit = (width - gap * 3.0f) / 4.0f;
-    ImGui::PushID("catalog_search_keyboard_bottom");
-    if (TouchButton("z", ImVec2(unit, height))) AppendSearchCharacter(state, 'z');
-    ImGui::SameLine(0.0f, gap);
-    if (TouchButton("x", ImVec2(unit, height))) AppendSearchCharacter(state, 'x');
-    ImGui::SameLine(0.0f, gap);
-    if (TouchButton("c", ImVec2(unit, height))) AppendSearchCharacter(state, 'c');
-    ImGui::SameLine(0.0f, gap);
-    if (TouchButton("v", ImVec2(unit, height))) AppendSearchCharacter(state, 'v');
-    ImGui::PopID();
+    DrawSearchKeyRow(state, "zxcvbnm", 204, s, width, true);
 
     const float actionWidth = (width - gap * 2.0f) / 3.0f;
     ImGui::PushID("catalog_search_keyboard_actions");
