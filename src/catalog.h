@@ -11,6 +11,8 @@ class EntityCatalog {
 public:
     void LoadBuiltInDefaults();
     bool LoadCustomCatalogFile(const std::string& path);
+    bool LoadCatalogText(const std::string& content);
+    bool LoadEmbeddedStockCatalog();
 
     const std::vector<CatalogEntry>& All() const { return entries_; }
     std::vector<std::string> Categories(int32_t typeFilter) const;
