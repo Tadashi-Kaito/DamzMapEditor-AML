@@ -501,13 +501,24 @@ std::string SanitizeMappingName(const std::string& requestedName) {
     std::string out;
     out.reserve(std::min<size_t>(input.size(), 64));
     bool previousUnderscore = false;
-    for (unsigned char byte : input) {
+    for (size_t i = 0; i < input.size(); ++i) {
+        const unsigned char byte = static_cast<unsigned char>(input[i]);
         char c = static_cast<char>(byte);
         if (byte < 32 || c == '/' || c == '\\' || c == ':' || c == '*' ||
             c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
             c = '_';
         } else if (std::isspace(byte)) {
-            c = '_';
+            // Keep the separating space in an automatically-generated " (N)" suffix.
+            bool numericSuffixSpace = (i + 2 < input.size() && input[i + 1] == '(' &&
+                                       input.back() == ')');
+            if (numericSuffixSpace) {
+                const size_t close = input.find(')', i + 2);
+                numericSuffixSpace = close == input.size() - 1 && close > i + 2;
+                for (size_t n = i + 2; numericSuffixSpace && n < close; ++n) {
+                    numericSuffixSpace = input[n] >= '0' && input[n] <= '9';
+                }
+            }
+            c = numericSuffixSpace ? ' ' : '_';
         }
         if (c == '_' && previousUnderscore) continue;
         out.push_back(c);
