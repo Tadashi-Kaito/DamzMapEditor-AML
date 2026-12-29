@@ -105,6 +105,7 @@ struct CatalogEntry {
     VehicleClass vehicleClass = VehicleClass::Land;
     std::string modelName;  // Original model/DFF identifier
     std::string aliases;    // Alternate names and browser keywords
+    int32_t pedType = 4;     // GTA ePedType from PEDS.IDE (used when spawning stock actors)
 };
 
 struct EditorState {
