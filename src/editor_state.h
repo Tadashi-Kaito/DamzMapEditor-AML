@@ -149,6 +149,7 @@ struct EditorState {
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
+    int32_t selectedCatalogIndex = -1; // catalog choice; spawn only after pressing OKE
 
     // Selection & transform focus mode
     bool hasSelection = false;
