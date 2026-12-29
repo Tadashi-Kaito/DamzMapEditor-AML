@@ -446,9 +446,10 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     displayName.compare(displayName.size() - 5, 5, ".json") == 0) {
                     displayName.resize(displayName.size() - 5);
                 }
-                char row[256];
-                std::snprintf(row, sizeof(row), "%s%s##map_%d",
+                char row[320];
+                std::snprintf(row, sizeof(row), "%s  ·  %zu objek%s##map_%d",
                               displayName.c_str(),
+                              info.entityCount,
                               info.loaded ? "  ·  TERBUKA" : "",
                               info.slot);
                 const bool selected = state.mapSelectionSlot == info.slot;
