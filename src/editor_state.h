@@ -162,6 +162,8 @@ struct EditorState {
     float dimensionSpeed = 1.0f;     // 0.1x - 20.0x
     float spawnDistance = 3.0f;    // 1.0m - 12.0m in front of CJ
     int32_t activeSlot = 0;
+    int32_t mapSelectionSlot = -1; // map highlighted in the map-picker screen
+    bool mapDetailView = false;   // false: map picker; true: active map contents
     bool newMappingNameCollision = false;
     char newMappingName[96] = {};
     char suggestedMappingName[112] = {};
