@@ -595,7 +595,10 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
     const bool isActor = (ent->type == EntityType::Actor);
     const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
-    const float h = std::min((isActor ? 520.0f : 430.0f) * s, displayH - 18.0f);
+    const float panelBaseHeight = state.transformControlsVisible
+        ? (isActor ? 520.0f : 430.0f)
+        : 250.0f;
+    const float h = std::min(panelBaseHeight * s, displayH - 18.0f);
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
@@ -656,55 +659,48 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
         const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
 
-        // Stage 1: after spawning, show only model cycling controls. The user
-        // chooses the final model before the transform editor is revealed.
+        // Stage 1: after spawning, show only model selection. The -/+ buttons
+        // cycle through the filtered catalog; the full-width button confirms it.
         if (!state.transformControlsVisible) {
             ImGui::TextColored(kAccent, "PILIH OBJEK");
-            ImGui::TextDisabled("Gunakan - / + untuk mengganti objek yang akan dipakai.");
-            if (ImGui::Button("-", ImVec2(navW, 46.0f * s)) && current >= 0 &&
+            ImGui::TextDisabled("Gunakan tombol - dan + untuk mencari model.");
+            const float arrowW = 64.0f * s;
+            if (ImGui::Button("-", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
                 !visible.empty() && cb.onCycleCatalog) {
                 const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[prev]]);
             }
-            ImGui::SameLine(0.0f, navGap);
-            ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, 0.85f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-            char chooseLabel[160];
-            std::snprintf(chooseLabel, sizeof(chooseLabel), "PILIH\\n%s", ent->label.c_str());
-            if (ImGui::Button(chooseLabel, ImVec2(navW, 46.0f * s))) {
-                state.transformControlsVisible = true;
-            }
-            ImGui::PopStyleColor(2);
-            ImGui::SameLine(0.0f, navGap);
-            if (ImGui::Button("+", ImVec2(navW, 46.0f * s)) && current >= 0 &&
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::Text("%s", ent->label.c_str());
+            ImGui::TextDisabled("ID %d  |  %d / %zu", ent->modelId,
+                                current >= 0 ? current + 1 : 0, visible.size());
+            ImGui::EndGroup();
+            ImGui::SameLine();
+            if (ImGui::Button("+", ImVec2(arrowW, 48.0f * s)) && current >= 0 &&
                 !visible.empty() && cb.onCycleCatalog) {
                 const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
                 cb.onCycleCatalog(catalog.All()[visible[next]]);
             }
+
+            ImGui::Spacing();
             ImGui::Separator();
-            ImGui::TextDisabled("%d / %zu", current >= 0 ? current + 1 : 0, visible.size());
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.25f, 0.70f, 0.98f)));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            if (ImGui::Button("GUNAKAN OBJEK INI", ImVec2(-1.0f, 42.0f * s))) {
+                state.transformControlsVisible = true;
+            }
+            ImGui::PopStyleColor(2);
             ImGui::EndDisabled();
             ImGui::End();
             return;
         }
 
-        // Stage 2: only after confirming the model, expose transform controls.
-        if (ImGui::Button("-", ImVec2(navW, 34.0f * s)) && current >= 0 &&
-            !visible.empty() && cb.onCycleCatalog) {
-            const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
-            cb.onCycleCatalog(catalog.All()[visible[prev]]);
-        }
-        ImGui::SameLine(0.0f, navGap);
-        ImGui::BeginGroup();
+        // Stage 2: the model is now fixed. Do not show catalog navigation here.
+        ImGui::TextColored(kAccent, "ATUR OBJEK");
         ImGui::Text("%s", ent->label.c_str());
-        ImGui::TextDisabled("%d / %zu", current >= 0 ? current + 1 : 0, visible.size());
-        ImGui::EndGroup();
-        ImGui::SameLine(0.0f, navGap);
-        if (ImGui::Button("+", ImVec2(navW, 34.0f * s)) && current >= 0 &&
-            !visible.empty() && cb.onCycleCatalog) {
-            const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
-            cb.onCycleCatalog(catalog.All()[visible[next]]);
-        }
+        ImGui::TextDisabled("Model ID: %d", ent->modelId);
         ImGui::Separator();
 
         bool changed = false;
@@ -749,16 +745,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             }
         }
 
-        ImGui::Spacing();
-        ImGui::TextColored(kAccent, "KECEPATAN TOMBOL");
-        if (ImGui::Button("Lebih lambat", ImVec2(halfW, 34.0f * s))) {
-            state.gizmoSpeed = std::max(0.25f, state.gizmoSpeed - 0.25f);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Lebih cepat", ImVec2(-1.0f, 34.0f * s))) {
-            state.gizmoSpeed = std::min(4.0f, state.gizmoSpeed + 0.25f);
-        }
-
         if (changed && cb.onTransformChanged) cb.onTransformChanged(*ent);
 
         if (isActor) {
@@ -773,21 +759,21 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         }
 
         ImGui::Spacing();
-        const float btnH = 38.0f * s;
-        const float thirdW = (ImGui::GetContentRegionAvail().x - gap * 2.0f) / 3.0f;
+        const float btnH = 42.0f * s;
+        const float secondaryW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
         const float btnAlpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.11f, 0.35f, 0.31f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-        if (ImGui::Button("OK", ImVec2(thirdW, btnH)) && cb.onTransformOk) cb.onTransformOk();
+        if (ImGui::Button("SIMPAN", ImVec2(-1.0f, btnH)) && cb.onTransformOk) cb.onTransformOk();
         ImGui::PopStyleColor(2);
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.14f, 0.16f, 0.21f, 1.0f), btnAlpha));
-        if (ImGui::Button("Batal", ImVec2(thirdW, btnH)) && cb.onTransformCancel) cb.onTransformCancel();
+        if (ImGui::Button("Batal", ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel) cb.onTransformCancel();
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (ImGui::Button("Hapus", ImVec2(-1.0f, btnH)) && cb.onDeleteSelected) cb.onDeleteSelected();
+        if (ImGui::Button("Hapus", ImVec2(-1.0f, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
         ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
         ImGui::EndDisabled();
