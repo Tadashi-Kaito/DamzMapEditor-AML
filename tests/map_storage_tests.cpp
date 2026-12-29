@@ -6,6 +6,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 using namespace damz::mapedit;
 namespace {
@@ -31,11 +32,17 @@ int main() {
     Check(root != nullptr, "create temporary test directory");
     const std::string mapsDir = std::string(root) + "/maps";
     Check(::mkdir(mapsDir.c_str(), 0775) == 0, "create maps directory");
+    std::unordered_map<EntityKey, int, EntityKeyHash> keyCheck;
+    keyCheck[{1, 7}] = 1;
+    keyCheck[{1, (1ULL << 32) | 7ULL}] = 2;
+    keyCheck[{2, 7}] = 3;
+    Check(keyCheck.size() == 3, "entity keys preserve full 64-bit UID and owner slot");
+
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
     object.label = "Barrel \"A\"\\Lane\nTab\tText";
     source.push_back(object);
-    MapEntity actor = MakeEntity(1, 8, EntityType::Actor, 280);
+    MapEntity actor = MakeEntity(1, (1ULL << 32) + 8ULL, EntityType::Actor, 280);
     actor.anim.dict = "cop";
     actor.anim.name = "ARREST_IDLE";
     actor.anim.loop = false;
@@ -52,12 +59,12 @@ int main() {
     Check(LoadSlotIntoWorld(mapsDir, 1, loaded, &nextUid, &error), "load slot 1");
     Check(loaded.size() == 3, "slot load replaces only its own slot");
     Check(loaded[0].key.ownerSlot == 3 && loaded[1].key.uid == 7 &&
-          loaded[2].key.uid == 8 && loaded[2].type == EntityType::Actor,
+          loaded[2].key.uid == (1ULL << 32) + 8ULL && loaded[2].type == EntityType::Actor,
           "slot and unique IDs are preserved");
     Check(loaded[1].label == object.label, "escaped strings round-trip");
     Check(loaded[2].anim.dict == "cop" && loaded[2].anim.name == "ARREST_IDLE" &&
           !loaded[2].anim.loop, "actor animation metadata round-trips");
-    Check(nextUid == 9, "next UID advances");
+    Check(nextUid == (1ULL << 32) + 9ULL, "next UID advances without 64-bit precision loss");
     const size_t before = loaded.size();
     {
         std::ofstream broken(MakeSlotPath(mapsDir, 1), std::ios::binary | std::ios::trunc);

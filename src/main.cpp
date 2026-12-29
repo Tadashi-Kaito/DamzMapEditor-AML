@@ -86,7 +86,7 @@ static std::mutex g_touchMutex;
 static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::vector<WorldCommand> g_worldCmdQueue;
-static std::unordered_map<uint64_t, void*> g_liveEntities;
+static std::unordered_map<EntityKey, void*, EntityKeyHash> g_liveEntities;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
@@ -121,11 +121,6 @@ static std::atomic<float> g_playerY{0.0f};
 static std::atomic<float> g_playerZ{0.0f};
 static bool g_lastLoggedVisible = false;
 static bool g_loggedFirstDraw = false;
-
-static uint64_t PackEntityKey(const EntityKey& k) {
-    return (static_cast<uint64_t>(static_cast<uint32_t>(k.ownerSlot)) << 32) |
-           (k.uid & 0xFFFFFFFFULL);
-}
 
 static void WriteLog(const char* fmt, ...) {
     char msg[512];
@@ -208,7 +203,7 @@ static void FlushWorldCommands() {
     }
 
     for (const WorldCommand& c : batch) {
-        const uint64_t packed = PackEntityKey(c.key);
+        const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn) {
             // Remove existing instance if re-spawning same key
             auto it = g_liveEntities.find(packed);

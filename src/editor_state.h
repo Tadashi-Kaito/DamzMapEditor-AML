@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,15 @@ struct EntityKey {
 
     bool operator==(const EntityKey& o) const {
         return ownerSlot == o.ownerSlot && uid == o.uid;
+    }
+};
+
+struct EntityKeyHash {
+    size_t operator()(const EntityKey& key) const noexcept {
+        const size_t slotHash = std::hash<int32_t>{}(key.ownerSlot);
+        const size_t uidHash = std::hash<uint64_t>{}(key.uid);
+        return slotHash ^ (uidHash + static_cast<size_t>(0x9e3779b9U) +
+                           (slotHash << 6) + (slotHash >> 2));
     }
 };
 

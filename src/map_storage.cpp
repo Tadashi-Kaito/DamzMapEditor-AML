@@ -95,6 +95,25 @@ public:
         return true;
     }
 
+    bool ReadUnsigned(uint64_t& out) {
+        SkipWs();
+        if (pos_ >= s_.size() || s_[pos_] < '0' || s_[pos_] > '9') return false;
+        const char* start = s_.c_str() + pos_;
+        char* end = nullptr;
+        errno = 0;
+        const unsigned long long value = std::strtoull(start, &end, 10);
+        if (end == start || errno == ERANGE) return false;
+        const size_t endPos = static_cast<size_t>(end - s_.c_str());
+        if (endPos < s_.size()) {
+            const char next = s_[endPos];
+            if (next != ',' && next != '}' && next != ']' &&
+                !std::isspace(static_cast<unsigned char>(next))) return false;
+        }
+        pos_ = endPos;
+        out = static_cast<uint64_t>(value);
+        return true;
+    }
+
     bool ReadBool(bool& out) {
         SkipWs();
         if (s_.compare(pos_, 4, "true") == 0) {
@@ -170,40 +189,55 @@ public:
         return false;
     }
 
+    bool ReadInteger(int32_t& out) {
+        double value = 0.0;
+        if (!ReadNumber(value) || std::floor(value) != value ||
+            value < static_cast<double>(INT32_MIN) ||
+            value > static_cast<double>(INT32_MAX)) return false;
+        out = static_cast<int32_t>(value);
+        return true;
+    }
+
     bool ReadEntity(MapEntity& ent, int32_t defaultSlot) {
         if (!Consume('{')) return false;
         ent.key.ownerSlot = defaultSlot;
+        bool haveUid = false;
+        bool haveType = false;
         while (pos_ < s_.size()) {
             SkipWs();
-            if (Consume('}')) return true;
+            if (Consume('}')) return haveUid && haveType && ent.key.uid != 0;
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
 
             if (k == "owner_slot") {
-                double v = defaultSlot;
-                if (ReadNumber(v)) ent.key.ownerSlot = static_cast<int32_t>(v);
+                int32_t value = 0;
+                if (!ReadInteger(value) || value != defaultSlot) return false;
+                ent.key.ownerSlot = value;
             } else if (k == "uid") {
-                double v = 0;
-                if (ReadNumber(v)) ent.key.uid = static_cast<uint64_t>(v);
+                if (!ReadUnsigned(ent.key.uid) || ent.key.uid == 0) return false;
+                haveUid = true;
             } else if (k == "type") {
-                std::string t;
-                if (ReadString(t)) ent.type = EntityTypeFromString(t);
+                std::string type;
+                if (!ReadString(type) ||
+                    (type != "object" && type != "actor" && type != "vehicle")) return false;
+                ent.type = EntityTypeFromString(type);
+                haveType = true;
             } else if (k == "model_id") {
-                double v = 0;
-                if (ReadNumber(v)) ent.modelId = static_cast<int32_t>(v);
+                if (!ReadInteger(ent.modelId) || ent.modelId < 0) return false;
             } else if (k == "label") {
-                ReadString(ent.label);
+                if (!ReadString(ent.label)) return false;
             } else if (k == "source") {
-                ReadString(ent.source);
+                if (!ReadString(ent.source)) return false;
             } else if (k == "pos") {
-                ReadVec3(ent.pos);
+                if (!ReadVec3(ent.pos)) return false;
             } else if (k == "rot") {
-                ReadVec3(ent.rot);
+                if (!ReadVec3(ent.rot)) return false;
             } else if (k == "scale") {
-                double v = 1.0;
-                if (ReadNumber(v)) ent.scale = static_cast<float>(v);
+                double value = 1.0;
+                if (!ReadNumber(value) || value <= 0.0 || value > 100.0) return false;
+                ent.scale = static_cast<float>(value);
             } else if (k == "anim") {
-                ReadAnim(ent.anim);
+                if (!ReadAnim(ent.anim)) return false;
             } else {
                 SkipValue();
             }

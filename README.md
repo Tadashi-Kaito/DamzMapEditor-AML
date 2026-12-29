@@ -7,7 +7,7 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 - Tall Right Rail: panel vertikal slide-in dari sisi kanan dengan mode Hidden, Chip, Rail, dan Gizmo.
 - Tiga tab utama: Maps untuk slot, Catalog untuk mencari/memilih entitas, dan Edit untuk pengaturan UI serta kecepatan transform.
 - Transform focus: setelah entitas dipilih, rail disembunyikan dan kontrol posisi/rotasi/skala tampil. OK menyimpan perubahan; bila penyimpanan gagal, mode edit dan backup tetap aktif. Cancel mengembalikan transform awal.
-- Multi-slot JSON: file mapping_X.json, koordinat world, dan key (owner_slot, uid).
+- Multi-slot JSON: file mapping_X.json, koordinat world, dan key lengkap (owner_slot, uid 64-bit) tanpa pemotongan UID.
 - Atomic save: tulis ke .tmp, flush dan fsync, lalu rename ke file tujuan.
 - Parser JSON ringan tanpa library eksternal, dengan validasi data world dan slot.
 - Entitas: objek GTA SA (sa_stock; katalog dapat diperluas dengan samp_local), Actors/ped dengan metadata animasi (dict, name, loop), dan kendaraan darat saja. Boat, Plane, dan Heli otomatis difilter.
