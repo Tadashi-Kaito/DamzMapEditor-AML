@@ -14313,217 +14313,7 @@ object,785,lod_vbg_fir_co,World / vegepart,gta_sa_ide_objs,land,lod_vbg_fir_co,t
 object,786,lod_largefurs06,World / vegepart,gta_sa_ide_objs,land,lod_largefurs06,txd:lod_veg;ide:vegepart.ide;section:objs
 object,787,lod_largefurs07,World / vegepart,gta_sa_ide_objs,land,lod_largefurs07,txd:lod_veg;ide:vegepart.ide;section:objs
 object,788,lod_largefurs05,World / vegepart,gta_sa_ide_objs,land,lod_largefurs05,txd:lod_veg;ide:vegepart.ide;section:objs
-vehicle,400,Landstal,Cars & Road Vehicles,gta_sa_vehicles_ide,land,landstal,vehicle;landstal;400
-vehicle,401,Bravura,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bravura,vehicle;bravura;401
-vehicle,402,Buffalo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,buffalo,vehicle;buffalo;402
-vehicle,403,Linerun,Cars & Road Vehicles,gta_sa_vehicles_ide,land,linerun,vehicle;linerun;403
-vehicle,404,Peren,Cars & Road Vehicles,gta_sa_vehicles_ide,land,peren,vehicle;peren;404
-vehicle,405,Sentinel,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sentinel,vehicle;sentinel;405
-vehicle,406,Dumper,Industrial / Heavy,gta_sa_vehicles_ide,land,dumper,vehicle;dumper;406
-vehicle,407,Firetruk,Cars & Road Vehicles,gta_sa_vehicles_ide,land,firetruk,vehicle;firetruk;407
-vehicle,408,Trash,Cars & Road Vehicles,gta_sa_vehicles_ide,land,trash,vehicle;trash;408
-vehicle,409,Stretch,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stretch,vehicle;stretch;409
-vehicle,410,Manana,Cars & Road Vehicles,gta_sa_vehicles_ide,land,manana,vehicle;manana;410
-vehicle,411,Infernus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,infernus,vehicle;infernus;411
-vehicle,412,Voodoo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,voodoo,vehicle;voodoo;412
-vehicle,413,Pony,Cars & Road Vehicles,gta_sa_vehicles_ide,land,pony,vehicle;pony;413
-vehicle,414,Mule,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mule,vehicle;mule;414
-vehicle,415,Cheetah,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cheetah,vehicle;cheetah;415
-vehicle,416,Ambulan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,ambulan,vehicle;ambulan;416
-vehicle,417,Leviathn,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,leviathn,vehicle;leviathn;417
-vehicle,418,Moonbeam,Cars & Road Vehicles,gta_sa_vehicles_ide,land,moonbeam,vehicle;moonbeam;418
-vehicle,419,Esperant,Cars & Road Vehicles,gta_sa_vehicles_ide,land,esperant,vehicle;esperant;419
-vehicle,420,Taxi,Cars & Road Vehicles,gta_sa_vehicles_ide,land,taxi,vehicle;taxi;420
-vehicle,421,Washing,Cars & Road Vehicles,gta_sa_vehicles_ide,land,washing,vehicle;washing;421
-vehicle,422,Bobcat,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bobcat,vehicle;bobcat;422
-vehicle,423,Mrwhoop,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mrwhoop,vehicle;mrwhoop;423
-vehicle,424,Bfinject,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bfinject,vehicle;bfinject;424
-vehicle,425,Hunter,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,hunter,vehicle;hunter;425
-vehicle,426,Premier,Cars & Road Vehicles,gta_sa_vehicles_ide,land,premier,vehicle;premier;426
-vehicle,427,Enforcer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,enforcer,vehicle;enforcer;427
-vehicle,428,Securica,Cars & Road Vehicles,gta_sa_vehicles_ide,land,securica,vehicle;securica;428
-vehicle,429,Banshee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,banshee,vehicle;banshee;429
-vehicle,430,Predator,Boats,gta_sa_vehicles_ide,boat,predator,vehicle;predator;430
-vehicle,431,Bus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bus,vehicle;bus;431
-vehicle,432,Rhino,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rhino,vehicle;rhino;432
-vehicle,433,Barracks,Cars & Road Vehicles,gta_sa_vehicles_ide,land,barracks,vehicle;barracks;433
-vehicle,434,Hotknife,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotknife,vehicle;hotknife;434
-vehicle,435,Artict 1,Trailers,gta_sa_vehicles_ide,land,artict1,vehicle;artict1;435
-vehicle,436,Previon,Cars & Road Vehicles,gta_sa_vehicles_ide,land,previon,vehicle;previon;436
-vehicle,437,Coach,Cars & Road Vehicles,gta_sa_vehicles_ide,land,coach,vehicle;coach;437
-vehicle,438,Cabbie,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cabbie,vehicle;cabbie;438
-vehicle,439,Stallion,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stallion,vehicle;stallion;439
-vehicle,440,Rumpo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rumpo,vehicle;rumpo;440
-vehicle,441,Rcbandit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rcbandit,vehicle;rcbandit;441
-vehicle,442,Romero,Cars & Road Vehicles,gta_sa_vehicles_ide,land,romero,vehicle;romero;442
-vehicle,443,Packer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,packer,vehicle;packer;443
-vehicle,444,Monster,Industrial / Heavy,gta_sa_vehicles_ide,land,monster,vehicle;monster;444
-vehicle,445,Admiral,Cars & Road Vehicles,gta_sa_vehicles_ide,land,admiral,vehicle;admiral;445
-vehicle,446,Squalo,Boats,gta_sa_vehicles_ide,boat,squalo,vehicle;squalo;446
-vehicle,447,Seaspar,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,seaspar,vehicle;seaspar;447
-vehicle,448,Pizzaboy,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,pizzaboy,vehicle;pizzaboy;448
-vehicle,449,Tram,Trains,gta_sa_vehicles_ide,land,tram,vehicle;tram;449
-vehicle,450,Artict 2,Trailers,gta_sa_vehicles_ide,land,artict2,vehicle;artict2;450
-vehicle,451,Turismo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,turismo,vehicle;turismo;451
-vehicle,452,Speeder,Boats,gta_sa_vehicles_ide,boat,speeder,vehicle;speeder;452
-vehicle,453,Reefer,Boats,gta_sa_vehicles_ide,boat,reefer,vehicle;reefer;453
-vehicle,454,Tropic,Boats,gta_sa_vehicles_ide,boat,tropic,vehicle;tropic;454
-vehicle,455,Flatbed,Cars & Road Vehicles,gta_sa_vehicles_ide,land,flatbed,vehicle;flatbed;455
-vehicle,456,Yankee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,yankee,vehicle;yankee;456
-vehicle,457,Caddy,Cars & Road Vehicles,gta_sa_vehicles_ide,land,caddy,vehicle;caddy;457
-vehicle,458,Solair,Cars & Road Vehicles,gta_sa_vehicles_ide,land,solair,vehicle;solair;458
-vehicle,459,Topfun,Cars & Road Vehicles,gta_sa_vehicles_ide,land,topfun,vehicle;topfun;459
-vehicle,460,Skimmer,Aircraft / Planes,gta_sa_vehicles_ide,plane,skimmer,vehicle;skimmer;460
-vehicle,461,Pcj 600,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,pcj600,vehicle;pcj600;461
-vehicle,462,Faggio,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,faggio,vehicle;faggio;462
-vehicle,463,Freeway,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,freeway,vehicle;freeway;463
-vehicle,464,Rcbaron,Aircraft / Planes,gta_sa_vehicles_ide,plane,rcbaron,vehicle;rcbaron;464
-vehicle,465,Rcraider,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,rcraider,vehicle;rcraider;465
-vehicle,466,Glendale,Cars & Road Vehicles,gta_sa_vehicles_ide,land,glendale,vehicle;glendale;466
-vehicle,467,Oceanic,Cars & Road Vehicles,gta_sa_vehicles_ide,land,oceanic,vehicle;oceanic;467
-vehicle,468,Sanchez,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,sanchez,vehicle;sanchez;468
-vehicle,469,Sparrow,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,sparrow,vehicle;sparrow;469
-vehicle,470,Patriot,Cars & Road Vehicles,gta_sa_vehicles_ide,land,patriot,vehicle;patriot;470
-vehicle,471,Quad,Off-road,gta_sa_vehicles_ide,land,quad,vehicle;quad;471
-vehicle,472,Coastg,Boats,gta_sa_vehicles_ide,boat,coastg,vehicle;coastg;472
-vehicle,473,Dinghy,Boats,gta_sa_vehicles_ide,boat,dinghy,vehicle;dinghy;473
-vehicle,474,Hermes,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hermes,vehicle;hermes;474
-vehicle,475,Sabre,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sabre,vehicle;sabre;475
-vehicle,476,Rustler,Aircraft / Planes,gta_sa_vehicles_ide,plane,rustler,vehicle;rustler;476
-vehicle,477,Zr 350,Cars & Road Vehicles,gta_sa_vehicles_ide,land,zr350,vehicle;zr350;477
-vehicle,478,Walton,Cars & Road Vehicles,gta_sa_vehicles_ide,land,walton,vehicle;walton;478
-vehicle,479,Regina,Cars & Road Vehicles,gta_sa_vehicles_ide,land,regina,vehicle;regina;479
-vehicle,480,Comet,Cars & Road Vehicles,gta_sa_vehicles_ide,land,comet,vehicle;comet;480
-vehicle,481,Bmx,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bmx,vehicle;bmx;481
-vehicle,482,Burrito,Cars & Road Vehicles,gta_sa_vehicles_ide,land,burrito,vehicle;burrito;482
-vehicle,483,Camper,Cars & Road Vehicles,gta_sa_vehicles_ide,land,camper,vehicle;camper;483
-vehicle,484,Marquis,Boats,gta_sa_vehicles_ide,boat,marquis,vehicle;marquis;484
-vehicle,485,Baggage,Cars & Road Vehicles,gta_sa_vehicles_ide,land,baggage,vehicle;baggage;485
-vehicle,486,Dozer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,dozer,vehicle;dozer;486
-vehicle,487,Maverick,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,maverick,vehicle;maverick;487
-vehicle,488,Vcnmav,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,vcnmav,vehicle;vcnmav;488
-vehicle,489,Rancher,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rancher,vehicle;rancher;489
-vehicle,490,Fbiranch,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fbiranch,vehicle;fbiranch;490
-vehicle,491,Virgo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,virgo,vehicle;virgo;491
-vehicle,492,Greenwoo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,greenwoo,vehicle;greenwoo;492
-vehicle,493,Jetmax,Boats,gta_sa_vehicles_ide,boat,jetmax,vehicle;jetmax;493
-vehicle,494,Hotring,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotring,vehicle;hotring;494
-vehicle,495,Sandking,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sandking,vehicle;sandking;495
-vehicle,496,Blistac,Cars & Road Vehicles,gta_sa_vehicles_ide,land,blistac,vehicle;blistac;496
-vehicle,497,Polmav,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,polmav,vehicle;polmav;497
-vehicle,498,Boxville,Cars & Road Vehicles,gta_sa_vehicles_ide,land,boxville,vehicle;boxville;498
-vehicle,499,Benson,Cars & Road Vehicles,gta_sa_vehicles_ide,land,benson,vehicle;benson;499
-vehicle,500,Mesa,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mesa,vehicle;mesa;500
-vehicle,501,Rcgoblin,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,rcgoblin,vehicle;rcgoblin;501
-vehicle,502,Hotrina,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotrina,vehicle;hotrina;502
-vehicle,503,Hotrinb,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotrinb,vehicle;hotrinb;503
-vehicle,504,Bloodra,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bloodra,vehicle;bloodra;504
-vehicle,505,Rnchlure,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rnchlure,vehicle;rnchlure;505
-vehicle,506,Supergt,Cars & Road Vehicles,gta_sa_vehicles_ide,land,supergt,vehicle;supergt;506
-vehicle,507,Elegant,Cars & Road Vehicles,gta_sa_vehicles_ide,land,elegant,vehicle;elegant;507
-vehicle,508,Journey,Cars & Road Vehicles,gta_sa_vehicles_ide,land,journey,vehicle;journey;508
-vehicle,509,Bike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bike,vehicle;bike;509
-vehicle,510,Mtbike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,mtbike,vehicle;mtbike;510
-vehicle,511,Beagle,Aircraft / Planes,gta_sa_vehicles_ide,plane,beagle,vehicle;beagle;511
-vehicle,512,Cropdust,Aircraft / Planes,gta_sa_vehicles_ide,plane,cropdust,vehicle;cropdust;512
-vehicle,513,Stunt,Aircraft / Planes,gta_sa_vehicles_ide,plane,stunt,vehicle;stunt;513
-vehicle,514,Petro,Cars & Road Vehicles,gta_sa_vehicles_ide,land,petro,vehicle;petro;514
-vehicle,515,Rdtrain,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rdtrain,vehicle;rdtrain;515
-vehicle,516,Nebula,Cars & Road Vehicles,gta_sa_vehicles_ide,land,nebula,vehicle;nebula;516
-vehicle,517,Majestic,Cars & Road Vehicles,gta_sa_vehicles_ide,land,majestic,vehicle;majestic;517
-vehicle,518,Buccanee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,buccanee,vehicle;buccanee;518
-vehicle,519,Shamal,Aircraft / Planes,gta_sa_vehicles_ide,plane,shamal,vehicle;shamal;519
-vehicle,520,Hydra,Aircraft / Planes,gta_sa_vehicles_ide,plane,hydra,vehicle;hydra;520
-vehicle,521,Fcr 900,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,fcr900,vehicle;fcr900;521
-vehicle,522,Nrg 500,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,nrg500,vehicle;nrg500;522
-vehicle,523,Copbike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,copbike,vehicle;copbike;523
-vehicle,524,Cement,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cement,vehicle;cement;524
-vehicle,525,Towtruck,Cars & Road Vehicles,gta_sa_vehicles_ide,land,towtruck,vehicle;towtruck;525
-vehicle,526,Fortune,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fortune,vehicle;fortune;526
-vehicle,527,Cadrona,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cadrona,vehicle;cadrona;527
-vehicle,528,Fbitruck,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fbitruck,vehicle;fbitruck;528
-vehicle,529,Willard,Cars & Road Vehicles,gta_sa_vehicles_ide,land,willard,vehicle;willard;529
-vehicle,530,Forklift,Cars & Road Vehicles,gta_sa_vehicles_ide,land,forklift,vehicle;forklift;530
-vehicle,531,Tractor,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tractor,vehicle;tractor;531
-vehicle,532,Combine,Cars & Road Vehicles,gta_sa_vehicles_ide,land,combine,vehicle;combine;532
-vehicle,533,Feltzer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,feltzer,vehicle;feltzer;533
-vehicle,534,Remingtn,Cars & Road Vehicles,gta_sa_vehicles_ide,land,remingtn,vehicle;remingtn;534
-vehicle,535,Slamvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,slamvan,vehicle;slamvan;535
-vehicle,536,Blade,Cars & Road Vehicles,gta_sa_vehicles_ide,land,blade,vehicle;blade;536
-vehicle,537,Freight,Trains,gta_sa_vehicles_ide,land,freight,vehicle;freight;537
-vehicle,538,Streak,Trains,gta_sa_vehicles_ide,land,streak,vehicle;streak;538
-vehicle,539,Vortex,Aircraft / Planes,gta_sa_vehicles_ide,plane,vortex,vehicle;vortex;539
-vehicle,540,Vincent,Cars & Road Vehicles,gta_sa_vehicles_ide,land,vincent,vehicle;vincent;540
-vehicle,541,Bullet,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bullet,vehicle;bullet;541
-vehicle,542,Clover,Cars & Road Vehicles,gta_sa_vehicles_ide,land,clover,vehicle;clover;542
-vehicle,543,Sadler,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sadler,vehicle;sadler;543
-vehicle,544,Firela,Cars & Road Vehicles,gta_sa_vehicles_ide,land,firela,vehicle;firela;544
-vehicle,545,Hustler,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hustler,vehicle;hustler;545
-vehicle,546,Intruder,Cars & Road Vehicles,gta_sa_vehicles_ide,land,intruder,vehicle;intruder;546
-vehicle,547,Primo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,primo,vehicle;primo;547
-vehicle,548,Cargobob,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,cargobob,vehicle;cargobob;548
-vehicle,549,Tampa,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tampa,vehicle;tampa;549
-vehicle,550,Sunrise,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sunrise,vehicle;sunrise;550
-vehicle,551,Merit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,merit,vehicle;merit;551
-vehicle,552,Utility,Cars & Road Vehicles,gta_sa_vehicles_ide,land,utility,vehicle;utility;552
-vehicle,553,Nevada,Aircraft / Planes,gta_sa_vehicles_ide,plane,nevada,vehicle;nevada;553
-vehicle,554,Yosemite,Cars & Road Vehicles,gta_sa_vehicles_ide,land,yosemite,vehicle;yosemite;554
-vehicle,555,Windsor,Cars & Road Vehicles,gta_sa_vehicles_ide,land,windsor,vehicle;windsor;555
-vehicle,556,Monstera,Industrial / Heavy,gta_sa_vehicles_ide,land,monstera,vehicle;monstera;556
-vehicle,557,Monsterb,Industrial / Heavy,gta_sa_vehicles_ide,land,monsterb,vehicle;monsterb;557
-vehicle,558,Uranus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,uranus,vehicle;uranus;558
-vehicle,559,Jester,Cars & Road Vehicles,gta_sa_vehicles_ide,land,jester,vehicle;jester;559
-vehicle,560,Sultan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sultan,vehicle;sultan;560
-vehicle,561,Stratum,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stratum,vehicle;stratum;561
-vehicle,562,Elegy,Cars & Road Vehicles,gta_sa_vehicles_ide,land,elegy,vehicle;elegy;562
-vehicle,563,Raindanc,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,raindanc,vehicle;raindanc;563
-vehicle,564,Rctiger,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rctiger,vehicle;rctiger;564
-vehicle,565,Flash,Cars & Road Vehicles,gta_sa_vehicles_ide,land,flash,vehicle;flash;565
-vehicle,566,Tahoma,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tahoma,vehicle;tahoma;566
-vehicle,567,Savanna,Cars & Road Vehicles,gta_sa_vehicles_ide,land,savanna,vehicle;savanna;567
-vehicle,568,Bandito,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bandito,vehicle;bandito;568
-vehicle,569,Freiflat,Trains,gta_sa_vehicles_ide,land,freiflat,vehicle;freiflat;569
-vehicle,570,Streakc,Trains,gta_sa_vehicles_ide,land,streakc,vehicle;streakc;570
-vehicle,571,Kart,Cars & Road Vehicles,gta_sa_vehicles_ide,land,kart,vehicle;kart;571
-vehicle,572,Mower,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mower,vehicle;mower;572
-vehicle,573,Duneride,Industrial / Heavy,gta_sa_vehicles_ide,land,duneride,vehicle;duneride;573
-vehicle,574,Sweeper,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sweeper,vehicle;sweeper;574
-vehicle,575,Broadway,Cars & Road Vehicles,gta_sa_vehicles_ide,land,broadway,vehicle;broadway;575
-vehicle,576,Tornado,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tornado,vehicle;tornado;576
-vehicle,577,At 400,Aircraft / Planes,gta_sa_vehicles_ide,plane,at400,vehicle;at400;577
-vehicle,578,Dft 30,Cars & Road Vehicles,gta_sa_vehicles_ide,land,dft30,vehicle;dft30;578
-vehicle,579,Huntley,Cars & Road Vehicles,gta_sa_vehicles_ide,land,huntley,vehicle;huntley;579
-vehicle,580,Stafford,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stafford,vehicle;stafford;580
-vehicle,581,Bf 400,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bf400,vehicle;bf400;581
-vehicle,582,Newsvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,newsvan,vehicle;newsvan;582
-vehicle,583,Tug,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tug,vehicle;tug;583
-vehicle,584,Petrotr,Trailers,gta_sa_vehicles_ide,land,petrotr,vehicle;petrotr;584
-vehicle,587,Euros,Cars & Road Vehicles,gta_sa_vehicles_ide,land,euros,vehicle;euros;587
-vehicle,588,Hotdog,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotdog,vehicle;hotdog;588
-vehicle,589,Club,Cars & Road Vehicles,gta_sa_vehicles_ide,land,club,vehicle;club;589
-vehicle,590,Freibox,Trains,gta_sa_vehicles_ide,land,freibox,vehicle;freibox;590
-vehicle,591,Artict 3,Trailers,gta_sa_vehicles_ide,land,artict3,vehicle;artict3;591
-vehicle,592,Androm,Aircraft / Planes,gta_sa_vehicles_ide,plane,androm,vehicle;androm;592
-vehicle,594,Rccam,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rccam,vehicle;rccam;594
-vehicle,595,Launch,Boats,gta_sa_vehicles_ide,boat,launch,vehicle;launch;595
-vehicle,596,Copcarla,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarla,vehicle;copcarla;596
-vehicle,597,Copcarsf,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarsf,vehicle;copcarsf;597
-vehicle,598,Copcarvg,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarvg,vehicle;copcarvg;598
-vehicle,599,Copcarru,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarru,vehicle;copcarru;599
-vehicle,600,Picador,Cars & Road Vehicles,gta_sa_vehicles_ide,land,picador,vehicle;picador;600
-vehicle,601,Swatvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,swatvan,vehicle;swatvan;601
-vehicle,602,Alpha,Cars & Road Vehicles,gta_sa_vehicles_ide,land,alpha,vehicle;alpha;602
-vehicle,603,Phoenix,Cars & Road Vehicles,gta_sa_vehicles_ide,land,phoenix,vehicle;phoenix;603
-vehicle,604,Glenshit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,glenshit,vehicle;glenshit;604
-vehicle,605,Sadlshit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sadlshit,vehicle;sadlshit;605
-vehicle,606,Bagboxa,Trailers,gta_sa_vehicles_ide,land,bagboxa,vehicle;bagboxa;606
-vehicle,607,Bagboxb,Trailers,gta_sa_vehicles_ide,land,bagboxb,vehicle;bagboxb;607
-vehicle,608,Tugstair,Trailers,gta_sa_vehicles_ide,land,tugstair,vehicle;tugstair;608
-vehicle,609,Boxburg,Cars & Road Vehicles,gta_sa_vehicles_ide,land,boxburg,vehicle;boxburg;609
-vehicle,610,Farmtr 1,Trailers,gta_sa_vehicles_ide,land,farmtr1,vehicle;farmtr1;610
-vehicle,611,Utiltr 1,Trailers,gta_sa_vehicles_ide,land,utiltr1,vehicle;utiltr1;611
-# Full retail GTA SA 2.01 ped IDE entries (IDs 0-299, including mission/special slots).
-# Stock GTA SA actor/ped catalog from the retail PEDS.IDE (unique model IDs 0-299; 299 definitions).
+# Stock GTA SA actor/ped catalog normalized from PEDS.IDE; model IDs 0-299 (ID 74 is not defined by the source).
 actor,0,CJ (Player),Player / Special,sa_stock,land,player,null;generic;PLAYER1;player;ped;skin;0;cj,0
 actor,1,Truth,Civilians,sa_stock,land,TRUTH,TRUTH;TRUTH;CIVMALE;man;ped;skin;1,4
 actor,2,Maccer,Civilians,sa_stock,land,MACCER,MACCER;MACCER;CIVMALE;man;ped;skin;2,4
@@ -14801,6 +14591,9 @@ actor,272,Forelli,Civilians,sa_stock,land,FORELLI,FORELLI;FORELLI;CIVMALE;man;pe
 actor,274,Laemt1,Emergency Services,sa_stock,land,laemt1,laemt1;laemt1;MEDIC;swat;ped;skin;274,18
 actor,275,Lvemt1,Emergency Services,sa_stock,land,lvemt1,lvemt1;lvemt1;MEDIC;swat;ped;skin;275,18
 actor,276,Sfemt1,Emergency Services,sa_stock,land,sfemt1,sfemt1;sfemt1;MEDIC;swat;ped;skin;276,18
+actor,277,Lafd1,Emergency Services,sa_stock,land,lafd1,lafd1;lafd1;FIREMAN;swat;ped;skin;277,19
+actor,278,Lvfd1,Emergency Services,sa_stock,land,lvfd1,lvfd1;lvfd1;FIREMAN;swat;ped;skin;278,19
+actor,279,Sffd1,Emergency Services,sa_stock,land,sffd1,sffd1;sffd1;FIREMAN;swat;ped;skin;279,19
 actor,280,Lapd1,Police,sa_stock,land,lapd1,lapd1;lapd1;COP;swat;ped;skin;280,6
 actor,281,Sfpd1,Police,sa_stock,land,sfpd1,sfpd1;sfpd1;COP;swat;ped;skin;281,6
 actor,282,Lvpd1,Police,sa_stock,land,lvpd1,lvpd1;lvpd1;COP;swat;ped;skin;282,6
@@ -14820,10 +14613,217 @@ actor,296,Jizzy,Civilians,sa_stock,land,JIZZY,JIZZY;JIZZY;CIVMALE;man;ped;skin;2
 actor,297,Maddogg,Civilians,sa_stock,land,MADDOGG,MADDOGG;MADDOGG;CIVMALE;man;ped;skin;297,4
 actor,298,Cat,Civilians,sa_stock,land,CAT,CAT;CAT;CIVMALE;man;ped;skin;298,4
 actor,299,Claude,Civilians,sa_stock,land,CLAUDE,CLAUDE;CLAUDE;CIVMALE;man;ped;skin;299,4
+vehicle,400,Landstal,Cars & Road Vehicles,gta_sa_vehicles_ide,land,landstal,vehicle;landstal;400
+vehicle,401,Bravura,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bravura,vehicle;bravura;401
+vehicle,402,Buffalo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,buffalo,vehicle;buffalo;402
+vehicle,403,Linerun,Cars & Road Vehicles,gta_sa_vehicles_ide,land,linerun,vehicle;linerun;403
+vehicle,404,Peren,Cars & Road Vehicles,gta_sa_vehicles_ide,land,peren,vehicle;peren;404
+vehicle,405,Sentinel,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sentinel,vehicle;sentinel;405
+vehicle,406,Dumper,Industrial / Heavy,gta_sa_vehicles_ide,land,dumper,vehicle;dumper;406
+vehicle,407,Firetruk,Cars & Road Vehicles,gta_sa_vehicles_ide,land,firetruk,vehicle;firetruk;407
+vehicle,408,Trash,Cars & Road Vehicles,gta_sa_vehicles_ide,land,trash,vehicle;trash;408
+vehicle,409,Stretch,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stretch,vehicle;stretch;409
+vehicle,410,Manana,Cars & Road Vehicles,gta_sa_vehicles_ide,land,manana,vehicle;manana;410
+vehicle,411,Infernus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,infernus,vehicle;infernus;411
+vehicle,412,Voodoo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,voodoo,vehicle;voodoo;412
+vehicle,413,Pony,Cars & Road Vehicles,gta_sa_vehicles_ide,land,pony,vehicle;pony;413
+vehicle,414,Mule,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mule,vehicle;mule;414
+vehicle,415,Cheetah,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cheetah,vehicle;cheetah;415
+vehicle,416,Ambulan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,ambulan,vehicle;ambulan;416
+vehicle,417,Leviathn,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,leviathn,vehicle;leviathn;417
+vehicle,418,Moonbeam,Cars & Road Vehicles,gta_sa_vehicles_ide,land,moonbeam,vehicle;moonbeam;418
+vehicle,419,Esperant,Cars & Road Vehicles,gta_sa_vehicles_ide,land,esperant,vehicle;esperant;419
+vehicle,420,Taxi,Cars & Road Vehicles,gta_sa_vehicles_ide,land,taxi,vehicle;taxi;420
+vehicle,421,Washing,Cars & Road Vehicles,gta_sa_vehicles_ide,land,washing,vehicle;washing;421
+vehicle,422,Bobcat,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bobcat,vehicle;bobcat;422
+vehicle,423,Mrwhoop,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mrwhoop,vehicle;mrwhoop;423
+vehicle,424,Bfinject,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bfinject,vehicle;bfinject;424
+vehicle,425,Hunter,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,hunter,vehicle;hunter;425
+vehicle,426,Premier,Cars & Road Vehicles,gta_sa_vehicles_ide,land,premier,vehicle;premier;426
+vehicle,427,Enforcer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,enforcer,vehicle;enforcer;427
+vehicle,428,Securica,Cars & Road Vehicles,gta_sa_vehicles_ide,land,securica,vehicle;securica;428
+vehicle,429,Banshee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,banshee,vehicle;banshee;429
+vehicle,430,Predator,Boats,gta_sa_vehicles_ide,boat,predator,vehicle;predator;430
+vehicle,431,Bus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bus,vehicle;bus;431
+vehicle,432,Rhino,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rhino,vehicle;rhino;432
+vehicle,433,Barracks,Cars & Road Vehicles,gta_sa_vehicles_ide,land,barracks,vehicle;barracks;433
+vehicle,434,Hotknife,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotknife,vehicle;hotknife;434
+vehicle,435,Artict 1,Trailers,gta_sa_vehicles_ide,land,artict1,vehicle;artict1;435
+vehicle,436,Previon,Cars & Road Vehicles,gta_sa_vehicles_ide,land,previon,vehicle;previon;436
+vehicle,437,Coach,Cars & Road Vehicles,gta_sa_vehicles_ide,land,coach,vehicle;coach;437
+vehicle,438,Cabbie,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cabbie,vehicle;cabbie;438
+vehicle,439,Stallion,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stallion,vehicle;stallion;439
+vehicle,440,Rumpo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rumpo,vehicle;rumpo;440
+vehicle,441,Rcbandit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rcbandit,vehicle;rcbandit;441
+vehicle,442,Romero,Cars & Road Vehicles,gta_sa_vehicles_ide,land,romero,vehicle;romero;442
+vehicle,443,Packer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,packer,vehicle;packer;443
+vehicle,444,Monster,Industrial / Heavy,gta_sa_vehicles_ide,land,monster,vehicle;monster;444
+vehicle,445,Admiral,Cars & Road Vehicles,gta_sa_vehicles_ide,land,admiral,vehicle;admiral;445
+vehicle,446,Squalo,Boats,gta_sa_vehicles_ide,boat,squalo,vehicle;squalo;446
+vehicle,447,Seaspar,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,seaspar,vehicle;seaspar;447
+vehicle,448,Pizzaboy,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,pizzaboy,vehicle;pizzaboy;448
+vehicle,449,Tram,Trains,gta_sa_vehicles_ide,land,tram,vehicle;tram;449
+vehicle,450,Artict 2,Trailers,gta_sa_vehicles_ide,land,artict2,vehicle;artict2;450
+vehicle,451,Turismo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,turismo,vehicle;turismo;451
+vehicle,452,Speeder,Boats,gta_sa_vehicles_ide,boat,speeder,vehicle;speeder;452
+vehicle,453,Reefer,Boats,gta_sa_vehicles_ide,boat,reefer,vehicle;reefer;453
+vehicle,454,Tropic,Boats,gta_sa_vehicles_ide,boat,tropic,vehicle;tropic;454
+vehicle,455,Flatbed,Cars & Road Vehicles,gta_sa_vehicles_ide,land,flatbed,vehicle;flatbed;455
+vehicle,456,Yankee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,yankee,vehicle;yankee;456
+vehicle,457,Caddy,Cars & Road Vehicles,gta_sa_vehicles_ide,land,caddy,vehicle;caddy;457
+vehicle,458,Solair,Cars & Road Vehicles,gta_sa_vehicles_ide,land,solair,vehicle;solair;458
+vehicle,459,Topfun,Cars & Road Vehicles,gta_sa_vehicles_ide,land,topfun,vehicle;topfun;459
+vehicle,460,Skimmer,Aircraft / Planes,gta_sa_vehicles_ide,plane,skimmer,vehicle;skimmer;460
+vehicle,461,Pcj 600,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,pcj600,vehicle;pcj600;461
+vehicle,462,Faggio,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,faggio,vehicle;faggio;462
+vehicle,463,Freeway,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,freeway,vehicle;freeway;463
+vehicle,464,Rcbaron,Aircraft / Planes,gta_sa_vehicles_ide,plane,rcbaron,vehicle;rcbaron;464
+vehicle,465,Rcraider,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,rcraider,vehicle;rcraider;465
+vehicle,466,Glendale,Cars & Road Vehicles,gta_sa_vehicles_ide,land,glendale,vehicle;glendale;466
+vehicle,467,Oceanic,Cars & Road Vehicles,gta_sa_vehicles_ide,land,oceanic,vehicle;oceanic;467
+vehicle,468,Sanchez,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,sanchez,vehicle;sanchez;468
+vehicle,469,Sparrow,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,sparrow,vehicle;sparrow;469
+vehicle,470,Patriot,Cars & Road Vehicles,gta_sa_vehicles_ide,land,patriot,vehicle;patriot;470
+vehicle,471,Quad,Off-road,gta_sa_vehicles_ide,land,quad,vehicle;quad;471
+vehicle,472,Coastg,Boats,gta_sa_vehicles_ide,boat,coastg,vehicle;coastg;472
+vehicle,473,Dinghy,Boats,gta_sa_vehicles_ide,boat,dinghy,vehicle;dinghy;473
+vehicle,474,Hermes,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hermes,vehicle;hermes;474
+vehicle,475,Sabre,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sabre,vehicle;sabre;475
+vehicle,476,Rustler,Aircraft / Planes,gta_sa_vehicles_ide,plane,rustler,vehicle;rustler;476
+vehicle,477,Zr 350,Cars & Road Vehicles,gta_sa_vehicles_ide,land,zr350,vehicle;zr350;477
+vehicle,478,Walton,Cars & Road Vehicles,gta_sa_vehicles_ide,land,walton,vehicle;walton;478
+vehicle,479,Regina,Cars & Road Vehicles,gta_sa_vehicles_ide,land,regina,vehicle;regina;479
+vehicle,480,Comet,Cars & Road Vehicles,gta_sa_vehicles_ide,land,comet,vehicle;comet;480
+vehicle,481,Bmx,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bmx,vehicle;bmx;481
+vehicle,482,Burrito,Cars & Road Vehicles,gta_sa_vehicles_ide,land,burrito,vehicle;burrito;482
+vehicle,483,Camper,Cars & Road Vehicles,gta_sa_vehicles_ide,land,camper,vehicle;camper;483
+vehicle,484,Marquis,Boats,gta_sa_vehicles_ide,boat,marquis,vehicle;marquis;484
+vehicle,485,Baggage,Cars & Road Vehicles,gta_sa_vehicles_ide,land,baggage,vehicle;baggage;485
+vehicle,486,Dozer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,dozer,vehicle;dozer;486
+vehicle,487,Maverick,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,maverick,vehicle;maverick;487
+vehicle,488,Vcnmav,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,vcnmav,vehicle;vcnmav;488
+vehicle,489,Rancher,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rancher,vehicle;rancher;489
+vehicle,490,Fbiranch,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fbiranch,vehicle;fbiranch;490
+vehicle,491,Virgo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,virgo,vehicle;virgo;491
+vehicle,492,Greenwoo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,greenwoo,vehicle;greenwoo;492
+vehicle,493,Jetmax,Boats,gta_sa_vehicles_ide,boat,jetmax,vehicle;jetmax;493
+vehicle,494,Hotring,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotring,vehicle;hotring;494
+vehicle,495,Sandking,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sandking,vehicle;sandking;495
+vehicle,496,Blistac,Cars & Road Vehicles,gta_sa_vehicles_ide,land,blistac,vehicle;blistac;496
+vehicle,497,Polmav,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,polmav,vehicle;polmav;497
+vehicle,498,Boxville,Cars & Road Vehicles,gta_sa_vehicles_ide,land,boxville,vehicle;boxville;498
+vehicle,499,Benson,Cars & Road Vehicles,gta_sa_vehicles_ide,land,benson,vehicle;benson;499
+vehicle,500,Mesa,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mesa,vehicle;mesa;500
+vehicle,501,Rcgoblin,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,rcgoblin,vehicle;rcgoblin;501
+vehicle,502,Hotrina,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotrina,vehicle;hotrina;502
+vehicle,503,Hotrinb,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotrinb,vehicle;hotrinb;503
+vehicle,504,Bloodra,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bloodra,vehicle;bloodra;504
+vehicle,505,Rnchlure,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rnchlure,vehicle;rnchlure;505
+vehicle,506,Supergt,Cars & Road Vehicles,gta_sa_vehicles_ide,land,supergt,vehicle;supergt;506
+vehicle,507,Elegant,Cars & Road Vehicles,gta_sa_vehicles_ide,land,elegant,vehicle;elegant;507
+vehicle,508,Journey,Cars & Road Vehicles,gta_sa_vehicles_ide,land,journey,vehicle;journey;508
+vehicle,509,Bike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bike,vehicle;bike;509
+vehicle,510,Mtbike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,mtbike,vehicle;mtbike;510
+vehicle,511,Beagle,Aircraft / Planes,gta_sa_vehicles_ide,plane,beagle,vehicle;beagle;511
+vehicle,512,Cropdust,Aircraft / Planes,gta_sa_vehicles_ide,plane,cropdust,vehicle;cropdust;512
+vehicle,513,Stunt,Aircraft / Planes,gta_sa_vehicles_ide,plane,stunt,vehicle;stunt;513
+vehicle,514,Petro,Cars & Road Vehicles,gta_sa_vehicles_ide,land,petro,vehicle;petro;514
+vehicle,515,Rdtrain,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rdtrain,vehicle;rdtrain;515
+vehicle,516,Nebula,Cars & Road Vehicles,gta_sa_vehicles_ide,land,nebula,vehicle;nebula;516
+vehicle,517,Majestic,Cars & Road Vehicles,gta_sa_vehicles_ide,land,majestic,vehicle;majestic;517
+vehicle,518,Buccanee,Cars & Road Vehicles,gta_sa_vehicles_ide,land,buccanee,vehicle;buccanee;518
+vehicle,519,Shamal,Aircraft / Planes,gta_sa_vehicles_ide,plane,shamal,vehicle;shamal;519
+vehicle,520,Hydra,Aircraft / Planes,gta_sa_vehicles_ide,plane,hydra,vehicle;hydra;520
+vehicle,521,Fcr 900,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,fcr900,vehicle;fcr900;521
+vehicle,522,Nrg 500,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,nrg500,vehicle;nrg500;522
+vehicle,523,Copbike,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,copbike,vehicle;copbike;523
+vehicle,524,Cement,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cement,vehicle;cement;524
+vehicle,525,Towtruck,Cars & Road Vehicles,gta_sa_vehicles_ide,land,towtruck,vehicle;towtruck;525
+vehicle,526,Fortune,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fortune,vehicle;fortune;526
+vehicle,527,Cadrona,Cars & Road Vehicles,gta_sa_vehicles_ide,land,cadrona,vehicle;cadrona;527
+vehicle,528,Fbitruck,Cars & Road Vehicles,gta_sa_vehicles_ide,land,fbitruck,vehicle;fbitruck;528
+vehicle,529,Willard,Cars & Road Vehicles,gta_sa_vehicles_ide,land,willard,vehicle;willard;529
+vehicle,530,Forklift,Cars & Road Vehicles,gta_sa_vehicles_ide,land,forklift,vehicle;forklift;530
+vehicle,531,Tractor,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tractor,vehicle;tractor;531
+vehicle,532,Combine,Cars & Road Vehicles,gta_sa_vehicles_ide,land,combine,vehicle;combine;532
+vehicle,533,Feltzer,Cars & Road Vehicles,gta_sa_vehicles_ide,land,feltzer,vehicle;feltzer;533
+vehicle,534,Remingtn,Cars & Road Vehicles,gta_sa_vehicles_ide,land,remingtn,vehicle;remingtn;534
+vehicle,535,Slamvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,slamvan,vehicle;slamvan;535
+vehicle,536,Blade,Cars & Road Vehicles,gta_sa_vehicles_ide,land,blade,vehicle;blade;536
+vehicle,537,Freight,Trains,gta_sa_vehicles_ide,land,freight,vehicle;freight;537
+vehicle,538,Streak,Trains,gta_sa_vehicles_ide,land,streak,vehicle;streak;538
+vehicle,539,Vortex,Aircraft / Planes,gta_sa_vehicles_ide,plane,vortex,vehicle;vortex;539
+vehicle,540,Vincent,Cars & Road Vehicles,gta_sa_vehicles_ide,land,vincent,vehicle;vincent;540
+vehicle,541,Bullet,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bullet,vehicle;bullet;541
+vehicle,542,Clover,Cars & Road Vehicles,gta_sa_vehicles_ide,land,clover,vehicle;clover;542
+vehicle,543,Sadler,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sadler,vehicle;sadler;543
+vehicle,544,Firela,Cars & Road Vehicles,gta_sa_vehicles_ide,land,firela,vehicle;firela;544
+vehicle,545,Hustler,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hustler,vehicle;hustler;545
+vehicle,546,Intruder,Cars & Road Vehicles,gta_sa_vehicles_ide,land,intruder,vehicle;intruder;546
+vehicle,547,Primo,Cars & Road Vehicles,gta_sa_vehicles_ide,land,primo,vehicle;primo;547
+vehicle,548,Cargobob,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,cargobob,vehicle;cargobob;548
+vehicle,549,Tampa,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tampa,vehicle;tampa;549
+vehicle,550,Sunrise,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sunrise,vehicle;sunrise;550
+vehicle,551,Merit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,merit,vehicle;merit;551
+vehicle,552,Utility,Cars & Road Vehicles,gta_sa_vehicles_ide,land,utility,vehicle;utility;552
+vehicle,553,Nevada,Aircraft / Planes,gta_sa_vehicles_ide,plane,nevada,vehicle;nevada;553
+vehicle,554,Yosemite,Cars & Road Vehicles,gta_sa_vehicles_ide,land,yosemite,vehicle;yosemite;554
+vehicle,555,Windsor,Cars & Road Vehicles,gta_sa_vehicles_ide,land,windsor,vehicle;windsor;555
+vehicle,556,Monstera,Industrial / Heavy,gta_sa_vehicles_ide,land,monstera,vehicle;monstera;556
+vehicle,557,Monsterb,Industrial / Heavy,gta_sa_vehicles_ide,land,monsterb,vehicle;monsterb;557
+vehicle,558,Uranus,Cars & Road Vehicles,gta_sa_vehicles_ide,land,uranus,vehicle;uranus;558
+vehicle,559,Jester,Cars & Road Vehicles,gta_sa_vehicles_ide,land,jester,vehicle;jester;559
+vehicle,560,Sultan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sultan,vehicle;sultan;560
+vehicle,561,Stratum,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stratum,vehicle;stratum;561
+vehicle,562,Elegy,Cars & Road Vehicles,gta_sa_vehicles_ide,land,elegy,vehicle;elegy;562
+vehicle,563,Raindanc,Aircraft / Helicopters,gta_sa_vehicles_ide,heli,raindanc,vehicle;raindanc;563
+vehicle,564,Rctiger,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rctiger,vehicle;rctiger;564
+vehicle,565,Flash,Cars & Road Vehicles,gta_sa_vehicles_ide,land,flash,vehicle;flash;565
+vehicle,566,Tahoma,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tahoma,vehicle;tahoma;566
+vehicle,567,Savanna,Cars & Road Vehicles,gta_sa_vehicles_ide,land,savanna,vehicle;savanna;567
+vehicle,568,Bandito,Cars & Road Vehicles,gta_sa_vehicles_ide,land,bandito,vehicle;bandito;568
+vehicle,569,Freiflat,Trains,gta_sa_vehicles_ide,land,freiflat,vehicle;freiflat;569
+vehicle,570,Streakc,Trains,gta_sa_vehicles_ide,land,streakc,vehicle;streakc;570
+vehicle,571,Kart,Cars & Road Vehicles,gta_sa_vehicles_ide,land,kart,vehicle;kart;571
+vehicle,572,Mower,Cars & Road Vehicles,gta_sa_vehicles_ide,land,mower,vehicle;mower;572
+vehicle,573,Duneride,Industrial / Heavy,gta_sa_vehicles_ide,land,duneride,vehicle;duneride;573
+vehicle,574,Sweeper,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sweeper,vehicle;sweeper;574
+vehicle,575,Broadway,Cars & Road Vehicles,gta_sa_vehicles_ide,land,broadway,vehicle;broadway;575
+vehicle,576,Tornado,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tornado,vehicle;tornado;576
+vehicle,577,At 400,Aircraft / Planes,gta_sa_vehicles_ide,plane,at400,vehicle;at400;577
+vehicle,578,Dft 30,Cars & Road Vehicles,gta_sa_vehicles_ide,land,dft30,vehicle;dft30;578
+vehicle,579,Huntley,Cars & Road Vehicles,gta_sa_vehicles_ide,land,huntley,vehicle;huntley;579
+vehicle,580,Stafford,Cars & Road Vehicles,gta_sa_vehicles_ide,land,stafford,vehicle;stafford;580
+vehicle,581,Bf 400,Motorcycles & Bicycles,gta_sa_vehicles_ide,land,bf400,vehicle;bf400;581
+vehicle,582,Newsvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,newsvan,vehicle;newsvan;582
+vehicle,583,Tug,Cars & Road Vehicles,gta_sa_vehicles_ide,land,tug,vehicle;tug;583
+vehicle,584,Petrotr,Trailers,gta_sa_vehicles_ide,land,petrotr,vehicle;petrotr;584
+vehicle,587,Euros,Cars & Road Vehicles,gta_sa_vehicles_ide,land,euros,vehicle;euros;587
+vehicle,588,Hotdog,Cars & Road Vehicles,gta_sa_vehicles_ide,land,hotdog,vehicle;hotdog;588
+vehicle,589,Club,Cars & Road Vehicles,gta_sa_vehicles_ide,land,club,vehicle;club;589
+vehicle,590,Freibox,Trains,gta_sa_vehicles_ide,land,freibox,vehicle;freibox;590
+vehicle,591,Artict 3,Trailers,gta_sa_vehicles_ide,land,artict3,vehicle;artict3;591
+vehicle,592,Androm,Aircraft / Planes,gta_sa_vehicles_ide,plane,androm,vehicle;androm;592
+vehicle,594,Rccam,Cars & Road Vehicles,gta_sa_vehicles_ide,land,rccam,vehicle;rccam;594
+vehicle,595,Launch,Boats,gta_sa_vehicles_ide,boat,launch,vehicle;launch;595
+vehicle,596,Copcarla,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarla,vehicle;copcarla;596
+vehicle,597,Copcarsf,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarsf,vehicle;copcarsf;597
+vehicle,598,Copcarvg,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarvg,vehicle;copcarvg;598
+vehicle,599,Copcarru,Cars & Road Vehicles,gta_sa_vehicles_ide,land,copcarru,vehicle;copcarru;599
+vehicle,600,Picador,Cars & Road Vehicles,gta_sa_vehicles_ide,land,picador,vehicle;picador;600
+vehicle,601,Swatvan,Cars & Road Vehicles,gta_sa_vehicles_ide,land,swatvan,vehicle;swatvan;601
+vehicle,602,Alpha,Cars & Road Vehicles,gta_sa_vehicles_ide,land,alpha,vehicle;alpha;602
+vehicle,603,Phoenix,Cars & Road Vehicles,gta_sa_vehicles_ide,land,phoenix,vehicle;phoenix;603
+vehicle,604,Glenshit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,glenshit,vehicle;glenshit;604
+vehicle,605,Sadlshit,Cars & Road Vehicles,gta_sa_vehicles_ide,land,sadlshit,vehicle;sadlshit;605
+vehicle,606,Bagboxa,Trailers,gta_sa_vehicles_ide,land,bagboxa,vehicle;bagboxa;606
+vehicle,607,Bagboxb,Trailers,gta_sa_vehicles_ide,land,bagboxb,vehicle;bagboxb;607
+vehicle,608,Tugstair,Trailers,gta_sa_vehicles_ide,land,tugstair,vehicle;tugstair;608
+vehicle,609,Boxburg,Cars & Road Vehicles,gta_sa_vehicles_ide,land,boxburg,vehicle;boxburg;609
+vehicle,610,Farmtr 1,Trailers,gta_sa_vehicles_ide,land,farmtr1,vehicle;farmtr1;610
+vehicle,611,Utiltr 1,Trailers,gta_sa_vehicles_ide,land,utiltr1,vehicle;utiltr1;611
+# Full retail GTA SA 2.01 ped IDE entries (IDs 0-299, including mission/special slots).
 # Missing stock vehicle IDE rows restored from retail GTA SA 2.01.
 vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
 vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
 vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
-actor,277,Lafd1,Emergency Services,sa_stock,land,lafd1,lafd1;lafd1;FIREMAN;swat;ped;skin;277,19
-actor,278,Lvfd1,Emergency Services,sa_stock,land,lvfd1,lvfd1;lvfd1;FIREMAN;swat;ped;skin;278,19
-actor,279,Sffd1,Emergency Services,sa_stock,land,sffd1,sffd1;sffd1;FIREMAN;swat;ped;skin;279,19
