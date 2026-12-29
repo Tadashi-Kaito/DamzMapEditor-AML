@@ -66,8 +66,8 @@ int main() {
                 break;
         }
     }
-    Check(maleActors > 0 && femaleActors > 0 && specialActors == 3,
-          "stock actors split into male, female and the two special characters");
+    Check(maleActors == 217 && femaleActors == 79 && specialActors == 3,
+          "all 299 stock actors are partitioned into male, female, and special groups");
     Check(foundFemaleWfyri && foundSpecialMaccer,
           "WFYRI is female and Maccer is special");
     Check(actorIds.count(74) == 0,
