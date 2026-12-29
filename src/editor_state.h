@@ -174,6 +174,7 @@ struct EditorState {
     int32_t selectedCatalogIndex = -1; // catalog choice in the main catalog list
     int32_t pendingCatalogIndex = -1;  // temporary model candidate in the dedicated picker
     bool modelWorldSpawned = false;    // selected entity has been queued/created in the game world
+    bool selectionIsTemporary = false; // true only before a new catalog entry is confirmed
 
     // Selection & transform focus mode
     bool hasSelection = false;
