@@ -378,6 +378,23 @@ static AndroidStorageContext QueryAndroidStorageContext() {
     if (!aml) return result;
 
     result.fastmanModified = aml->HasFastmanAPKModified();
+
+    // AML resolves the Fastman92 launcher override before loading this mod.
+    // Prefer its own Android files path instead of reconstructing it.
+    const char* amlFilesPath = aml->GetAndroidDataPath();
+    if (amlFilesPath && amlFilesPath[0]) {
+        std::string candidate(amlFilesPath);
+        while (!candidate.empty() && candidate.back() == '/') candidate.pop_back();
+        if (candidate.find("/Android_unprotected/") != std::string::npos &&
+            candidate.size() >= 6 &&
+            candidate.compare(candidate.size() - 6, 6, "/files") == 0) {
+            result.externalFilesDir = candidate;
+        } else {
+            WriteLog("AML GetAndroidDataPath rejected (not Android_unprotected): '%s'.",
+                     candidate.c_str());
+        }
+    }
+
     JNIEnv* env = aml->GetJNIEnvironment();
     jobject context = aml->GetCurrentContext();
     if (!env || !context) {
@@ -445,7 +462,7 @@ static AndroidStorageContext QueryAndroidStorageContext() {
     }
 
     jclass settingsClass = nullptr;
-    if (classLoader) {
+    if (result.externalFilesDir.empty() && classLoader) {
         jclass loaderClass = env->GetObjectClass(classLoader);
         if (loaderClass) {
             jmethodID loadClass = env->GetMethodID(
@@ -541,9 +558,9 @@ static void InitDataDirectories() {
     std::string fallbackRoot;
     if (!androidContext.externalFilesDir.empty()) {
         fallbackRoot = androidContext.externalFilesDir + "/DamzMods/MapEditor";
-    } else if (!androidContext.packageName.empty() && androidContext.fastmanModified) {
-        // Last-resort layout used by Fastman92 APK-modified builds. The package
-        // name still comes from the running process, never a hard-coded ID.
+    } else if (!androidContext.packageName.empty()) {
+        // Last-resort Android_unprotected layout. The package name still comes
+        // from the running process, never a hard-coded application ID.
         fallbackRoot = "/storage/emulated/0/Android_unprotected/data/" +
             androidContext.packageName + "/files/DamzMods/MapEditor";
     } else {
