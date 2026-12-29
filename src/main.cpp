@@ -67,6 +67,7 @@ struct WorldCommand {
     Vec3 pos {};
     Vec3 rot {};
     float scale = 1.0f;
+    bool snapToGround = false; // only for newly spawned catalog entries
 };
 
 using FindPlayerPedFn       = void* (*)(int);
@@ -300,7 +301,7 @@ static void FlushWorldCommands() {
             g_loadAllModels(false);
 
             Vec3 spawnPos = c.pos;
-            if (g_findGroundZ) {
+            if (c.snapToGround && g_findGroundZ) {
                 const float gz = g_findGroundZ(spawnPos.x, spawnPos.y);
                 if (gz > -90.0f && std::fabs(spawnPos.z - gz) < 1.5f) {
                     spawnPos.z = gz + 0.35f;
@@ -572,7 +573,10 @@ static void SetupCallbacks() {
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Spawned " + ent.label;
 
-        EnqueueWorldCommand({ WorldCmdType::Spawn, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
+        WorldCommand spawnCommand { WorldCmdType::Spawn, ent.key, ent.type,
+                                     ent.modelId, ent.pos, ent.rot, ent.scale };
+        spawnCommand.snapToGround = true;
+        EnqueueWorldCommand(spawnCommand);
         WriteLog("Queued spawn %s [%d] as (S%d:#%llu) near (%.1f, %.1f, %.1f).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
                  static_cast<unsigned long long>(ent.key.uid),
