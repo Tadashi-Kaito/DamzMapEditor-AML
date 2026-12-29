@@ -134,7 +134,29 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH)) state.catalogTypeFilter = 3;
 
     ImGui::Separator();
-    const auto filtered = catalog.Filter(state.catalogTypeFilter, state.searchQuery);
+
+    // Filtering a large catalog every rendered frame allocates repeatedly on mobile.
+    // Keep the last query result and rebuild only when the query, type, or source changes.
+    struct CatalogFilterCache {
+        const EntityCatalog* source = nullptr;
+        size_t sourceSize = 0;
+        int typeFilter = -1;
+        std::string query;
+        std::vector<CatalogEntry> entries;
+    };
+    static CatalogFilterCache cache;
+    const std::string query(state.searchQuery);
+    const size_t sourceSize = catalog.All().size();
+    if (cache.source != &catalog || cache.sourceSize != sourceSize ||
+        cache.typeFilter != state.catalogTypeFilter || cache.query != query) {
+        cache.entries = catalog.Filter(state.catalogTypeFilter, state.searchQuery);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        cache.typeFilter = state.catalogTypeFilter;
+        cache.query = query;
+    }
+    const auto& filtered = cache.entries;
+
     ImGui::BeginChild("##cat_list", ImVec2(0, 0), false);
     for (size_t i = 0; i < filtered.size(); ++i) {
         const CatalogEntry& e = filtered[i];
