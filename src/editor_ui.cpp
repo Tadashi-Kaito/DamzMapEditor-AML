@@ -60,28 +60,29 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
 
-    ImGui::TextColored(kMuted, "Active Slot");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(96.0f * s);
+    ImGui::TextColored(kAccent, "SLOT AKTIF");
+    ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputInt("##slot_in", &state.activeSlot);
     if (state.activeSlot < 0) state.activeSlot = 0;
 
-    if (ImGui::Button("Load Slot", ImVec2(-1.0f, btnH)) && cb.onLoadSlot) {
-        cb.onLoadSlot(state.activeSlot);
-    }
-    if (ImGui::Button("Save Atomic", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) {
-        cb.onSaveSlot(state.activeSlot);
-    }
-    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    if (ImGui::Button("Unload Slot", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) {
-        cb.onUnloadSlot(state.activeSlot);
-    }
+    const float actionGap = ImGui::GetStyle().ItemSpacing.x;
+    const float actionW = (ImGui::GetContentRegionAvail().x - actionGap) * 0.5f;
+    if (ImGui::Button("Load", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
+    ImGui::SameLine(0.0f, actionGap);
+    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
+    ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
+    if (ImGui::Button("Save", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
 
+    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
+    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+    if (ImGui::Button("Unload active slot", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
+    ImGui::PopStyleColor(2);
+
+    ImGui::Spacing();
     ImGui::Separator();
+    ImGui::TextColored(kAccent, "DAFTAR SLOT  ·  %zu", state.slots.size());
     ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
-    ImGui::TextColored(kMuted, "Slots (%zu)", state.slots.size());
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "mapping_%d.json (%zu)%s",
@@ -215,33 +216,36 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 }
 
 static void DrawEditTab(EditorState& state, float s) {
-    ImGui::TextColored(kMuted, "Ukuran Menu (Scale)");
+    ImGui::TextColored(kAccent, "TAMPILAN");
+    ImGui::TextDisabled("Atur tampilan panel editor.");
+    ImGui::Text("Skala menu");
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::SliderFloat("##ui_scale", &state.uiScale, 0.85f, 2.20f, "%.2fx")) {
         ApplyEditorTheme(state.uiScale, state.uiOpacity);
     }
 
-    ImGui::Spacing();
-    ImGui::TextColored(kMuted, "Transparansi (Opacity)");
+    ImGui::Text("Transparansi");
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::SliderFloat("##ui_opacity", &state.uiOpacity, 0.25f, 1.00f, "%.0f%%")) {
         ApplyEditorTheme(state.uiScale, state.uiOpacity);
     }
 
     ImGui::Spacing();
-    ImGui::TextColored(kMuted, "Transform Speed");
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "TRANSFORMASI");
+    ImGui::TextDisabled("Kecepatan geser dan rotasi objek.");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::SliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextColored(kMuted, "World Entities: %zu", state.entities.size());
-    ImGui::TextColored(kMuted, "Active Slot: %d", state.activeSlot);
-    ImGui::TextColored(kMuted, "Font: %s", state.usingTtfFont ? "Roboto TTF" : "Default");
-    ImGui::Spacing();
+    ImGui::TextColored(kAccent, "INFORMASI");
+    ImGui::Text("Objek aktif di dunia: %zu", state.entities.size());
+    ImGui::Text("Slot aktif: %d", state.activeSlot);
+    ImGui::Text("Font: %s", state.usingTtfFont ? "Roboto" : "Default");
     ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
     ImGui::Spacing();
-    if (ImGui::Button("Tutup Panel (Chip)", ImVec2(-1.0f, 36.0f * s))) {
+    if (ImGui::Button("Tutup panel", ImVec2(-1.0f, 36.0f * s))) {
         state.uiMode = UiMode::Chip;
     }
 }
@@ -437,12 +441,16 @@ void DrawMapEditorUi(EditorState& state,
                 state.uiMode = UiMode::Chip;
             }
 
-            const float tabH = 34.0f * s;
+            const float tabH = 36.0f * s;
+            const float tabGap = ImGui::GetStyle().ItemSpacing.x;
+            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
             if (DrawSegTab("Maps", state.railTab == RailTab::Maps, state.uiOpacity, tabH)) state.railTab = RailTab::Maps;
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, tabGap);
+            ImGui::SetNextItemWidth(tabW);
             if (DrawSegTab("Catalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH)) state.railTab = RailTab::Catalog;
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Edit", state.railTab == RailTab::Edit, state.uiOpacity, tabH)) state.railTab = RailTab::Edit;
+            ImGui::Spacing();
             ImGui::Separator();
 
             if (state.railTab == RailTab::Maps) {
