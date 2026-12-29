@@ -63,6 +63,18 @@ int main() {
     Check(!RestoreEntityFromBackup(edited, original),
           "restoring an unchanged model does not request an unnecessary respawn");
 
+    EditorState slotState;
+    SetSlotFlag(slotState.loadedSlots, 2, true);
+    SetSlotFlag(slotState.loadedSlots, 2, true);
+    SetSlotFlag(slotState.dirtySlots, 2, true);
+    Check(IsSlotLoaded(slotState, 2) && IsSlotDirty(slotState, 2) &&
+          slotState.loadedSlots.size() == 1,
+          "loaded and dirty slot tracking is stable and idempotent");
+    SetSlotFlag(slotState.dirtySlots, 2, false);
+    SetSlotFlag(slotState.loadedSlots, 2, false);
+    Check(!IsSlotLoaded(slotState, 2) && !IsSlotDirty(slotState, 2),
+          "slot flags clear cleanly after save and unload");
+
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
     object.label = "Barrel \"A\"\\Lane\nTab\tText\b\f";
