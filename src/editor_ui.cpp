@@ -490,6 +490,30 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             cache.category.clear();
         }
     }
+    // Keep the confirmation controls above the scrollable list. A zero-height
+    // child consumes all remaining space, so putting OKE after it clipped the
+    // confirmation button off-screen on mobile aspect ratios.
+    const CatalogEntry* selectedEntry = nullptr;
+    if (state.selectedCatalogIndex >= 0 &&
+        static_cast<size_t>(state.selectedCatalogIndex) < catalog.All().size()) {
+        selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
+    }
+    ImGui::Separator();
+    if (selectedEntry) {
+        ImGui::TextColored(kAccent, "OBJEK DIPILIH");
+        ImGui::TextDisabled("[%s %d] %s",
+                            selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
+                            selectedEntry->modelId, selectedEntry->name.c_str());
+    } else {
+        ImGui::TextDisabled("Pilih item dari daftar di bawah.");
+    }
+    ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
+    if (ImGui::Button("OKE - PASANG OBJEK", ImVec2(-1.0f, 38.0f * s))) {
+        cb.onSpawnEntity(*selectedEntry);
+        state.selectedCatalogIndex = -1;
+    }
+    ImGui::EndDisabled();
+
     ImGui::Separator();
     static TouchScrollState catalogTouchScroll;
     ImGui::BeginChild("##cat_list", ImVec2(0, 0), false,
@@ -516,29 +540,6 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
     ImGui::EndDisabled();
     ImGui::EndChild();
-
-    // Selection is a separate stage: browsing only highlights an entry.
-    // Spawn and open the transform controls only after an explicit OKE tap.
-    const CatalogEntry* selectedEntry = nullptr;
-    if (state.selectedCatalogIndex >= 0 &&
-        static_cast<size_t>(state.selectedCatalogIndex) < catalog.All().size()) {
-        selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
-    }
-    ImGui::Separator();
-    if (selectedEntry) {
-        ImGui::TextColored(kAccent, "OBJEK DIPILIH");
-        ImGui::TextWrapped("[%s %d] %s",
-                           selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
-                           selectedEntry->modelId, selectedEntry->name.c_str());
-    } else {
-        ImGui::TextDisabled("Pilih objek dari daftar terlebih dahulu.");
-    }
-    ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
-    if (ImGui::Button("OKE - PASANG OBJEK", ImVec2(-1.0f, 42.0f * s))) {
-        cb.onSpawnEntity(*selectedEntry);
-        state.selectedCatalogIndex = -1;
-    }
-    ImGui::EndDisabled();
 }
 
 static void DrawEditTab(EditorState& state, float s) {
@@ -600,9 +601,14 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
     const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
     if (ImGui::Begin("##DamzGizmo", nullptr, flags)) {
+        static TouchScrollState gizmoTouchScroll;
+        const bool gizmoSwipeActive = ApplyTouchDragScroll(gizmoTouchScroll);
+        ImGui::BeginDisabled(gizmoSwipeActive);
+
         // Cache navigation results between frames. Re-filtering and allocating
         // 14k catalog indices on every gizmo frame wastes CPU on low-end devices.
         struct NavigationCache {
@@ -749,6 +755,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
         if (ImGui::Button("Hapus", ImVec2(-1.0f, btnH)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
+        ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
+        ImGui::EndDisabled();
     }
     ImGui::End();
 }
@@ -854,9 +862,13 @@ void DrawMapEditorUi(EditorState& state,
         ImGui::SetNextWindowSize(ImVec2(railW, railH), ImGuiCond_Always);
         const ImGuiWindowFlags flags =
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
         if (ImGui::Begin("##DamzRightRail", nullptr, flags)) {
+            static TouchScrollState railTouchScroll;
+            const bool railSwipeActive = ApplyTouchDragScroll(railTouchScroll);
+            ImGui::BeginDisabled(railSwipeActive);
             ImGui::Text("DAMZ MAP");
             const float closeSz = 30.0f * s;
             ImGui::SameLine();
@@ -909,6 +921,7 @@ void DrawMapEditorUi(EditorState& state,
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Tarik pojok untuk mengubah ukuran panel");
             }
+            ImGui::EndDisabled();
         }
         ImGui::End();
     }
