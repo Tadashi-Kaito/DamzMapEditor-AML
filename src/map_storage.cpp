@@ -28,7 +28,18 @@ std::string EscapeJson(const std::string& s) {
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
-            default: out.push_back(c); break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char escaped[7];
+                    std::snprintf(escaped, sizeof(escaped), "\\u%04x",
+                                  static_cast<unsigned char>(c));
+                    out += escaped;
+                } else {
+                    out.push_back(c);
+                }
+                break;
         }
     }
     return out;
@@ -64,6 +75,35 @@ public:
         if (pos_ >= s_.size() || s_[pos_] != '"') return false;
         ++pos_;
         out.clear();
+        const auto appendUtf8 = [&](uint32_t cp) {
+            if (cp <= 0x7F) out.push_back(static_cast<char>(cp));
+            else if (cp <= 0x7FF) {
+                out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            } else if (cp <= 0xFFFF) {
+                out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            } else {
+                out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+        };
+        const auto readHex4 = [&](uint32_t& value) {
+            if (pos_ + 4 > s_.size()) return false;
+            value = 0;
+            for (int i = 0; i < 4; ++i) {
+                const char h = s_[pos_++];
+                value <<= 4;
+                if (h >= '0' && h <= '9') value |= static_cast<uint32_t>(h - '0');
+                else if (h >= 'a' && h <= 'f') value |= static_cast<uint32_t>(h - 'a' + 10);
+                else if (h >= 'A' && h <= 'F') value |= static_cast<uint32_t>(h - 'A' + 10);
+                else return false;
+            }
+            return true;
+        };
         while (pos_ < s_.size()) {
             const unsigned char ch = static_cast<unsigned char>(s_[pos_++]);
             if (ch == '"') return true;
@@ -83,6 +123,21 @@ public:
                 case 'n': out.push_back('\n'); break;
                 case 'r': out.push_back('\r'); break;
                 case 't': out.push_back('\t'); break;
+                case 'u': {
+                    uint32_t cp = 0;
+                    if (!readHex4(cp)) return false;
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        if (pos_ + 2 > s_.size() || s_[pos_] != '\\' || s_[pos_ + 1] != 'u') return false;
+                        pos_ += 2;
+                        uint32_t low = 0;
+                        if (!readHex4(low) || low < 0xDC00 || low > 0xDFFF) return false;
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        return false;
+                    }
+                    appendUtf8(cp);
+                    break;
+                }
                 default: return false;
             }
         }
@@ -132,6 +187,8 @@ public:
     bool ReadUnsigned(uint64_t& out) {
         SkipWs();
         if (pos_ >= s_.size() || s_[pos_] < '0' || s_[pos_] > '9') return false;
+        if (s_[pos_] == '0' && pos_ + 1 < s_.size() &&
+            s_[pos_ + 1] >= '0' && s_[pos_ + 1] <= '9') return false;
         const char* start = s_.c_str() + pos_;
         char* end = nullptr;
         errno = 0;
