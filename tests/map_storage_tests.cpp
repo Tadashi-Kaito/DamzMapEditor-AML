@@ -38,6 +38,31 @@ int main() {
     keyCheck[{2, 7}] = 3;
     Check(keyCheck.size() == 3, "entity keys preserve full 64-bit UID and owner slot");
 
+    MapEntity edited = MakeEntity(1, 70, EntityType::Vehicle, 411);
+    edited.label = "Changed model";
+    edited.source = "samp_local";
+    edited.pos = { 90.0f, 80.0f, 70.0f };
+    TransformBackup original;
+    original.valid = true;
+    original.key = edited.key;
+    original.pos = { 1.0f, 2.0f, 3.0f };
+    original.rot = { 10.0f, 20.0f, 30.0f };
+    original.scale = 1.5f;
+    original.type = EntityType::Object;
+    original.modelId = 1225;
+    original.label = "Original object";
+    original.source = "sa_stock";
+    Check(RestoreEntityFromBackup(edited, original),
+          "cancel detects that the selected model changed");
+    Check(edited.type == EntityType::Object && edited.modelId == 1225 &&
+          edited.label == "Original object" && edited.source == "sa_stock" &&
+          edited.pos.x == 1.0f && edited.pos.y == 2.0f && edited.pos.z == 3.0f &&
+          edited.rot.x == 10.0f && edited.rot.y == 20.0f && edited.rot.z == 30.0f &&
+          edited.scale == 1.5f,
+          "cancel restores the original model identity and every transform axis");
+    Check(!RestoreEntityFromBackup(edited, original),
+          "restoring an unchanged model does not request an unnecessary respawn");
+
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
     object.label = "Barrel \"A\"\\Lane\nTab\tText\b\f";
