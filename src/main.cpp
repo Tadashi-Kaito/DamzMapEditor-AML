@@ -1093,19 +1093,61 @@ static void FlushWorldCommands() {
                 // their constructors run. Request once, then retry on later
                 // game ticks until CStreaming reports MODEL_LOADED.
                 if (!c.modelRequestIssued) {
-                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d.",
-                             static_cast<int>(c.type), c.modelId);
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
-                    c.modelRequestIssued = true;
-                    if (g_streamingInfoArray) {
-                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x status=%u cdSize=%u.",
-                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags,
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
+                    const StreamingInfoLayout& modelStreamingInfo = g_streamingInfoArray[c.modelId];
+                    WriteLog("MODEL_STAGE request-preflight type=%d model=%d info=%p status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
+                             static_cast<int>(c.type), c.modelId,
+                             static_cast<const void*>(&modelStreamingInfo),
+                             static_cast<unsigned>(modelStreamingInfo.status),
+                             static_cast<unsigned>(modelStreamingInfo.flags),
+                             static_cast<unsigned>(modelStreamingInfo.image),
+                             static_cast<unsigned>(modelStreamingInfo.cdPosn),
+                             static_cast<unsigned>(modelStreamingInfo.cdSize));
+                    if (modelStreamingInfo.status == 1) {
+                        // A model already resident in the game needs no new
+                        // RequestModel call. Mark the command requested and let
+                        // the normal resident check continue to entity creation.
+                        c.modelRequestIssued = true;
+                        WriteLog("MODEL_STAGE already-resident; skipped RequestModel type=%d model=%d.",
+                                 static_cast<int>(c.type), c.modelId);
+                    } else if (modelStreamingInfo.cdSize == 0) {
+                        // A non-resident ordinary model without a CD directory
+                        // entry cannot be streamed safely. In particular, don't
+                        // pass a broken low-ID catalog entry into CStreaming.
+                        WriteLog("MODEL_STAGE blocked missing-CD-entry type=%d model=%d status=%u image=%u cdPos=%u cdSize=0.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(modelStreamingInfo.status),
+                                 static_cast<unsigned>(modelStreamingInfo.image),
+                                 static_cast<unsigned>(modelStreamingInfo.cdPosn));
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
+                        g_state.lastStatus = "Data streaming model tidak tersedia (CD entry kosong).";
+                        continue;
                     } else {
-                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x; no status table, constructor fallback enabled.",
-                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
+                        WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d info=%p status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<const void*>(&modelStreamingInfo),
+                                 static_cast<unsigned>(modelStreamingInfo.status),
+                                 static_cast<unsigned>(modelStreamingInfo.flags),
+                                 static_cast<unsigned>(modelStreamingInfo.image),
+                                 static_cast<unsigned>(modelStreamingInfo.cdPosn),
+                                 static_cast<unsigned>(modelStreamingInfo.cdSize));
+                        g_requestModel(c.modelId, kStreamingRequestFlags);
+                        c.modelRequestIssued = true;
+                        const StreamingInfoLayout& requestedInfo = g_streamingInfoArray[c.modelId];
+                        WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(requestedInfo.status),
+                                 static_cast<unsigned>(requestedInfo.flags),
+                                 static_cast<unsigned>(requestedInfo.image),
+                                 static_cast<unsigned>(requestedInfo.cdPosn),
+                                 static_cast<unsigned>(requestedInfo.cdSize));
                     }
+                    const StreamingInfoLayout& queuedInfo = g_streamingInfoArray[c.modelId];
+                    WriteLog("MODEL_STAGE request-state type=%d model=%d flags=0x%x status=%u cdSize=%u.",
+                             static_cast<int>(c.type), c.modelId, kStreamingRequestFlags,
+                             static_cast<unsigned>(queuedInfo.status),
+                             static_cast<unsigned>(queuedInfo.cdSize));
                 }
 
                 if (g_streamingInfoArray) {
@@ -1133,8 +1175,9 @@ static void FlushWorldCommands() {
                         }
                         continue;
                     }
-                    WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
+                    WriteLog("MODEL_STAGE resident type=%d model=%d streamStatus=%u attempts=%u.",
                              static_cast<int>(c.type), c.modelId,
+                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
                              static_cast<unsigned>(c.modelLoadAttempts));
                 }
             }
