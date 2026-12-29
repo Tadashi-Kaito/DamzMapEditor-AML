@@ -276,7 +276,8 @@ static bool IsSpecialActorModelId(int32_t modelId) {
     return modelId == 1 || modelId == 2;
 }
 
-static int ReserveSpecialActorSlot(int32_t sourceModelId) {
+static int ReserveSpecialActorSlot(int32_t sourceModelId,
+                                      const StreamingInfoLayout* streamingInfo) {
     std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
     for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
         auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
@@ -285,9 +286,14 @@ static int ReserveSpecialActorSlot(int32_t sourceModelId) {
             return slot;
         }
     }
+    if (!streamingInfo) return -1;
     for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
         auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        if (state.referenceCount == 0) {
+        const auto& gameSlot = streamingInfo[kSpecialModelIdBase + slot];
+        // Special-character slots are shared with the game. Never replace an
+        // occupied or actively requested slot owned by a mission/game system.
+        if (state.referenceCount == 0 && gameSlot.status == 0 &&
+            (gameSlot.flags & 0x06u) == 0) {
             state.sourceModelId = sourceModelId;
             state.referenceCount = 1;
             return slot;
@@ -964,7 +970,8 @@ static void FlushWorldCommands() {
             int specialSlot = -1;
             if (c.type == EntityType::Actor && specialActor) {
                 if (c.specialSlot < 0) {
-                    c.specialSlot = static_cast<int8_t>(ReserveSpecialActorSlot(c.modelId));
+                    c.specialSlot = static_cast<int8_t>(
+                        ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray));
                     if (c.specialSlot < 0) {
                         WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
                                  c.modelId);
