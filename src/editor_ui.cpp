@@ -262,9 +262,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
     const bool isActor = (ent->type == EntityType::Actor);
-    const float w = std::clamp(330.0f * s, 280.0f, displayW * 0.68f);
-    const float h = std::min((isActor ? 320.0f : 250.0f) * s, displayH - 28.0f);
-    ImGui::SetNextWindowPos(ImVec2(displayW - w - 14.0f, displayH - h - 14.0f), ImGuiCond_Always);
+    const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
+    const float h = std::min((isActor ? 520.0f : 430.0f) * s, displayH - 18.0f);
+    ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
     const ImGuiWindowFlags flags =
@@ -272,7 +272,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::Begin("##DamzGizmo", nullptr, flags)) {
-        // Navigation is restricted to the currently filtered catalog category.
         const std::vector<size_t> visible = catalog.FilterIndices(
             state.catalogTypeFilter, state.searchQuery, state.catalogCategoryFilter);
         int current = -1;
@@ -285,14 +284,14 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         }
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
         const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
-        if (ImGui::Button("-", ImVec2(navW, 34.0f * s)) && current >= 0 &&
+        if (ImGui::Button("−", ImVec2(navW, 34.0f * s)) && current >= 0 &&
             !visible.empty() && cb.onCycleCatalog) {
             const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
             cb.onCycleCatalog(catalog.All()[visible[prev]]);
         }
         ImGui::SameLine(0.0f, navGap);
         ImGui::BeginGroup();
-        ImGui::Text("%s [%d]", ent->label.c_str(), ent->modelId);
+        ImGui::Text("%s", ent->label.c_str());
         ImGui::TextDisabled("%d / %zu", current >= 0 ? current + 1 : 0, visible.size());
         ImGui::EndGroup();
         ImGui::SameLine(0.0f, navGap);
@@ -304,15 +303,56 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::Separator();
 
         bool changed = false;
-        const float step = 0.25f * state.gizmoSpeed;
-        changed |= ImGui::DragFloat3("Pos", &ent->pos.x, step, -10000.0f, 10000.0f, "%.2f");
-        changed |= ImGui::DragFloat3("Rot", &ent->rot.x, 1.0f * state.gizmoSpeed, -360.0f, 360.0f, "%.1f");
-        changed |= ImGui::DragFloat("Scale", &ent->scale, 0.05f, 0.1f, 10.0f, "%.2f");
-        ImGui::SliderFloat("Speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
+        const float moveStep = 0.25f * state.gizmoSpeed;
+        const float rotateStep = 5.0f * state.gizmoSpeed;
+        const float scaleStep = 0.05f * state.gizmoSpeed;
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float bw = (ImGui::GetContentRegionAvail().x - gap * 5.0f) / 6.0f;
+        const ImVec2 smallButton(bw, 34.0f * s);
 
-        if (changed && cb.onTransformChanged) {
-            cb.onTransformChanged(*ent);
+        ImGui::TextColored(kAccent, "GERAKAN");
+        ImGui::TextDisabled("Geser objek pada sumbu X, Y, dan Z.");
+        if (ImGui::Button("X −", smallButton)) { ent->pos.x -= moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Y −", smallButton)) { ent->pos.y -= moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Z −", smallButton)) { ent->pos.z -= moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "ROTASI");
+        ImGui::TextDisabled("Putar objek pada sumbu X, Y, dan Z.");
+        if (ImGui::Button("RX −", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RX +", smallButton)) { ent->rot.x += rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RY −", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RY +", smallButton)) { ent->rot.y += rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RZ −", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "SKALA");
+        const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+        if (ImGui::Button("Skala −", ImVec2(halfW, 38.0f * s))) {
+            ent->scale = std::max(0.1f, ent->scale - scaleStep);
+            changed = true;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Skala +", ImVec2(-1.0f, 38.0f * s))) {
+            ent->scale = std::min(10.0f, ent->scale + scaleStep);
+            changed = true;
+        }
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "KECEPATAN TOMBOL");
+        if (ImGui::Button("Lebih lambat", ImVec2(halfW, 34.0f * s))) {
+            state.gizmoSpeed = std::max(0.25f, state.gizmoSpeed - 0.25f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Lebih cepat", ImVec2(-1.0f, 34.0f * s))) {
+            state.gizmoSpeed = std::min(4.0f, state.gizmoSpeed + 0.25f);
+        }
+
+        if (changed && cb.onTransformChanged) cb.onTransformChanged(*ent);
 
         if (isActor) {
             ImGui::Separator();
@@ -320,38 +360,27 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             char nameBuf[64] = {};
             std::strncpy(dictBuf, ent->anim.dict.c_str(), sizeof(dictBuf) - 1);
             std::strncpy(nameBuf, ent->anim.name.c_str(), sizeof(nameBuf) - 1);
-            if (ImGui::InputText("Anim Dict", dictBuf, sizeof(dictBuf))) {
-                ent->anim.dict = dictBuf;
-            }
-            if (ImGui::InputText("Anim Name", nameBuf, sizeof(nameBuf))) {
-                ent->anim.name = nameBuf;
-            }
+            if (ImGui::InputText("Anim Dict", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
+            if (ImGui::InputText("Anim Name", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
             ImGui::Checkbox("Loop Anim", &ent->anim.loop);
         }
 
         ImGui::Spacing();
-        const float btnH = 40.0f * s;
-        const float thirdW = (w - 40.0f * s) / 3.0f;
+        const float btnH = 38.0f * s;
+        const float thirdW = (ImGui::GetContentRegionAvail().x - gap * 2.0f) / 3.0f;
         const float btnAlpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
-
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.11f, 0.35f, 0.31f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-        if (ImGui::Button("OK", ImVec2(thirdW, btnH)) && cb.onTransformOk) {
-            cb.onTransformOk();
-        }
+        if (ImGui::Button("OK", ImVec2(thirdW, btnH)) && cb.onTransformOk) cb.onTransformOk();
         ImGui::PopStyleColor(2);
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.14f, 0.16f, 0.21f, 1.0f), btnAlpha));
-        if (ImGui::Button("Cancel", ImVec2(thirdW, btnH)) && cb.onTransformCancel) {
-            cb.onTransformCancel();
-        }
+        if (ImGui::Button("Batal", ImVec2(thirdW, btnH)) && cb.onTransformCancel) cb.onTransformCancel();
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (ImGui::Button("Del", ImVec2(-1.0f, btnH)) && cb.onDeleteSelected) {
-            cb.onDeleteSelected();
-        }
+        if (ImGui::Button("Hapus", ImVec2(-1.0f, btnH)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
     }
     ImGui::End();
