@@ -142,7 +142,11 @@ struct EditorState {
     float uiScale = 1.35f;          // 0.85x - 2.20x (scalable mobile UI)
     float uiOpacity = 0.72f;        // 0.25 - 1.00 (panel transparency)
     bool usingTtfFont = false;      // true if Android system Roboto TTF loaded
-    float gizmoSpeed = 1.0f;        // 0.1x - 5.0x
+    float gizmoSpeed = 1.0f;        // legacy/global default
+    float moveSpeed = 1.0f;          // 0.1x - 20.0x
+    float rotateSpeed = 1.0f;        // 0.1x - 20.0x
+    float scaleSpeed = 1.0f;         // 0.1x - 20.0x
+    float dimensionSpeed = 1.0f;     // 0.1x - 20.0x
     float spawnDistance = 3.0f;    // 1.0m - 12.0m in front of CJ
     int32_t activeSlot = 0;
     bool newMappingNameCollision = false;
