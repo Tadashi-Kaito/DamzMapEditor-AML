@@ -325,12 +325,12 @@ public:
                 if (!ReadInteger(value) || value != defaultSlot) return false;
                 ent.key.ownerSlot = value;
             } else if (k == "uid") {
-                if (!ReadUnsigned(ent.key.uid) || ent.key.uid == 0 ||
+                if (haveUid || !ReadUnsigned(ent.key.uid) || ent.key.uid == 0 ||
                     ent.key.uid == UINT64_MAX) return false;
                 haveUid = true;
             } else if (k == "type") {
                 std::string type;
-                if (!ReadString(type) ||
+                if (haveType || !ReadString(type) ||
                     (type != "object" && type != "actor" && type != "vehicle")) return false;
                 ent.type = EntityTypeFromString(type);
                 haveType = true;
