@@ -102,6 +102,8 @@ struct CatalogEntry {
     std::string category;
     std::string source = "sa_stock";
     VehicleClass vehicleClass = VehicleClass::Land;
+    std::string modelName;  // Original model/DFF identifier
+    std::string aliases;    // Alternate names and browser keywords
 };
 
 struct EditorState {
@@ -115,6 +117,7 @@ struct EditorState {
     float gizmoSpeed = 1.0f;        // 0.1x - 5.0x
     int32_t activeSlot = 0;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
+    char catalogCategoryFilter[96] = {};
     char searchQuery[64] = {};
 
     // Selection & transform focus mode

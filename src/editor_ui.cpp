@@ -120,10 +120,10 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
 
 static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s) {
     const float tabH = 32.0f * s;
-    const float btnH = 40.0f * s;
+    const float btnH = 42.0f * s;
 
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##cat_search", "Cari nama / ID...", state.searchQuery, sizeof(state.searchQuery));
+    ImGui::InputTextWithHint("##cat_search", "Cari ID / nama / model DFF...", state.searchQuery, sizeof(state.searchQuery));
 
     if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH)) state.catalogTypeFilter = 0;
     ImGui::SameLine();
@@ -133,38 +133,82 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::SameLine();
     if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH)) state.catalogTypeFilter = 3;
 
-    ImGui::Separator();
-
-    // Filtering a large catalog every rendered frame allocates repeatedly on mobile.
-    // Keep the last query result and rebuild only when the query, type, or source changes.
+    // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
         const EntityCatalog* source = nullptr;
         size_t sourceSize = 0;
         int typeFilter = -1;
         std::string query;
-        std::vector<CatalogEntry> entries;
+        std::string category;
+        std::vector<std::string> categories;
+        std::vector<size_t> indices;
     };
     static CatalogFilterCache cache;
     const std::string query(state.searchQuery);
     const size_t sourceSize = catalog.All().size();
+
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
-        cache.typeFilter != state.catalogTypeFilter || cache.query != query) {
-        cache.entries = catalog.Filter(state.catalogTypeFilter, state.searchQuery);
+        cache.typeFilter != state.catalogTypeFilter) {
+        cache.categories = catalog.Categories(state.catalogTypeFilter);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        cache.typeFilter = state.catalogTypeFilter;
+        const std::string selected = state.catalogCategoryFilter;
+        if (!selected.empty() &&
+            std::find(cache.categories.begin(), cache.categories.end(), selected) == cache.categories.end()) {
+            state.catalogCategoryFilter[0] = '\0';
+        }
+    }
+
+    ImGui::SetNextItemWidth(-1.0f);
+    const char* categoryPreview = state.catalogCategoryFilter[0]
+        ? state.catalogCategoryFilter : "Semua kategori";
+    if (ImGui::BeginCombo("##cat_category", categoryPreview, ImGuiComboFlags_HeightLarge)) {
+        const bool allSelected = state.catalogCategoryFilter[0] == '\0';
+        if (ImGui::Selectable("Semua kategori", allSelected)) {
+            state.catalogCategoryFilter[0] = '\0';
+        }
+        for (const std::string& category : cache.categories) {
+            const bool selected = category == state.catalogCategoryFilter;
+            if (ImGui::Selectable(category.c_str(), selected)) {
+                std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
+                              "%s", category.c_str());
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    const std::string selectedCategory(state.catalogCategoryFilter);
+    if (cache.source != &catalog || cache.sourceSize != sourceSize ||
+        cache.typeFilter != state.catalogTypeFilter ||
+        cache.query != query || cache.category != selectedCategory) {
+        cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
+                                               state.searchQuery,
+                                               state.catalogCategoryFilter);
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         cache.typeFilter = state.catalogTypeFilter;
         cache.query = query;
+        cache.category = selectedCategory;
     }
-    const auto& filtered = cache.entries;
 
+    ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
+    ImGui::Separator();
     ImGui::BeginChild("##cat_list", ImVec2(0, 0), false);
-    for (size_t i = 0; i < filtered.size(); ++i) {
-        const CatalogEntry& e = filtered[i];
-        char label[160];
-        std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%zu",
-                      EntityTag(e), e.modelId, e.name.c_str(), i);
-        if (ImGui::Button(label, ImVec2(-1.0f, btnH)) && cb.onSpawnEntity) {
-            cb.onSpawnEntity(e);
+
+    // Clip rows so a 9,000+ model catalog never creates thousands of widgets per frame.
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(cache.indices.size()), btnH);
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            const CatalogEntry& entry = catalog.All()[cache.indices[static_cast<size_t>(row)]];
+            char label[224];
+            const char* typeTag = entry.type == EntityType::Object ? "OBJ" : EntityTag(entry);
+            std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%d",
+                          typeTag, entry.modelId, entry.name.c_str(), row);
+            if (ImGui::Button(label, ImVec2(-1.0f, btnH)) && cb.onSpawnEntity) {
+                cb.onSpawnEntity(entry);
+            }
         }
     }
     ImGui::EndChild();

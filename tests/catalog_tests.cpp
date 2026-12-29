@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <set>
 #include <unistd.h>
 
 using namespace damz::mapedit;
@@ -76,6 +77,34 @@ int main() {
           "custom boat, plane, and heli vehicles are excluded");
     Check(vehicleAfterCustom.size() == vehicles.size() + 1,
           "only custom land vehicles are added to the vehicle filter");
+
+
+    // Full stock GTA SA placeable-object catalog: one row per unique model ID.
+    EntityCatalog stockObjects;
+    stockObjects.LoadBuiltInDefaults();
+    Check(stockObjects.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
+          "load the bundled GTA SA object catalog");
+    const auto allStockObjects = stockObjects.Filter(1, "");
+    Check(allStockObjects.size() >= 9900,
+          "stock object catalog contains approximately ten thousand unique models");
+
+    std::set<int32_t> uniqueObjectIds;
+    for (const CatalogEntry& entry : allStockObjects) {
+        Check(entry.type == EntityType::Object && entry.source == "sa_stock",
+              "bundled object catalog contains only stock object entries");
+        Check(!entry.category.empty() && !entry.modelName.empty(),
+              "stock object entries include category and model identifier");
+        Check(uniqueObjectIds.insert(entry.modelId).second,
+              "stock object model IDs are unique");
+    }
+    Check(stockObjects.Categories(1).size() >= 45,
+          "object catalog is separated into many distinct categories");
+    const auto modelSearch = stockObjects.Filter(1, "trafficcone");
+    Check(!modelSearch.empty(),
+          "search matches the original model/DFF identifier");
+    const auto categorySearch = stockObjects.Filter(1, "", "transportation / Roads & Bridges & Tunnels");
+    Check(!categorySearch.empty(),
+          "category filter returns only entries from the selected group");
 
     std::cout << "catalog_tests: PASS\n";
     return 0;

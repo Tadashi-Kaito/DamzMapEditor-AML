@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor_state.h"
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -12,7 +13,13 @@ public:
     bool LoadCustomCatalogFile(const std::string& path);
 
     const std::vector<CatalogEntry>& All() const { return entries_; }
-    std::vector<CatalogEntry> Filter(int32_t typeFilter, const char* query) const;
+    std::vector<std::string> Categories(int32_t typeFilter) const;
+    std::vector<size_t> FilterIndices(int32_t typeFilter,
+                                      const char* query,
+                                      const char* category = nullptr) const;
+    std::vector<CatalogEntry> Filter(int32_t typeFilter,
+                                     const char* query,
+                                     const char* category = nullptr) const;
 
 private:
     std::vector<CatalogEntry> entries_;

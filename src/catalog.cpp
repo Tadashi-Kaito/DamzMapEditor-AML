@@ -3,29 +3,38 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <set>
 #include <sstream>
 
 namespace damz::mapedit {
 namespace {
 
-std::string ToLower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+std::string ToLower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
-    return s;
+    return value;
 }
 
-bool ContainsCaseInsensitive(const std::string& hay, const std::string& needleLower) {
-    if (needleLower.empty()) return true;
-    return ToLower(hay).find(needleLower) != std::string::npos;
+bool ContainsCaseInsensitive(const std::string& haystack, const std::string& needleLower) {
+    return needleLower.empty() || ToLower(haystack).find(needleLower) != std::string::npos;
 }
 
-VehicleClass ParseVehicleClass(const std::string& s) {
-    const std::string lower = ToLower(s);
+VehicleClass ParseVehicleClass(const std::string& value) {
+    const std::string lower = ToLower(value);
     if (lower == "boat") return VehicleClass::Boat;
     if (lower == "plane") return VehicleClass::Plane;
     if (lower == "heli" || lower == "helicopter") return VehicleClass::Heli;
     return VehicleClass::Land;
+}
+
+bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
+    if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) return false;
+    if (typeFilter == 1 && entry.type != EntityType::Object) return false;
+    if (typeFilter == 2 && entry.type != EntityType::Actor) return false;
+    if (typeFilter == 3 && entry.type != EntityType::Vehicle) return false;
+    return true;
 }
 
 } // namespace
@@ -33,98 +42,150 @@ VehicleClass ParseVehicleClass(const std::string& s) {
 void EntityCatalog::LoadBuiltInDefaults() {
     entries_.clear();
 
-    // Starter GTA SA stock objects (sa_stock; extensible for samp_local)
-    entries_.push_back({ EntityType::Object, 1225, "Explosive Barrel", "Props", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 1238, "Traffic Cone", "Road", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 1422, "Road Barrier", "Road", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 1425, "Detour Sign", "Road", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 1632, "Stunt Ramp", "Stunt", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 3279, "Watch Tower", "Structure", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 980,  "Airport Gate", "Structure", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Object, 1215, "Bollard Light", "Props", "sa_stock", VehicleClass::Land });
+    // Full stock object model IDs are loaded from catalog/gta_sa_objects.csv.
+    // These entries keep actors and land vehicles available even without that file.
+    entries_.push_back({ EntityType::Actor, 0, "CJ (player)", "Ped", "sa_stock", VehicleClass::Land, "player", "" });
+    entries_.push_back({ EntityType::Actor, 280, "LSPD Officer", "Police", "sa_stock", VehicleClass::Land, "cop", "" });
+    entries_.push_back({ EntityType::Actor, 287, "Army Soldier", "Military", "sa_stock", VehicleClass::Land, "army", "" });
+    entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land, "grove", "" });
+    entries_.push_back({ EntityType::Actor, 17, "Business Suit", "Civilian", "sa_stock", VehicleClass::Land, "business", "" });
 
-    // Starter actors (peds with optional animation metadata)
-    entries_.push_back({ EntityType::Actor, 0,   "CJ (player)", "Ped", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Actor, 280, "LSPD Officer", "Police", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Actor, 287, "Army Soldier", "Military", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Actor, 17,  "Business Suit", "Civilian", "sa_stock", VehicleClass::Land });
-
-    // Land vehicles only; Boat, Plane, and Heli are excluded.
-    entries_.push_back({ EntityType::Vehicle, 411, "Infernus", "Sports", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Vehicle, 560, "Sultan", "Sedan", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Vehicle, 596, "Police LS", "Emergency", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Vehicle, 522, "NRG-500", "Bike", "sa_stock", VehicleClass::Land });
-    entries_.push_back({ EntityType::Vehicle, 422, "Bobcat", "Utility", "sa_stock", VehicleClass::Land });
+    entries_.push_back({ EntityType::Vehicle, 411, "Infernus", "Sports", "sa_stock", VehicleClass::Land, "infernus", "" });
+    entries_.push_back({ EntityType::Vehicle, 560, "Sultan", "Sedan", "sa_stock", VehicleClass::Land, "sultan", "" });
+    entries_.push_back({ EntityType::Vehicle, 596, "Police LS", "Emergency", "sa_stock", VehicleClass::Land, "copcarla", "" });
+    entries_.push_back({ EntityType::Vehicle, 522, "NRG-500", "Bike", "sa_stock", VehicleClass::Land, "nrg500", "" });
+    entries_.push_back({ EntityType::Vehicle, 422, "Bobcat", "Utility", "sa_stock", VehicleClass::Land, "bobcat", "" });
 }
 
 bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
 
     std::string content;
-    char buf[1024];
-    while (size_t n = std::fread(buf, 1, sizeof(buf), f)) {
-        content.append(buf, n);
+    char buffer[4096];
+    bool readOkay = true;
+    while (true) {
+        const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+        if (count > 0) {
+            content.append(buffer, count);
+            if (content.size() > 32u * 1024u * 1024u) {
+                readOkay = false;
+                break;
+            }
+        }
+        if (count < sizeof(buffer)) {
+            if (std::ferror(file)) readOkay = false;
+            break;
+        }
     }
-    std::fclose(f);
+    std::fclose(file);
+    if (!readOkay) return false;
 
-    // Lightweight CSV format: type,modelId,name,category,source,vehicleClass
-    std::istringstream iss(content);
+    std::istringstream input(content);
     std::string line;
     size_t added = 0;
-    while (std::getline(iss, line)) {
+
+    while (std::getline(input, line)) {
         if (line.empty() || line[0] == '#') continue;
-        std::istringstream ls(line);
-        std::string typeStr, idStr, name, category, source, vClassStr;
-        if (!std::getline(ls, typeStr, ',') ||
-            !std::getline(ls, idStr, ',') ||
-            !std::getline(ls, name, ',')) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        std::istringstream row(line);
+        std::string typeText, idText, name, category, source, classText, modelName, aliases;
+        if (!std::getline(row, typeText, ',') ||
+            !std::getline(row, idText, ',') ||
+            !std::getline(row, name, ',')) {
             continue;
         }
-        std::getline(ls, category, ',');
-        std::getline(ls, source, ',');
-        std::getline(ls, vClassStr, ',');
+        std::getline(row, category, ',');
+        std::getline(row, source, ',');
+        std::getline(row, classText, ',');
+        std::getline(row, modelName, ',');
+        std::getline(row, aliases, ',');
 
-        const EntityType type = EntityTypeFromString(ToLower(typeStr));
-        const VehicleClass vClass = ParseVehicleClass(vClassStr);
+        typeText = ToLower(typeText);
+        if (typeText != "object" && typeText != "actor" && typeText != "vehicle") continue;
+
+        char* end = nullptr;
+        const long modelId = std::strtol(idText.c_str(), &end, 10);
+        if (end == idText.c_str() || *end != '\0' || modelId < 0 || modelId > 100000 || name.empty()) {
+            continue;
+        }
+
+        const EntityType type = EntityTypeFromString(typeText);
+        const VehicleClass vehicleClass = ParseVehicleClass(classText);
+        if (type == EntityType::Vehicle && !IsAllowedVehicleClass(vehicleClass)) continue;
 
         CatalogEntry entry;
         entry.type = type;
-        entry.modelId = std::atoi(idStr.c_str());
+        entry.modelId = static_cast<int32_t>(modelId);
         entry.name = name;
-        entry.category = category.empty() ? "Custom" : category;
+        entry.category = category.empty() ? "Uncategorized" : category;
         entry.source = source.empty() ? "sa_stock" : source;
-        entry.vehicleClass = vClass;
-        entries_.push_back(entry);
+        entry.vehicleClass = vehicleClass;
+        entry.modelName = modelName.empty() ? name : modelName;
+        entry.aliases = aliases;
+
+        const auto existing = std::find_if(entries_.begin(), entries_.end(),
+            [&](const CatalogEntry& current) {
+                return current.type == entry.type &&
+                       current.modelId == entry.modelId &&
+                       current.source == entry.source;
+            });
+        if (existing != entries_.end()) {
+            *existing = std::move(entry);
+        } else {
+            entries_.push_back(std::move(entry));
+        }
         ++added;
     }
     return added > 0;
 }
 
-std::vector<CatalogEntry> EntityCatalog::Filter(int32_t typeFilter, const char* query) const {
+std::vector<std::string> EntityCatalog::Categories(int32_t typeFilter) const {
+    std::set<std::string> unique;
+    for (const CatalogEntry& entry : entries_) {
+        if (MatchesType(entry, typeFilter) && !entry.category.empty()) {
+            unique.insert(entry.category);
+        }
+    }
+    return std::vector<std::string>(unique.begin(), unique.end());
+}
+
+std::vector<size_t> EntityCatalog::FilterIndices(int32_t typeFilter,
+                                                 const char* query,
+                                                 const char* category) const {
     const std::string needle = query ? ToLower(query) : std::string();
-    std::vector<CatalogEntry> result;
+    const std::string selectedCategory = category ? category : std::string();
+    std::vector<size_t> result;
     result.reserve(entries_.size());
 
-    for (const CatalogEntry& entry : entries_) {
-        if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) {
-            continue;
-        }
-        if (typeFilter == 1 && entry.type != EntityType::Object) continue;
-        if (typeFilter == 2 && entry.type != EntityType::Actor) continue;
-        if (typeFilter == 3 && entry.type != EntityType::Vehicle) continue;
+    for (size_t index = 0; index < entries_.size(); ++index) {
+        const CatalogEntry& entry = entries_[index];
+        if (!MatchesType(entry, typeFilter)) continue;
+        if (!selectedCategory.empty() && entry.category != selectedCategory) continue;
 
         if (!needle.empty()) {
-            const std::string idStr = std::to_string(entry.modelId);
+            const std::string modelId = std::to_string(entry.modelId);
             if (!ContainsCaseInsensitive(entry.name, needle) &&
+                !ContainsCaseInsensitive(entry.modelName, needle) &&
+                !ContainsCaseInsensitive(entry.aliases, needle) &&
                 !ContainsCaseInsensitive(entry.category, needle) &&
-                idStr.find(needle) == std::string::npos) {
+                modelId.find(needle) == std::string::npos) {
                 continue;
             }
         }
-        result.push_back(entry);
+        result.push_back(index);
     }
+    return result;
+}
+
+std::vector<CatalogEntry> EntityCatalog::Filter(int32_t typeFilter,
+                                                const char* query,
+                                                const char* category) const {
+    const std::vector<size_t> indices = FilterIndices(typeFilter, query, category);
+    std::vector<CatalogEntry> result;
+    result.reserve(indices.size());
+    for (size_t index : indices) result.push_back(entries_[index]);
     return result;
 }
 

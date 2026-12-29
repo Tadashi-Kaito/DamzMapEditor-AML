@@ -675,12 +675,14 @@ ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
+    const bool loadedStockObjects = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
     SetupCallbacks();
     RefreshSlotList();
 
-    WriteLog("OnModLoad ready (root=%s, customCatalog=%d, entries=%zu).",
-             g_state.dataRoot.c_str(), loadedCustom ? 1 : 0, g_catalog.All().size());
+    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, entries=%zu).",
+             g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
+             loadedCustom ? 1 : 0, g_catalog.All().size());
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
