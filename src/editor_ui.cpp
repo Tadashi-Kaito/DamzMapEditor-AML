@@ -897,14 +897,17 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::Separator();
 
         bool changed = false;
-        const float moveStep = 0.25f * state.gizmoSpeed;
-        const float rotateStep = 5.0f * state.gizmoSpeed;
-        const float scaleStep = 0.05f * state.gizmoSpeed;
+        const float moveStep = 0.25f * state.moveSpeed;
+        const float rotateStep = 5.0f * state.rotateSpeed;
+        const float scaleStep = 0.05f * state.scaleSpeed;
+        const float dimensionStep = 0.05f * state.dimensionSpeed;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
 
         const ImVec2 axisButton(halfW, 38.0f * s);
         ImGui::TextColored(kAccent, "GERAKAN");
+        ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
+        TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
         ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek.");
         if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
         ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
@@ -915,6 +918,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "ROTASI");
+        ImGui::TextDisabled("Kecepatan rotasi: %.1fx (0.1–20.0x)", state.rotateSpeed);
+        TouchSliderFloat("##rotate_speed", &state.rotateSpeed, 0.1f, 20.0f, "%.1fx");
         ImGui::TextDisabled("Tekan dan tahan untuk memutar objek.");
         if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
         ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
@@ -926,6 +931,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
+            ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
+            TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
             ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
             if (TouchRepeatButton("Perkecil", axisButton)) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
@@ -939,35 +946,37 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
+            ImGui::TextDisabled("Kecepatan dimensi: %.1fx (0.1–20.0x)", state.dimensionSpeed);
+            TouchSliderFloat("##dimension_speed", &state.dimensionSpeed, 0.1f, 20.0f, "%.1fx");
             ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
             ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
                                 ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
 
             if (TouchRepeatButton("Panjang -", axisButton)) {
-                ent->axisScale.y = std::max(0.1f, ent->axisScale.y - scaleStep);
+                ent->axisScale.y = std::max(0.1f, ent->axisScale.y - dimensionStep);
                 changed = true;
             }
             ImGui::SameLine();
             if (TouchRepeatButton("Panjang +", axisButton)) {
-                ent->axisScale.y = std::min(10.0f, ent->axisScale.y + scaleStep);
+                ent->axisScale.y = std::min(10.0f, ent->axisScale.y + dimensionStep);
                 changed = true;
             }
             if (TouchRepeatButton("Lebar -", axisButton)) {
-                ent->axisScale.x = std::max(0.1f, ent->axisScale.x - scaleStep);
+                ent->axisScale.x = std::max(0.1f, ent->axisScale.x - dimensionStep);
                 changed = true;
             }
             ImGui::SameLine();
             if (TouchRepeatButton("Lebar +", axisButton)) {
-                ent->axisScale.x = std::min(10.0f, ent->axisScale.x + scaleStep);
+                ent->axisScale.x = std::min(10.0f, ent->axisScale.x + dimensionStep);
                 changed = true;
             }
             if (TouchRepeatButton("Tinggi -", axisButton)) {
-                ent->axisScale.z = std::max(0.1f, ent->axisScale.z - scaleStep);
+                ent->axisScale.z = std::max(0.1f, ent->axisScale.z - dimensionStep);
                 changed = true;
             }
             ImGui::SameLine();
             if (TouchRepeatButton("Tinggi +", axisButton)) {
-                ent->axisScale.z = std::min(10.0f, ent->axisScale.z + scaleStep);
+                ent->axisScale.z = std::min(10.0f, ent->axisScale.z + dimensionStep);
                 changed = true;
             }
         }
