@@ -1080,6 +1080,6 @@ void DrawMapEditorUi(EditorState& state,
 #else
 namespace damz::mapedit {
 void ApplyEditorTheme(float, float) {}
-void DrawMapEditorUi(EditorState&, const EntityCatalog&, const EditorUiCallbacks&, float, float, float) {}
+void DrawMapEditorUi(EditorState&, const EntityCatalog&, const EditorUiCallbacks&, float, float, float, std::vector<UiTouchRect>*) {}
 } // namespace damz::mapedit
 #endif
