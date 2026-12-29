@@ -1705,10 +1705,11 @@ static void SetupCallbacks() {
             const EntityKey target = g_state.selectedKey;
             const bool wasDirty = g_state.backup.valid
                 ? g_state.backup.wasDirty : IsSlotDirty(g_state, target.ownerSlot);
-            if (g_state.modelWorldSpawned) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, target,
-                                      EntityType::Object, 0, {}, {}, 1.0f });
-            }
+            // Always enqueue Delete: a failed replacement preview may
+            // leave the previous model live even when modelWorldSpawned is false.
+            // Delete is safe when the preview never reached the world.
+            EnqueueWorldCommand({ WorldCmdType::Delete, target,
+                                  EntityType::Object, 0, {}, {}, 1.0f });
             g_state.entities.erase(
                 std::remove_if(g_state.entities.begin(), g_state.entities.end(),
                                [&](const MapEntity& e) { return e.key == target; }),
