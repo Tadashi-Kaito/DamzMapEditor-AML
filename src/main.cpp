@@ -943,8 +943,6 @@ static void FlushWorldCommands() {
             // zero capacity and block every spawn on a device build.
             int effectiveModelId = c.modelId;
             int specialSlot = -1;
-            int effectiveModelId = c.modelId;
-            int specialSlot = -1;
             if (c.type == EntityType::Actor && specialActor) {
                 if (c.specialSlot < 0) {
                     c.specialSlot = static_cast<int8_t>(
