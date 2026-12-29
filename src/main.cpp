@@ -212,12 +212,26 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             }
         }
     } else if (cmd.cmd == WorldCmdType::Delete) {
-        g_worldCmdQueue.erase(
-            std::remove_if(g_worldCmdQueue.begin(), g_worldCmdQueue.end(),
-                [&](const WorldCommand& queued) {
-                    return queued.key == cmd.key && queued.cmd == WorldCmdType::UpdateTransform;
-                }),
-            g_worldCmdQueue.end());
+        bool removedPendingSpawn = false;
+        bool hasPendingDelete = false;
+        for (auto it = g_worldCmdQueue.begin(); it != g_worldCmdQueue.end();) {
+            if (!(it->key == cmd.key)) {
+                ++it;
+                continue;
+            }
+            if (it->cmd == WorldCmdType::UpdateTransform) {
+                it = g_worldCmdQueue.erase(it);
+            } else if (it->cmd == WorldCmdType::Spawn) {
+                it = g_worldCmdQueue.erase(it);
+                removedPendingSpawn = true;
+            } else {
+                hasPendingDelete = true;
+                ++it;
+            }
+        }
+        // A queued spawn that has not run yet can simply be canceled. If an
+        // earlier delete exists, it already handles the previously live model.
+        if (removedPendingSpawn || hasPendingDelete) return;
     }
     g_worldCmdQueue.push_back(cmd);
 }
