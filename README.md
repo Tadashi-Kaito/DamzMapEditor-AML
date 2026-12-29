@@ -30,3 +30,15 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Pencarian mencocokkan ID, nama tampilan, nama model/DFF, alias, kata kunci, dan kategori. Daftar menggunakan clipping agar hanya baris yang terlihat yang digambar setiap frame.
 - Sumber data: MTA Map Editor object browser `objects.xml` serta retail GTA SA IDE definitions (branch `2.01` dari `Google61/gta3sa.app`). Karena beberapa ID terdefinisi ulang pada beberapa file IDE, katalog mempertahankan satu entri per ID dan menghindari duplikasi.
 - Katalog sudah di-embed saat build; tidak perlu menyalin CSV katalog ke perangkat.
+
+
+## Katalog stock
+
+- Object: 14.309 model unik dari browser objek MTA dan definisi IDE retail GTA SA.
+- Actor/Ped: 276 baris model dari retail `peds.ide` (ID 0–299, termasuk slot mission/special).
+- Vehicle: 212 baris model dari retail `vehicles.ide` (ID 400–611), termasuk tiga entri yang sebelumnya belum ada: Emperor (585), Wayfarer (586), dan Dodo (593).
+- Tes host memeriksa jumlah entri dan keunikan ID per tipe, selain pencarian model dan filter kategori.
+
+## SA-MP custom assets
+
+Folder aset disiapkan di `DamzMods/MapEditor/SA-MP/{models,textures,collision}`. Loader runtime untuk mendaftarkan DFF/TXD/COL custom ke streaming dan RenderWare Android masih memerlukan integrasi ABI game 2.10 yang tervalidasi; keberadaan folder saja tidak berarti aset sudah dapat di-spawn. Jangan menaruh file mod custom di folder stock game.
