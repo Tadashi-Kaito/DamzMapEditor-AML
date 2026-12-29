@@ -189,6 +189,7 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
     if (g_setOrientation) {
         g_setOrientation(gameEnt, rot.x * kDegToRad, rot.y * kDegToRad, rot.z * kDegToRad);
     }
+    if (isObject && g_setObjectScale) g_setObjectScale(gameEnt, scale);
     if (g_updateRwFrame) {
         g_updateRwFrame(gameEnt);
     }
@@ -764,6 +765,7 @@ ON_MOD_LOAD() {
         g_setOrientation      = reinterpret_cast<SetOrientationFn>(aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_updateRW            = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity8UpdateRWEv"));
+        g_setObjectScale      = reinterpret_cast<SetObjectScaleFn>(aml->GetSym(gameLib, "_ZN7CObject8SetScaleEf"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
