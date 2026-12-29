@@ -226,8 +226,13 @@ static int64_t NowMs() {
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-static void EnsureDir(const std::string& path) {
-    if (path.empty()) return;
+static bool EnsureDirTree(const std::string& path, std::string* outError = nullptr) {
+    if (outError) outError->clear();
+    if (path.empty()) {
+        if (outError) *outError = "path folder kosong";
+        return false;
+    }
+
     std::string current;
     size_t pos = 0;
     if (path[0] == '/') {
@@ -242,72 +247,136 @@ static void EnsureDir(const std::string& path) {
             if (!current.empty() && current.back() != '/') current.push_back('/');
             current += part;
             if (::mkdir(current.c_str(), 0775) != 0 && errno != EEXIST) {
-                WriteLog("mkdir failed for '%s': %s", current.c_str(), std::strerror(errno));
-                return;
+                const int error = errno;
+                if (outError) *outError = "mkdir '" + current + "': " +
+                    std::string(std::strerror(error)) + " (errno " +
+                    std::to_string(error) + ")";
+                return false;
+            }
+
+            struct stat st {};
+            if (::stat(current.c_str(), &st) != 0) {
+                const int error = errno;
+                if (outError) *outError = "stat '" + current + "': " +
+                    std::string(std::strerror(error)) + " (errno " +
+                    std::to_string(error) + ")";
+                return false;
+            }
+            if (!S_ISDIR(st.st_mode)) {
+                if (outError) *outError = "'" + current + "' bukan direktori";
+                return false;
             }
         }
         if (slash == std::string::npos) break;
         pos = slash + 1;
     }
+    return true;
 }
 
-static bool IsDirectoryWritable(const std::string& path) {
+static bool IsDirectoryWritable(const std::string& path, std::string* outError = nullptr) {
+    if (outError) outError->clear();
+
     struct stat st {};
-    if (::stat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
-    const std::string probe = path + "/.damz_write_probe_" + std::to_string(::getpid());
-    const int fd = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
-    if (fd < 0) {
-        WriteLog("Storage write probe failed for '%s': %s", path.c_str(), std::strerror(errno));
+    if (::stat(path.c_str(), &st) != 0) {
+        const int error = errno;
+        if (outError) *outError = "stat '" + path + "': " +
+            std::string(std::strerror(error)) + " (errno " +
+            std::to_string(error) + ")";
         return false;
     }
+    if (!S_ISDIR(st.st_mode)) {
+        if (outError) *outError = "'" + path + "' bukan direktori";
+        return false;
+    }
+
+    const std::string probe = path + "/.damz_write_probe_" +
+        std::to_string(::getpid()) + "_" + std::to_string(NowMs());
+    errno = 0;
+    const int fd = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
+    if (fd < 0) {
+        const int error = errno;
+        if (outError) *outError = "open '" + probe + "': " +
+            std::string(std::strerror(error)) + " (errno " +
+            std::to_string(error) + ")";
+        return false;
+    }
+
     const char marker = '1';
-    const bool okay = (::write(fd, &marker, 1) == 1);
-    ::close(fd);
-    ::unlink(probe.c_str());
-    if (!okay) WriteLog("Storage write probe could not write in '%s'.", path.c_str());
-    return okay;
+    errno = 0;
+    const ssize_t written = ::write(fd, &marker, 1);
+    const int writeError = errno;
+    errno = 0;
+    const int closeResult = ::close(fd);
+    const int closeError = errno;
+    if (written != 1 || closeResult != 0) {
+        const int error = written != 1 ? (writeError ? writeError : EIO) :
+            (closeError ? closeError : EIO);
+        ::unlink(probe.c_str());
+        if (outError) *outError = "write probe '" + probe + "': " +
+            std::string(std::strerror(error)) + " (errno " +
+            std::to_string(error) + ")";
+        return false;
+    }
+
+    if (::unlink(probe.c_str()) != 0) {
+        const int error = errno;
+        if (outError) *outError = "unlink probe '" + probe + "': " +
+            std::string(std::strerror(error)) + " (errno " +
+            std::to_string(error) + ")";
+        return false;
+    }
+    return true;
 }
 
 static void InitDataDirectories() {
-    // Prefer Android_unprotected. If the game process cannot create/write there,
-    // use the user-approved shared folder /storage/emulated/0/DamzMods instead.
-    // Never write mapping files to Android/data.
-    const std::string primaryRoot = kDataRootPrimary;
-    const std::string fallbackRoot = "/storage/emulated/0/DamzMods";
+    // Try the shared DamzMods folder first as requested. If the game process
+    // cannot create and write there, retain Android_unprotected as the fallback.
+    // Never redirect mapping files to Android/data.
+    const std::string preferredRoot = "/storage/emulated/0/DamzMods";
+    const std::string fallbackRoot = kDataRootPrimary;
 
-    auto prepareRoot = [](const std::string& root) -> bool {
-        EnsureDir(root);
-        EnsureDir(root + "/maps");
-        EnsureDir(root + "/SA-MP");
-        EnsureDir(root + "/SA-MP/models");
-        EnsureDir(root + "/SA-MP/textures");
-        EnsureDir(root + "/SA-MP/collision");
-        return IsDirectoryWritable(root + "/maps");
+    auto prepareRoot = [](const std::string& root, std::string* outError) -> bool {
+        const std::array<std::string, 6> directories = {
+            root,
+            root + "/maps",
+            root + "/SA-MP",
+            root + "/SA-MP/models",
+            root + "/SA-MP/textures",
+            root + "/SA-MP/collision"
+        };
+        for (const std::string& directory : directories) {
+            if (!EnsureDirTree(directory, outError)) return false;
+        }
+        return IsDirectoryWritable(root + "/maps", outError);
     };
 
-    if (prepareRoot(primaryRoot)) {
-        g_state.dataRoot = primaryRoot;
-        g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/DamzMods/MapEditor/maps";
-        WriteLog("Using primary Android_unprotected map directory: %s",
+    std::string preferredError;
+    if (prepareRoot(preferredRoot, &preferredError)) {
+        g_state.dataRoot = preferredRoot;
+        g_state.lastStatus = "Penyimpanan aktif: /storage/emulated/0/DamzMods/maps";
+        WriteLog("Using preferred shared map directory: %s",
                  (g_state.dataRoot + "/maps").c_str());
         return;
     }
 
-    WriteLog("Primary map directory unavailable; trying shared fallback: %s",
-             (fallbackRoot + "/maps").c_str());
-    if (prepareRoot(fallbackRoot)) {
+    WriteLog("Preferred shared map directory unavailable (%s); trying Android_unprotected.",
+             preferredError.c_str());
+
+    std::string fallbackError;
+    if (prepareRoot(fallbackRoot, &fallbackError)) {
         g_state.dataRoot = fallbackRoot;
-        g_state.lastStatus = "Android_unprotected tidak bisa ditulis. Penyimpanan aktif: /storage/emulated/0/DamzMods/maps";
-        WriteLog("Using fallback map directory: %s",
+        g_state.lastStatus =
+            "Folder DamzMods utama tidak bisa ditulis. Penyimpanan aktif: Android_unprotected/DamzMods/MapEditor/maps";
+        WriteLog("Using Android_unprotected fallback map directory: %s",
                  (g_state.dataRoot + "/maps").c_str());
         return;
     }
 
-    g_state.dataRoot = primaryRoot;
-    g_state.lastStatus =
-        "Gagal menulis ke Android_unprotected dan /storage/emulated/0/DamzMods/maps. Periksa izin akses semua file.";
-    WriteLog("ERROR: Both map storage locations are not writable (primary: %s; fallback: %s)",
-             (primaryRoot + "/maps").c_str(), (fallbackRoot + "/maps").c_str());
+    g_state.dataRoot = fallbackRoot;
+    g_state.lastStatus = "Gagal menulis ke /storage/emulated/0/DamzMods/maps (" +
+        preferredError + ") dan Android_unprotected (" + fallbackError + ").";
+    WriteLog("ERROR: Both map storage locations are not writable. Shared: %s; Android_unprotected: %s",
+             preferredError.c_str(), fallbackError.c_str());
 }
 
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
