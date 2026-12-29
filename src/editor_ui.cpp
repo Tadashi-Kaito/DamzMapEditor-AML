@@ -869,87 +869,54 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         static_cast<size_t>(state.selectedCatalogIndex) >= catalog.All().size()) {
         state.selectedCatalogIndex = -1;
     }
-    ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
+
+    ImGui::TextDisabled("%zu model cocok dengan pilihan kategori/filter", cache.indices.size());
     if (!canSpawn) {
         ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
     }
+
     if (cache.indices.empty()) {
-        ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
-        if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 34.0f * s))) {
-            state.catalogCategoryFilter[0] = '\0';
-            state.searchQuery[0] = '\0';
+        ImGui::TextWrapped("Tidak ada model yang cocok. Pilih kategori lain atau atur ulang pencarian.");
+        if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
+            state.catalogCategoryFilter[0] = '\\0';
+            state.searchQuery[0] = '\\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
             cache.query.clear();
             cache.category.clear();
         }
+        return;
     }
-    // Keep the confirmation controls above the scrollable list. A zero-height
-    // child consumes all remaining space, so putting OKE after it clipped the
-    // confirmation button off-screen on mobile aspect ratios.
-    const CatalogEntry* selectedEntry = nullptr;
-    if (state.selectedCatalogIndex >= 0 &&
-        static_cast<size_t>(state.selectedCatalogIndex) < catalog.All().size()) {
-        selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
+
+    // The catalog screen is intentionally a category/filter step only.
+    // OKE opens a compact model picker; its Previous/Next buttons spawn the
+    // selected model as a live preview, rather than requiring a long list tap.
+    const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
+    const char* kindLabel = "ITEM";
+    const char* openLabel = "OKE - PILIH ITEM";
+    if (state.catalogTypeFilter == 1) {
+        kindLabel = "OBJEK";
+        openLabel = "OKE - PILIH OBJEK";
+    } else if (state.catalogTypeFilter == 2) {
+        kindLabel = "AKTOR";
+        openLabel = "OKE - PILIH AKTOR";
+    } else if (state.catalogTypeFilter == 3) {
+        kindLabel = "KENDARAAN";
+        openLabel = "OKE - PILIH KENDARAAN";
     }
+
     ImGui::Separator();
-    const char* selectedKind = "ITEM";
-    const char* confirmLabel = "OKE - PASANG ITEM";
-    if (selectedEntry) {
-        switch (selectedEntry->type) {
-            case EntityType::Actor:
-                selectedKind = "AKTOR";
-                confirmLabel = "OKE - PASANG AKTOR";
-                break;
-            case EntityType::Vehicle:
-                selectedKind = "KENDARAAN";
-                confirmLabel = "OKE - PASANG KENDARAAN";
-                break;
-            case EntityType::Object:
-            default:
-                selectedKind = "OBJEK";
-                confirmLabel = "OKE - PASANG OBJEK";
-                break;
-        }
-        ImGui::TextColored(kAccent, "%s DIPILIH", selectedKind);
-        ImGui::TextDisabled("[%s %d] %s",
-                            selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
-                            selectedEntry->modelId, selectedEntry->name.c_str());
-    } else {
-        ImGui::TextDisabled("Pilih item dari daftar di bawah.");
-    }
-    ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
-    if (TouchButton(confirmLabel, ImVec2(-1.0f, 38.0f * s))) {
-        cb.onSpawnEntity(*selectedEntry);
+    ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
+    ImGui::TextWrapped("Setelah menekan OKE, model pertama akan langsung muncul. Gunakan Sebelumnya/Berikutnya untuk mengganti preview.");
+    ImGui::TextDisabled("Model pertama: [%d] %s",
+                        firstEntry.modelId, firstEntry.name.c_str());
+
+    ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);
+    if (TouchButton(openLabel, ImVec2(-1.0f, 48.0f * s)) && cb.onSpawnEntity) {
+        cb.onSpawnEntity(firstEntry);
         state.selectedCatalogIndex = -1;
     }
     ImGui::EndDisabled();
 
-    ImGui::Separator();
-    static TouchScrollState catalogTouchScroll;
-    TouchBeginChild("##cat_list", ImVec2(0, 0), false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const bool catalogSwipeActive = ApplyTouchDragScroll(catalogTouchScroll);
-    ImGui::BeginDisabled(catalogSwipeActive);
-
-    // Clip rows so a 9,000+ model catalog never creates thousands of widgets per frame.
-    ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(cache.indices.size()), btnH);
-    while (clipper.Step()) {
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const CatalogEntry& entry = catalog.All()[cache.indices[static_cast<size_t>(row)]];
-            char label[224];
-            const char* typeTag = entry.type == EntityType::Object ? "OBJ" : EntityTag(entry);
-            std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%d",
-                          typeTag, entry.modelId, entry.name.c_str(), row);
-            const int catalogIndex = static_cast<int>(cache.indices[static_cast<size_t>(row)]);
-            const bool selected = state.selectedCatalogIndex == catalogIndex;
-            if (TouchSelectable(label, selected, 0, ImVec2(0.0f, btnH))) {
-                state.selectedCatalogIndex = catalogIndex;
-            }
-        }
-    }
-    ImGui::EndDisabled();
-    ImGui::EndChild();
 }
 
 static void DrawEditTab(EditorState& state, float s) {
@@ -1094,10 +1061,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const std::vector<size_t>& visible = nav.visible;
         const int current = nav.current;
 
-        // Stage 1 is a dedicated model picker. Browsing changes only the
-        // pending catalog index; the live entity changes after the user taps Pilih.
+        // Stage 1 is a live model picker. Previous/Next replaces the in-world preview immediately.
         if (!state.transformControlsVisible) {
-            ImGui::TextColored(kAccent, "PILIH MODEL");
+            ImGui::TextColored(kAccent, "PREVIEW MODEL");
             const CatalogEntry* candidate = nullptr;
             if (current >= 0 && !visible.empty())
                 candidate = &catalog.All()[visible[static_cast<size_t>(current)]];
@@ -1106,7 +1072,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 ImGui::TextDisabled("Model ID: %d  |  %d / %zu",
                                     candidate->modelId, current + 1, visible.size());
             } else {
-                ImGui::TextDisabled("Tidak ada model yang cocok dengan filter.");
+                ImGui::TextDisabled("Tidak ada model yang cocok dengan kategori ini.");
             }
 
             const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -1128,14 +1094,14 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
             ImGui::Spacing();
             ImGui::Separator();
+            ImGui::TextDisabled("Preview model langsung diganti di dunia game saat tombol navigasi ditekan.");
             ImGui::BeginDisabled(!candidate || !cb.onConfirmCatalogSelection);
-            if (TouchButton("PILIH", ImVec2(navW, 42.0f * s)) &&
+            if (TouchButton("OKE - GUNAKAN MODEL INI", ImVec2(-1.0f, 44.0f * s)) &&
                 cb.onConfirmCatalogSelection) {
                 cb.onConfirmCatalogSelection();
             }
             ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (TouchButton("CANCEL", ImVec2(-1.0f, 42.0f * s)) &&
+            if (TouchButton("BATAL - HAPUS PREVIEW", ImVec2(-1.0f, 40.0f * s)) &&
                 cb.onCancelCatalogSelection) {
                 cb.onCancelCatalogSelection();
             }
