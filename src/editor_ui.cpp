@@ -490,7 +490,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
             if (selectedMapLoaded) {
                 ImGui::TextDisabled("Mapping ini sudah terbuka.");
                 if (TouchButton("Buka Isi Mapping", ImVec2(-1.0f, btnH))) {
-                    state.activeSlot = selectedMap->slot;
+                    state.activeSlot = selectedMapSlot;
                     state.mapDetailView = true;
                 }
             }
