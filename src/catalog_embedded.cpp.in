@@ -1,0 +1,8 @@
+#include <cstddef>
+
+namespace damz::mapedit {
+const char* DamzGetEmbeddedCatalogCsv() {
+    static const char kCatalog[] = R"DAMZCSV(@DAMZ_CATALOG_CSV@)DAMZCSV";
+    return kCatalog;
+}
+} // namespace damz::mapedit
