@@ -121,9 +121,9 @@ struct EditorState {
     uint64_t nextUid = 1;
 };
 
-inline bool IsAllowedVehicleClass(VehicleClass /*cls*/) {
-    // All vehicle classes enabled (Land, Boat, Plane, Heli)
-    return true;
+inline bool IsAllowedVehicleClass(VehicleClass cls) {
+    // Only land vehicles belong in this editor catalog.
+    return cls == VehicleClass::Land;
 }
 
 inline const char* EntityTypeToString(EntityType type) {

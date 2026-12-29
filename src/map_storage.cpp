@@ -2,10 +2,18 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <dirent.h>
+#include <fcntl.h>
+#include <iomanip>
+#include <locale>
 #include <sstream>
+#include <unordered_set>
+#include <unistd.h>
 
 namespace damz::mapedit {
 namespace {
@@ -35,6 +43,11 @@ public:
         while (pos_ < s_.size() && std::isspace(static_cast<unsigned char>(s_[pos_]))) {
             ++pos_;
         }
+    }
+
+    bool Finished() {
+        SkipWs();
+        return pos_ == s_.size();
     }
 
     bool Consume(char ch) {
@@ -75,8 +88,9 @@ public:
         SkipWs();
         const char* start = s_.c_str() + pos_;
         char* end = nullptr;
+        errno = 0;
         out = std::strtod(start, &end);
-        if (end == start) return false;
+        if (end == start || errno == ERANGE || !std::isfinite(out)) return false;
         pos_ = static_cast<size_t>(end - s_.c_str());
         return true;
     }
@@ -135,9 +149,9 @@ public:
         if (!ReadNumber(x) || !Consume(',') || !ReadNumber(y) || !Consume(',') || !ReadNumber(z)) {
             return false;
         }
-        Consume(']');
+        if (!Consume(']')) return false;
         out = { static_cast<float>(x), static_cast<float>(y), static_cast<float>(z) };
-        return true;
+        return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
     }
 
     bool ReadAnim(AnimMetadata& anim) {
@@ -200,16 +214,27 @@ public:
 
     bool ParseRoot(std::vector<MapEntity>& outEntities, int32_t defaultSlot, std::string& outCoordSpace) {
         if (!Consume('{')) return false;
+        bool haveEntities = false;
+        bool haveCoordSpace = false;
         while (pos_ < s_.size()) {
             SkipWs();
-            if (Consume('}')) return true;
+            if (Consume('}')) {
+                if (!haveEntities || !haveCoordSpace || outCoordSpace != "world" || !Finished()) return false;
+                std::unordered_set<uint64_t> seen;
+                for (const MapEntity& entity : outEntities) {
+                    if (!seen.insert(entity.key.uid).second) return false;
+                }
+                return true;
+            }
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
 
             if (k == "coord_space") {
-                ReadString(outCoordSpace);
+                if (!ReadString(outCoordSpace)) return false;
+                haveCoordSpace = true;
             } else if (k == "entities") {
-                if (!Consume('[')) return false;
+                if (haveEntities || !Consume('[')) return false;
+                haveEntities = true;
                 while (pos_ < s_.size()) {
                     SkipWs();
                     if (Consume(']')) break;
@@ -246,6 +271,8 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
     const std::string tmpPath = targetPath + ".tmp";
 
     std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << std::setprecision(9);
     oss << "{\n";
     oss << "  \"slot\": " << slot << ",\n";
     oss << "  \"coord_space\": \"world\",\n";
@@ -285,19 +312,25 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
     }
 
     const size_t written = std::fwrite(payload.data(), 1, payload.size(), f);
-    std::fflush(f);
-    std::fclose(f);
-
-    if (written != payload.size()) {
+    bool okay = written == payload.size() && std::fflush(f) == 0;
+    if (okay) okay = ::fsync(::fileno(f)) == 0;
+    if (std::fclose(f) != 0) okay = false;
+    if (!okay) {
         std::remove(tmpPath.c_str());
-        if (outError) *outError = "Short write on tmp file";
+        if (outError) *outError = "Failed to flush complete temporary map file";
         return false;
     }
 
     if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
+        const int error = errno;
         std::remove(tmpPath.c_str());
-        if (outError) *outError = "Failed to rename tmp file into target";
+        if (outError) *outError = "Atomic rename failed: " + std::string(std::strerror(error));
         return false;
+    }
+    const int dirFd = ::open(mapsDir.c_str(), O_RDONLY | O_DIRECTORY);
+    if (dirFd >= 0) {
+        ::fsync(dirFd);
+        ::close(dirFd);
     }
     return true;
 }
@@ -314,8 +347,18 @@ bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<Map
     char buf[1024];
     while (size_t n = std::fread(buf, 1, sizeof(buf), f)) {
         text.append(buf, n);
+        if (text.size() > 16u * 1024u * 1024u) {
+            std::fclose(f);
+            if (outError) *outError = "Map file exceeds 16 MiB";
+            return false;
+        }
     }
+    const bool readOkay = !std::ferror(f);
     std::fclose(f);
+    if (!readOkay) {
+        if (outError) *outError = "Failed while reading map file";
+        return false;
+    }
 
     std::vector<MapEntity> parsed;
     std::string coordSpace;
@@ -354,12 +397,15 @@ std::vector<int32_t> DiscoverSlotFiles(const std::string& mapsDir) {
 
     while (dirent* ent = readdir(dir)) {
         int32_t slot = -1;
-        if (std::sscanf(ent->d_name, "mapping_%d.json", &slot) == 1 && slot >= 0) {
+        int consumed = 0;
+        if (std::sscanf(ent->d_name, "mapping_%d.json%n", &slot, &consumed) == 1 &&
+            consumed > 0 && ent->d_name[consumed] == '\0' && slot >= 0) {
             slots.push_back(slot);
         }
     }
     closedir(dir);
     std::sort(slots.begin(), slots.end());
+    slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
     return slots;
 }
 

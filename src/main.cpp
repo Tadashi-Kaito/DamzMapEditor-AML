@@ -328,13 +328,25 @@ static MapEntity* FindSelectedEntity() {
 
 static void SetupCallbacks() {
     g_callbacks.onLoadSlot = [](int32_t slot) {
+        std::vector<EntityKey> previousKeys;
+        for (const MapEntity& entity : g_state.entities) {
+            if (entity.key.ownerSlot == slot) previousKeys.push_back(entity.key);
+        }
         std::string err;
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
+            for (const EntityKey& key : previousKeys) {
+                EnqueueWorldCommand({ WorldCmdType::Delete, key, EntityType::Object, 0, {}, {}, 1.0f });
+            }
+            if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
+                g_state.hasSelection = false;
+                g_state.backup.valid = false;
+            }
             g_state.lastStatus = "Loaded slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
-            for (const MapEntity& e : g_state.entities) {
-                if (e.key.ownerSlot == slot) {
-                    EnqueueWorldCommand({ WorldCmdType::Spawn, e.key, e.type, e.modelId, e.pos, e.rot, e.scale });
+            for (const MapEntity& entity : g_state.entities) {
+                if (entity.key.ownerSlot == slot) {
+                    EnqueueWorldCommand({ WorldCmdType::Spawn, entity.key, entity.type,
+                                          entity.modelId, entity.pos, entity.rot, entity.scale });
                 }
             }
         } else {
@@ -412,17 +424,19 @@ static void SetupCallbacks() {
 
     g_callbacks.onTransformOk = []() {
         std::string err;
-        if (SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
+        if (g_state.hasSelection &&
+            SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
             g_state.lastStatus = "Saved transform (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
+            g_state.backup.valid = false;
+            g_state.uiMode = UiMode::Rail;
+            g_state.railTab = RailTab::Catalog;
+            RefreshSlotList();
         } else {
-            g_state.lastStatus = err;
+            if (err.empty()) err = "No selected entity to save";
+            g_state.lastStatus = "Save failed: " + err;
             WriteLog("Transform OK save failed: %s", err.c_str());
         }
-        g_state.backup.valid = false;
-        g_state.uiMode = UiMode::Rail;
-        g_state.railTab = RailTab::Catalog;
-        RefreshSlotList();
     };
 
     g_callbacks.onTransformCancel = []() {

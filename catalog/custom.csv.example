@@ -1,10 +1,8 @@
 # Format: type,modelId,name,category,source,vehicleClass
-# type: object | actor | vehicle
-# source: sa_stock | samp_local
-# vehicleClass: land | boat | plane | heli (ignored for object/actor)
+# type: object | actor | vehicle; source: sa_stock | samp_local
+# Vehicle catalog is restricted to land vehicles.
 object,1225,Explosive Barrel,Props,sa_stock,land
 actor,280,LSPD Officer,Police,sa_stock,land
 vehicle,411,Infernus,Sports,sa_stock,land
-vehicle,452,Speeder,Boat,sa_stock,boat
-vehicle,593,Dodo,Plane,sa_stock,plane
-vehicle,487,Maverick,Heli,sa_stock,heli
+vehicle,560,Sultan,Sedan,sa_stock,land
+vehicle,596,Police LS,Emergency,sa_stock,land

@@ -22,9 +22,16 @@ jobs:
         run: |
           mkdir -p third_party/aml
           git clone --depth 1 https://github.com/RusJJ/AndroidModLoader.git /tmp/aml_repo
-          cp -r /tmp/aml_repo/mod third_party/aml/ || true
-          cp -r /tmp/aml_repo/include/mod third_party/aml/ || true
+          cp -r /tmp/aml_repo/mod third_party/aml/
+          test -f third_party/aml/mod/amlmod.h
           rm -rf /tmp/aml_repo
+
+      - name: Run host storage tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            src/map_storage.cpp tests/map_storage_tests.cpp \
+            -o /tmp/damz-map-storage-tests
+          /tmp/damz-map-storage-tests
 
       - name: Setup Android NDK r26d
         uses: nttld/setup-ndk@v1
@@ -43,6 +50,10 @@ jobs:
             -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build/arm64-v8a --config Release -j$(nproc)
+          grep -q "DAMZ_HAS_AML=1" build/arm64-v8a/CMakeFiles/DamzMapEditor64.dir/flags.make
+          grep -q "DAMZ_HAS_IMGUI=1" build/arm64-v8a/CMakeFiles/DamzMapEditor64.dir/flags.make
+          test -s build/arm64-v8a/libDamzMapEditor64.so
+          "${NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build/arm64-v8a/libDamzMapEditor64.so | grep -q AArch64
 
       - name: Upload DamzMapEditor64 artifact
         uses: actions/upload-artifact@v4
