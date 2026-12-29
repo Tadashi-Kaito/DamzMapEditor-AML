@@ -134,44 +134,40 @@ static bool TouchButton(const char* label, const ImVec2& size) {
 // Translation controls support press-and-hold. A short initial delay prevents
 // accidental jumps; subsequent repeats are frame-rate independent.
 static bool TouchRepeatButton(const char* label, const ImVec2& size) {
-    bool pressed = ImGui::Button(label, size);
+    // Use ImGui's activation edge (touch-down), not Button's release edge.
+    // Android may hand off or cancel a touch before the release callback,
+    // which previously made movement controls appear unresponsive.
+    ImGui::Button(label, size);
     const ImGuiID id = ImGui::GetItemID();
     const bool active = ImGui::IsItemActive();
     const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const bool activated = ImGui::IsItemActivated();
     static ImGuiID repeatId = 0;
     static float heldSeconds = 0.0f;
     static float repeatAccumulator = 0.0f;
-    static bool firedWhileHeld = false;
 
-    if (active && down) {
-        if (repeatId != id) {
-            repeatId = id;
-            heldSeconds = 0.0f;
-            repeatAccumulator = 0.0f;
-            firedWhileHeld = true;
-            // Apply one transform step as soon as the finger touches the button.
-            pressed = true;
-        } else {
-            const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.05f);
-            heldSeconds += dt;
-            if (heldSeconds >= 0.30f) {
-                repeatAccumulator += dt;
-                if (repeatAccumulator >= 0.085f) {
-                    repeatAccumulator -= 0.085f;
-                    pressed = true;
-                }
+    bool pressed = false;
+    if (activated) {
+        repeatId = id;
+        heldSeconds = 0.0f;
+        repeatAccumulator = 0.0f;
+        pressed = true; // one step immediately on touch-down
+    } else if (active && down && repeatId == id) {
+        const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.05f);
+        heldSeconds += dt;
+        if (heldSeconds >= 0.30f) {
+            repeatAccumulator += dt;
+            if (repeatAccumulator >= 0.085f) {
+                repeatAccumulator -= 0.085f;
+                pressed = true;
             }
         }
     }
 
-    // ImGui's normal Button activates on release. Suppress it when the same
-    // finger already applied an immediate press/hold transform step.
     if (ImGui::IsItemDeactivated() && repeatId == id) {
-        if (firedWhileHeld) pressed = false;
         repeatId = 0;
         heldSeconds = 0.0f;
         repeatAccumulator = 0.0f;
-        firedWhileHeld = false;
     }
     CaptureLastItemForTouch();
     return pressed;
