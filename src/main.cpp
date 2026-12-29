@@ -11,10 +11,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdarg>
+#include <cstring>
 #include <cstdio>
 #include <ctime>
 #include <dlfcn.h>
 #include <deque>
+#include <cerrno>
+#include <fcntl.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <mutex>
@@ -225,31 +228,71 @@ static int64_t NowMs() {
 }
 
 static void EnsureDir(const std::string& path) {
-    mkdir(path.c_str(), 0775);
+    if (path.empty()) return;
+    std::string current;
+    size_t pos = 0;
+    if (path[0] == '/') {
+        current = "/";
+        pos = 1;
+    }
+    while (pos <= path.size()) {
+        const size_t slash = path.find('/', pos);
+        const std::string part = path.substr(pos, slash == std::string::npos
+            ? std::string::npos : slash - pos);
+        if (!part.empty()) {
+            if (!current.empty() && current.back() != '/') current.push_back('/');
+            current += part;
+            if (::mkdir(current.c_str(), 0775) != 0 && errno != EEXIST) {
+                WriteLog("mkdir failed for '%s': %s", current.c_str(), std::strerror(errno));
+                return;
+            }
+        }
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+}
+
+static bool IsDirectoryWritable(const std::string& path) {
+    struct stat st {};
+    if (::stat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    const std::string probe = path + "/.damz_write_probe_" + std::to_string(::getpid());
+    const int fd = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
+    if (fd < 0) {
+        WriteLog("Storage write probe failed for '%s': %s", path.c_str(), std::strerror(errno));
+        return false;
+    }
+    const char marker = '1';
+    const bool okay = (::write(fd, &marker, 1) == 1);
+    ::close(fd);
+    ::unlink(probe.c_str());
+    if (!okay) WriteLog("Storage write probe could not write in '%s'.", path.c_str());
+    return okay;
 }
 
 static void InitDataDirectories() {
-    g_state.dataRoot = kDataRootPrimary;
-    EnsureDir("/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods");
-    EnsureDir(g_state.dataRoot);
-    EnsureDir(g_state.dataRoot + "/maps");
-    EnsureDir(g_state.dataRoot + "/SA-MP");
-    EnsureDir(g_state.dataRoot + "/SA-MP/models");
-    EnsureDir(g_state.dataRoot + "/SA-MP/textures");
-    EnsureDir(g_state.dataRoot + "/SA-MP/collision");
+    const auto prepareRoot = [](const std::string& root) {
+        EnsureDir(root);
+        EnsureDir(root + "/maps");
+        EnsureDir(root + "/SA-MP");
+        EnsureDir(root + "/SA-MP/models");
+        EnsureDir(root + "/SA-MP/textures");
+        EnsureDir(root + "/SA-MP/collision");
+        return IsDirectoryWritable(root + "/maps");
+    };
 
-    struct stat st {};
-    const std::string primaryMapsDir = g_state.dataRoot + "/maps";
-    if (stat(primaryMapsDir.c_str(), &st) != 0 ||
-        !S_ISDIR(st.st_mode) || access(primaryMapsDir.c_str(), W_OK | X_OK) != 0) {
+    g_state.dataRoot = kDataRootPrimary;
+    if (!prepareRoot(g_state.dataRoot)) {
+        WriteLog("Primary map directory is not writable; trying Android/data fallback.");
         g_state.dataRoot = kDataRootFallback;
-        EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
-        EnsureDir(g_state.dataRoot);
-        EnsureDir(g_state.dataRoot + "/maps");
-        EnsureDir(g_state.dataRoot + "/SA-MP");
-        EnsureDir(g_state.dataRoot + "/SA-MP/models");
-        EnsureDir(g_state.dataRoot + "/SA-MP/textures");
-        EnsureDir(g_state.dataRoot + "/SA-MP/collision");
+        if (!prepareRoot(g_state.dataRoot)) {
+            g_state.lastStatus =
+                "Penyimpanan MapEditor ditolak Android. Folder DamzMods/MapEditor/maps tidak bisa ditulis.";
+            WriteLog("ERROR: neither primary nor fallback MapEditor maps directory is writable.");
+        } else {
+            WriteLog("Using writable fallback map directory: %s", g_state.dataRoot.c_str());
+        }
+    } else {
+        WriteLog("Using writable primary map directory: %s", g_state.dataRoot.c_str());
     }
 }
 
