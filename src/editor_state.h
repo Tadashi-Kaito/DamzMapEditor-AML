@@ -132,6 +132,19 @@ struct CatalogEntry {
     int32_t pedType = 4;     // GTA ePedType from PEDS.IDE (used when spawning stock actors)
 };
 
+enum class ActorGenderCategory : uint8_t { Male = 0, Female = 1, Special = 2 };
+
+inline ActorGenderCategory GetActorGenderCategory(const CatalogEntry& entry) {
+    if (entry.type != EntityType::Actor) return ActorGenderCategory::Male;
+    if (entry.modelId == 1 || entry.modelId == 2 ||
+        entry.category == "Player / Special" || entry.category == "Special")
+        return ActorGenderCategory::Special;
+    // Stock PEDS.IDE ePedType 5 = CIVFEMALE and 22 = PROSTITUTE.
+    if (entry.pedType == 5 || entry.pedType == 22)
+        return ActorGenderCategory::Female;
+    return ActorGenderCategory::Male;
+}
+
 struct EditorState {
     // UI state machine
     UiMode uiMode = UiMode::Chip;
@@ -154,6 +167,7 @@ struct EditorState {
     char suggestedMappingName[112] = {};
     bool mappingKeyboardShift = false;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
+    int32_t actorGenderFilter = 0; // 0 = All, 1 = Male, 2 = Female, 3 = Special
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
     bool searchKeyboardOpen = false;
