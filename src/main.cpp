@@ -101,6 +101,14 @@ struct PlaceableLayout {
     SimpleTransformLayout transform;
     MatrixLayout* matrix;
 };
+struct PoolLayout {
+    void* storage;
+    uint8_t* flags;
+    int32_t size;
+    int32_t freeIndex;
+    uint8_t ownsArrays;
+    uint8_t dealWithNoMemory;
+};
 struct EntityPrefixLayout {
     PlaceableLayout placeable;
     void* rwObject;
@@ -116,6 +124,8 @@ static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation 
 static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
 static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
+static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset");
+static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 
@@ -164,6 +174,9 @@ static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
 static EntityPointerValidFn  g_isVehiclePointerValid = nullptr;
 static EntityPointerValidFn  g_isPedPointerValid = nullptr;
+static void** g_objectPoolGlobal = nullptr;
+static void** g_vehiclePoolGlobal = nullptr;
+static void** g_pedPoolGlobal = nullptr;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -327,6 +340,17 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
 }
 
+static int32_t CountPoolFreeSlots(void** poolGlobal) {
+    if (!poolGlobal || !*poolGlobal) return -1;
+    const auto* pool = static_cast<const PoolLayout*>(*poolGlobal);
+    if (!pool->flags || pool->size < 0 || pool->size > 4096) return -1;
+    int32_t freeSlots = 0;
+    for (int32_t i = 0; i < pool->size; ++i) {
+        if ((pool->flags[i] & 0x80u) != 0) ++freeSlots;
+    }
+    return freeSlots;
+}
+
 static bool DestroyGameEntity(const LiveEntity& live) {
     if (!live.ptr) return true;
 
@@ -398,11 +422,11 @@ static void FlushWorldCommands() {
                                           g_worldRemoveRefs && g_updateRwFrame;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && g_cobjectCreate && g_isObjectPointerValid) ||
+                    g_worldAdd && g_cobjectCreate && g_isObjectPointerValid && g_objectPoolGlobal) ||
                 (c.type == EntityType::Vehicle &&
-                    g_createCarForScript && g_isVehiclePointerValid) ||
+                    g_createCarForScript && g_isVehiclePointerValid && g_vehiclePoolGlobal) ||
                 (c.type == EntityType::Actor &&
-                    g_populationAddPed && g_isPedPointerValid);
+                    g_populationAddPed && g_isPedPointerValid && g_pedPoolGlobal);
             if (!streamingHooksReady || !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
                     ? "hook streaming model tidak lengkap"
@@ -419,6 +443,17 @@ static void FlushWorldCommands() {
             // Do not set the global mission-required flag. The entity's own
             // model reference keeps it resident, then the streaming system may
             // evict it normally after the final entity is destroyed.
+            void** poolGlobal = c.type == EntityType::Object ? g_objectPoolGlobal
+                : (c.type == EntityType::Vehicle ? g_vehiclePoolGlobal : g_pedPoolGlobal);
+            const int32_t freePoolSlots = CountPoolFreeSlots(poolGlobal);
+            if (freePoolSlots <= 0) {
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = freePoolSlots == 0
+                    ? "Pool game penuh; entitas baru tidak dapat dibuat."
+                    : "Status pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
+                continue;
+            }
+
             g_requestModel(c.modelId, kStreamingRequestFlags);
             g_loadAllModels(false);
 
@@ -1138,12 +1173,15 @@ ON_MOD_LOAD() {
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
         g_isPedPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z28IsPedPointerValid_NotInWorldP4CPed"));
+        g_objectPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools14ms_pObjectPoolE"));
+        g_vehiclePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools15ms_pVehiclePoolE"));
+        g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -1158,6 +1196,9 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_isObjectPointerValid),
                  reinterpret_cast<void*>(g_isVehiclePointerValid),
                  reinterpret_cast<void*>(g_isPedPointerValid),
+                 reinterpret_cast<void*>(g_objectPoolGlobal),
+                 reinterpret_cast<void*>(g_vehiclePoolGlobal),
+                 reinterpret_cast<void*>(g_pedPoolGlobal),
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_updateRwFrame));
 
