@@ -986,6 +986,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 cb.onCancelCatalogSelection) {
                 cb.onCancelCatalogSelection();
             }
+            ImGui::EndDisabled(); // closes the outer touch-swipe disabled scope
             ImGui::End();
             return;
         }
