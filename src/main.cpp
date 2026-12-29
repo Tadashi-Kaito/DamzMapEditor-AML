@@ -2071,8 +2071,17 @@ ON_MOD_LOAD() {
         g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
         g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
         g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
-        g_streamingInfoArray = reinterpret_cast<const StreamingInfoLayout*>(
-            aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE"));
+        // ms_aInfoForModel is exported as a static pointer variable, not
+        // an inline array. GetSym returns the address of that pointer; read
+        // the actual array base before indexing CStreamingInfo entries.
+        const uintptr_t streamingInfoSymbol =
+            aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE");
+        g_streamingInfoArray = streamingInfoSymbol
+            ? *reinterpret_cast<const StreamingInfoLayout* const*>(streamingInfoSymbol)
+            : nullptr;
+        WriteLog("Streaming info pointer resolved (symbol=%p array=%p).",
+                 reinterpret_cast<const void*>(streamingInfoSymbol),
+                 reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
