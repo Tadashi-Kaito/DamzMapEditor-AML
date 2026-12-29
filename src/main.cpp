@@ -453,13 +453,13 @@ static void FlushWorldCommands() {
                 ? CountPoolFreeSlots(g_pedIntelligencePoolGlobal) : 1;
             const int32_t freeTasks = c.type == EntityType::Actor
                 ? CountPoolFreeSlots(g_taskPoolGlobal) : 4;
-            const bool poolCapacityReady = freePoolSlots > 0 &&
+            const bool poolStateReadable = freePoolSlots >= 0 &&
+                freePedIntelligence >= 0 && freeTasks >= 0;
+            const bool poolCapacityReady = poolStateReadable && freePoolSlots > 0 &&
                 freePedIntelligence > 0 && freeTasks >= 4;
             if (!poolCapacityReady) {
-                const bool capacityFull = freePoolSlots == 0 ||
-                    freePedIntelligence == 0 || freeTasks < 4;
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = capacityFull
+                g_state.lastStatus = poolStateReadable
                     ? "Pool game hampir/penuh; spawn dibatalkan agar tidak crash."
                     : "Status pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
                 continue;
