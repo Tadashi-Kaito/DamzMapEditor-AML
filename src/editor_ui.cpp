@@ -371,16 +371,50 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::Begin("##DamzGizmo", nullptr, flags)) {
-        const std::vector<size_t> visible = catalog.FilterIndices(
-            state.catalogTypeFilter, state.searchQuery, state.catalogCategoryFilter);
-        int current = -1;
-        for (size_t i = 0; i < visible.size(); ++i) {
-            const CatalogEntry& item = catalog.All()[visible[i]];
-            if (item.type == ent->type && item.modelId == ent->modelId && item.source == ent->source) {
-                current = static_cast<int>(i);
-                break;
+        // Cache navigation results between frames. Re-filtering and allocating
+        // 14k catalog indices on every gizmo frame wastes CPU on low-end devices.
+        struct NavigationCache {
+            const EntityCatalog* catalog = nullptr;
+            size_t catalogSize = 0;
+            int typeFilter = -1;
+            std::string query;
+            std::string category;
+            EntityType entityType = EntityType::Object;
+            int32_t modelId = -1;
+            std::string source;
+            std::vector<size_t> visible;
+            int current = -1;
+        };
+        static NavigationCache nav;
+        const std::string navQuery(state.searchQuery);
+        const std::string navCategory(state.catalogCategoryFilter);
+        if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
+            nav.typeFilter != state.catalogTypeFilter || nav.query != navQuery ||
+            nav.category != navCategory || nav.entityType != ent->type ||
+            nav.modelId != ent->modelId || nav.source != ent->source) {
+            nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
+                                                state.searchQuery,
+                                                state.catalogCategoryFilter);
+            nav.current = -1;
+            for (size_t i = 0; i < nav.visible.size(); ++i) {
+                const CatalogEntry& item = catalog.All()[nav.visible[i]];
+                if (item.type == ent->type && item.modelId == ent->modelId &&
+                    item.source == ent->source) {
+                    nav.current = static_cast<int>(i);
+                    break;
+                }
             }
+            nav.catalog = &catalog;
+            nav.catalogSize = catalog.All().size();
+            nav.typeFilter = state.catalogTypeFilter;
+            nav.query = navQuery;
+            nav.category = navCategory;
+            nav.entityType = ent->type;
+            nav.modelId = ent->modelId;
+            nav.source = ent->source;
         }
+        const std::vector<size_t>& visible = nav.visible;
+        const int current = nav.current;
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
         const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
         if (ImGui::Button("−", ImVec2(navW, 34.0f * s)) && current >= 0 &&
@@ -428,17 +462,19 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::SameLine(); if (ImGui::Button("RZ −", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
 
-        ImGui::Spacing();
-        ImGui::TextColored(kAccent, "SKALA");
-        const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-        if (ImGui::Button("Skala −", ImVec2(halfW, 38.0f * s))) {
-            ent->scale = std::max(0.1f, ent->scale - scaleStep);
-            changed = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Skala +", ImVec2(-1.0f, 38.0f * s))) {
-            ent->scale = std::min(10.0f, ent->scale + scaleStep);
-            changed = true;
+        if (ent->type == EntityType::Object) {
+            ImGui::Spacing();
+            ImGui::TextColored(kAccent, "SKALA");
+            const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+            if (ImGui::Button("Skala −", ImVec2(halfW, 38.0f * s))) {
+                ent->scale = std::max(0.1f, ent->scale - scaleStep);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Skala +", ImVec2(-1.0f, 38.0f * s))) {
+                ent->scale = std::min(10.0f, ent->scale + scaleStep);
+                changed = true;
+            }
         }
 
         ImGui::Spacing();
