@@ -60,6 +60,10 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
 
+    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
+    if (ImGui::Button("+  Mapping Baru", ImVec2(-1.0f, btnH)) && cb.onNewSlot) cb.onNewSlot();
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
     ImGui::TextColored(kAccent, "SLOT AKTIF");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputInt("##slot_in", &state.activeSlot);
