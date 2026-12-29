@@ -155,6 +155,7 @@ struct EditorState {
     // Loaded slots & live world entities
     std::vector<MapSlotInfo> slots;
     std::vector<MapEntity> entities;
+    uint64_t entitiesRevision = 0; // invalidates cached slot/entity index views
 
     // Runtime diagnostics
     bool inGame = false;
