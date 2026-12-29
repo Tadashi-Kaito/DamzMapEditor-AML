@@ -57,6 +57,137 @@ static bool DrawSegTab(const char* label, bool selected, float opacity, float he
     return clicked;
 }
 
+
+
+struct TouchScrollState {
+    bool pressedInside = false;
+    bool dragging = false;
+};
+
+// ImGui receives Android touch input as mouse input. Convert a finger drag
+// into vertical child scrolling while keeping ordinary taps clickable.
+static bool ApplyTouchDragScroll(TouchScrollState& state) {
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        state.pressedInside = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        state.dragging = false;
+    }
+
+    if (down && state.pressedInside) {
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f)) {
+            state.dragging = true;
+        }
+        if (state.dragging) {
+            // Swipe up (negative finger delta) moves the content down.
+            ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+        }
+        return state.dragging;
+    }
+
+    // Keep controls disabled on the release frame so a completed swipe
+    // cannot accidentally activate the last row beneath the finger.
+    const bool consumedGesture = state.dragging;
+    state.pressedInside = false;
+    state.dragging = false;
+    return consumedGesture;
+}
+
+static void AppendMappingCharacter(EditorState& state, char value) {
+    const size_t length = std::strlen(state.newMappingName);
+    if (length + 1 >= sizeof(state.newMappingName)) return;
+    state.newMappingName[length] = value;
+    state.newMappingName[length + 1] = '\\0';
+}
+
+static void BackspaceMappingName(EditorState& state) {
+    size_t length = std::strlen(state.newMappingName);
+    if (length == 0) return;
+    size_t start = length - 1;
+    // Remove the complete final UTF-8 codepoint if text was pasted using
+    // an external keyboard; virtual keys themselves are ASCII.
+    while (start > 0 &&
+           (static_cast<unsigned char>(state.newMappingName[start]) & 0xC0u) == 0x80u) {
+        --start;
+    }
+    state.newMappingName[start] = '\\0';
+}
+
+static void DrawMappingCharacterRow(EditorState& state, const char* keys,
+                                    int rowId, float s, float rowWidth,
+                                    bool center) {
+    const int count = static_cast<int>(std::strlen(keys));
+    if (count <= 0) return;
+    const float gap = 3.0f * s;
+    const float keyWidth = (rowWidth - gap * static_cast<float>(count - 1)) /
+                           static_cast<float>(count);
+    const float rowUsed = keyWidth * static_cast<float>(count) +
+                          gap * static_cast<float>(count - 1);
+    if (center && rowUsed < rowWidth) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (rowWidth - rowUsed) * 0.5f);
+    }
+
+    ImGui::PushID(rowId);
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) ImGui::SameLine(0.0f, gap);
+        const char raw = keys[i];
+        char label[2] = { raw, '\\0' };
+        if (raw >= 'a' && raw <= 'z' && state.mappingKeyboardShift) {
+            label[0] = static_cast<char>(raw - 'a' + 'A');
+        }
+        if (ImGui::Button(label, ImVec2(keyWidth, 30.0f * s))) {
+            AppendMappingCharacter(state, label[0]);
+        }
+    }
+    ImGui::PopID();
+}
+
+static void DrawMappingKeyboard(EditorState& state, float s) {
+    const float rowWidth = 320.0f * s;
+    const float gap = 3.0f * s;
+    const float keyHeight = 30.0f * s;
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("KEYBOARD SENTUH");
+    DrawMappingCharacterRow(state, "1234567890", 101, s, rowWidth, false);
+    DrawMappingCharacterRow(state, "qwertyuiop", 102, s, rowWidth, false);
+    DrawMappingCharacterRow(state, "asdfghjkl", 103, s, rowWidth, true);
+
+    // Shift + seven letters + underscore + delete, sized to one full row.
+    const float unit = (rowWidth - gap * 9.0f) / 11.0f;
+    ImGui::PushID("mapping_keyboard_bottom_letters");
+    if (ImGui::Button(state.mappingKeyboardShift ? "SHIFT" : "shift",
+                      ImVec2(unit * 1.25f, keyHeight))) {
+        state.mappingKeyboardShift = !state.mappingKeyboardShift;
+    }
+    const char* tail = "zxcvbnm";
+    for (int i = 0; i < 7; ++i) {
+        ImGui::SameLine(0.0f, gap);
+        char label[2] = { tail[i], '\\0' };
+        if (state.mappingKeyboardShift) label[0] = static_cast<char>(tail[i] - 'a' + 'A');
+        if (ImGui::Button(label, ImVec2(unit, keyHeight))) {
+            AppendMappingCharacter(state, label[0]);
+        }
+    }
+    ImGui::SameLine(0.0f, gap);
+    if (ImGui::Button("_", ImVec2(unit, keyHeight))) AppendMappingCharacter(state, '_');
+    ImGui::SameLine(0.0f, gap);
+    if (ImGui::Button("DEL", ImVec2(unit * 1.75f, keyHeight))) BackspaceMappingName(state);
+    ImGui::PopID();
+
+    const float bottomUnit = (rowWidth - gap * 2.0f) / 10.0f;
+    ImGui::PushID("mapping_keyboard_bottom_actions");
+    if (ImGui::Button("SPASI", ImVec2(bottomUnit * 6.0f, keyHeight))) {
+        AppendMappingCharacter(state, ' ');
+    }
+    ImGui::SameLine(0.0f, gap);
+    if (ImGui::Button("-", ImVec2(bottomUnit, keyHeight))) AppendMappingCharacter(state, '-');
+    ImGui::SameLine(0.0f, gap);
+    if (ImGui::Button("BERSIHKAN", ImVec2(bottomUnit * 3.0f, keyHeight))) {
+        state.newMappingName[0] = '\\0';
+    }
+    ImGui::PopID();
+}
+
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
@@ -67,6 +198,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         state.newMappingName[0] = '\0';
         state.suggestedMappingName[0] = '\0';
         state.newMappingNameCollision = false;
+        state.mappingKeyboardShift = false;
         ImGui::OpenPopup("Buat Mapping Baru");
     }
     ImGui::PopStyleColor();
@@ -78,6 +210,8 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         ImGui::InputTextWithHint("##new_mapping_name", "Contoh: Kota_Bandung",
                                  state.newMappingName, sizeof(state.newMappingName));
         ImGui::TextWrapped("Nama ini akan digunakan sebagai nama file JSON di folder maps.");
+        DrawMappingKeyboard(state, s);
+        ImGui::Spacing();
 
         if (state.newMappingNameCollision) {
             ImGui::Spacing();
@@ -165,7 +299,11 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "DAFTAR SLOT  ·  %zu", state.slots.size());
-    ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
+    static TouchScrollState mapsTouchScroll;
+    ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool mapsSwipeActive = ApplyTouchDragScroll(mapsTouchScroll);
+    ImGui::BeginDisabled(mapsSwipeActive);
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
         if (info.loaded) {
@@ -237,6 +375,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
             }
         }
     }
+    ImGui::EndDisabled();
     ImGui::EndChild();
 }
 
@@ -338,7 +477,11 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         }
     }
     ImGui::Separator();
-    ImGui::BeginChild("##cat_list", ImVec2(0, 0), false);
+    static TouchScrollState catalogTouchScroll;
+    ImGui::BeginChild("##cat_list", ImVec2(0, 0), false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool catalogSwipeActive = ApplyTouchDragScroll(catalogTouchScroll);
+    ImGui::BeginDisabled(catalogSwipeActive);
 
     // Clip rows so a 9,000+ model catalog never creates thousands of widgets per frame.
     ImGuiListClipper clipper;
@@ -358,6 +501,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             }
         }
     }
+    ImGui::EndDisabled();
     ImGui::EndChild();
 }
 
