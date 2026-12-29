@@ -269,24 +269,45 @@ static bool IsDirectoryWritable(const std::string& path) {
 }
 
 static void InitDataDirectories() {
-    // MapEditor data is intentionally restricted to Android_unprotected.
-    // Never redirect map files to Android/data or another location.
-    g_state.dataRoot = kDataRootPrimary;
-    EnsureDir(g_state.dataRoot);
-    EnsureDir(g_state.dataRoot + "/maps");
-    EnsureDir(g_state.dataRoot + "/SA-MP");
-    EnsureDir(g_state.dataRoot + "/SA-MP/models");
-    EnsureDir(g_state.dataRoot + "/SA-MP/textures");
-    EnsureDir(g_state.dataRoot + "/SA-MP/collision");
+    // Prefer Android_unprotected. If the game process cannot create/write there,
+    // use the user-approved shared folder /storage/emulated/0/DamzMods instead.
+    // Never write mapping files to Android/data.
+    const std::string primaryRoot = kDataRootPrimary;
+    const std::string fallbackRoot = "/storage/emulated/0/DamzMods";
 
-    if (!IsDirectoryWritable(g_state.dataRoot + "/maps")) {
-        g_state.lastStatus =
-            "Folder Android_unprotected/DamzMods/MapEditor/maps tidak bisa ditulis. Periksa akses folder Android_unprotected.";
-        WriteLog("ERROR: Android_unprotected MapEditor maps directory is not writable: %s",
-                 g_state.dataRoot.c_str());
-    } else {
-        WriteLog("Using Android_unprotected map directory: %s", g_state.dataRoot.c_str());
+    auto prepareRoot = [](const std::string& root) -> bool {
+        EnsureDir(root);
+        EnsureDir(root + "/maps");
+        EnsureDir(root + "/SA-MP");
+        EnsureDir(root + "/SA-MP/models");
+        EnsureDir(root + "/SA-MP/textures");
+        EnsureDir(root + "/SA-MP/collision");
+        return IsDirectoryWritable(root + "/maps");
+    };
+
+    if (prepareRoot(primaryRoot)) {
+        g_state.dataRoot = primaryRoot;
+        g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/DamzMods/MapEditor/maps";
+        WriteLog("Using primary Android_unprotected map directory: %s",
+                 (g_state.dataRoot + "/maps").c_str());
+        return;
     }
+
+    WriteLog("Primary map directory unavailable; trying shared fallback: %s",
+             (fallbackRoot + "/maps").c_str());
+    if (prepareRoot(fallbackRoot)) {
+        g_state.dataRoot = fallbackRoot;
+        g_state.lastStatus = "Android_unprotected tidak bisa ditulis. Penyimpanan aktif: /storage/emulated/0/DamzMods/maps";
+        WriteLog("Using fallback map directory: %s",
+                 (g_state.dataRoot + "/maps").c_str());
+        return;
+    }
+
+    g_state.dataRoot = primaryRoot;
+    g_state.lastStatus =
+        "Gagal menulis ke Android_unprotected dan /storage/emulated/0/DamzMods/maps. Periksa izin akses semua file.";
+    WriteLog("ERROR: Both map storage locations are not writable (primary: %s; fallback: %s)",
+             (primaryRoot + "/maps").c_str(), (fallbackRoot + "/maps").c_str());
 }
 
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
