@@ -902,28 +902,26 @@ static void FlushWorldCommands() {
                 }
             }
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
-            const bool streamingHooksReady = modelIdValid && g_streamingInfoArray &&
-                (specialActor ? (g_requestSpecialChar && g_loadAllModels)
+            // Ordinary models can still be requested/created if the optional
+            // streaming-info table is unavailable; special peds need it for
+            // reserving their dedicated 290..299 slot.
+            const bool streamingHooksReady = modelIdValid &&
+                (specialActor ? (g_requestSpecialChar && g_loadAllModels && g_streamingInfoArray)
                               : (g_requestModel && g_loadAllModels));
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
-            // Delete/reference-removal hooks are only needed when deleting an
-            // existing live entity. Do not block first-time spawns on them.
-            const bool commonHooksReady = g_updateRwFrame != nullptr;
             // Creation functions own their pool allocation. Pointer validators and
             // pool globals are for safe cleanup/diagnostics, not first-time creation.
             const bool typeHooksReady =
                 (c.type == EntityType::Object && g_worldAdd && g_cobjectCreate) ||
                 (c.type == EntityType::Vehicle && g_createCarForScript) ||
                 (c.type == EntityType::Actor && g_populationAddPed);
-            if (!streamingHooksReady || !specialActorDataReady ||
-                !commonHooksReady || !typeHooksReady) {
+            if (!streamingHooksReady || !specialActorDataReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
-                    ? "hook streaming/special actor tidak lengkap"
+                    ? "hook RequestModel/LoadAllRequestedModels tidak tersedia atau model ID tidak valid"
                     : (!specialActorDataReady ? "nama model special actor tidak tersedia"
-                       : (!commonHooksReady ? "hook CEntity::UpdateRwFrame tidak tersedia"
-                          : (c.type == EntityType::Object ? "hook objek tidak lengkap"
-                             : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
-                                                              : "hook ped tidak tersedia"))));
+                       : (c.type == EntityType::Object ? "hook CObject::Create/CWorld::Add tidak lengkap"
+                          : (c.type == EntityType::Vehicle ? "hook CCarCtrl::CreateCarForScript tidak tersedia"
+                                                           : "hook CPopulation::AddPed tidak tersedia")));
                 WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
@@ -1019,39 +1017,52 @@ static void FlushWorldCommands() {
                     g_requestModel(c.modelId, kStreamingRequestFlags);
                     g_loadAllModels(false);
                     c.modelRequestIssued = true;
-                    WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u loaded=%d.",
-                             static_cast<int>(c.type), c.modelId,
-                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                             IsStreamingModelLoaded(c.modelId) ? 1 : 0);
+                    if (g_streamingInfoArray) {
+                        WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u loaded=%d.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
+                                 IsStreamingModelLoaded(c.modelId) ? 1 : 0);
+                    } else {
+                        WriteLog("MODEL_STAGE streaming-info-unavailable type=%d model=%d; continuing after LoadAllRequestedModels.",
+                                 static_cast<int>(c.type), c.modelId);
+                    }
                 }
 
-                const unsigned status = static_cast<unsigned>(
-                    g_streamingInfoArray[c.modelId].status);
-                const bool loaded = IsStreamingModelLoaded(c.modelId);
-                if (!loaded) {
-                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                        WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(c.modelLoadAttempts), status,
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
-                    } else {
-                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                            WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
+                if (g_streamingInfoArray) {
+                    const unsigned status = static_cast<unsigned>(
+                        g_streamingInfoArray[c.modelId].status);
+                    const bool loaded = IsStreamingModelLoaded(c.modelId);
+                    if (!loaded) {
+                        if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
+                            WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
                                      static_cast<int>(c.type), c.modelId,
                                      static_cast<unsigned>(c.modelLoadAttempts), status,
                                      static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
+                            std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                            if (g_state.hasSelection && g_state.selectedKey == c.key)
+                                g_state.modelWorldSpawned = false;
+                            g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
+                        } else {
+                            if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
+                                WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
+                                         static_cast<int>(c.type), c.modelId,
+                                         static_cast<unsigned>(c.modelLoadAttempts), status,
+                                         static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
+                            }
+                            EnqueueWorldCommand(c);
                         }
-                        EnqueueWorldCommand(c);
+                        continue;
                     }
-                    continue;
+                    WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
+                             static_cast<int>(c.type), c.modelId,
+                             static_cast<unsigned>(c.modelLoadAttempts));
+                } else {
+                    // Last-resort path: the game loader was asked to finish the
+                    // model, but without a status table there is no safe way to
+                    // poll it. Let the game-owned constructor report success/failure.
+                    WriteLog("MODEL_STAGE no-status-table type=%d model=%d; attempting constructor.",
+                             static_cast<int>(c.type), c.modelId);
                 }
-                WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
-                         static_cast<int>(c.type), c.modelId,
-                         static_cast<unsigned>(c.modelLoadAttempts));
             }
 
             Vec3 spawnPos = c.pos;
