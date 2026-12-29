@@ -121,6 +121,7 @@ static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
 static bool g_imguiReady = false;
+static EGLContext g_imguiContext = EGL_NO_CONTEXT;
 static std::atomic<int64_t> g_lastGameTickMs{0};
 static std::atomic<bool> g_hasPlayer{false};
 static std::atomic<bool> g_overlayVisible{false};
@@ -766,12 +767,24 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
     if (inGame &&
         eglQuerySurface(display, surface, EGL_WIDTH, &w) == EGL_TRUE &&
         eglQuerySurface(display, surface, EGL_HEIGHT, &h) == EGL_TRUE &&
-        w > 0 && h > 0) {
+        w > 0 && h > 0 && eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        const EGLContext currentContext = eglGetCurrentContext();
+        // The game can recreate its EGL context after a graphics reset or
+        // activity lifecycle change. Rebuild ImGui's GL resources in that case.
+        if (g_imguiReady && currentContext != g_imguiContext) {
+            ImGui_ImplOpenGL3_Shutdown();
+            ImGui::DestroyContext();
+            g_imguiReady = false;
+            g_imguiContext = EGL_NO_CONTEXT;
+            WriteLog("EGL context changed; rebuilding ImGui renderer.");
+        }
+
         GLint prevFbo = 0;
         GLboolean prevColorMask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
         GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
         GLboolean prevStencilTest = glIsEnabled(GL_STENCIL_TEST);
         GLboolean prevCullFace = glIsEnabled(GL_CULL_FACE);
+        GLboolean prevScissorTest = glIsEnabled(GL_SCISSOR_TEST);
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
         glGetBooleanv(GL_COLOR_WRITEMASK, prevColorMask);
 
@@ -793,6 +806,7 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             ApplyEditorTheme(g_state.uiScale, g_state.uiOpacity);
             ImGui_ImplOpenGL3_Init("#version 300 es");
             g_imguiReady = true;
+            g_imguiContext = currentContext;
             WriteLog("Dear ImGui initialized (%dx%d, ttf=%d).", w, h, g_state.usingTtfFont ? 1 : 0);
         }
 
@@ -825,6 +839,7 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         if (prevDepthTest) glEnable(GL_DEPTH_TEST);
         if (prevStencilTest) glEnable(GL_STENCIL_TEST);
         if (prevCullFace) glEnable(GL_CULL_FACE);
+        if (prevScissorTest) glEnable(GL_SCISSOR_TEST);
     } else if (!inGame) {
         g_wantCaptureMouse.store(false, std::memory_order_relaxed);
     }
