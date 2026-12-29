@@ -89,6 +89,7 @@ struct TransformBackup {
 struct MapSlotInfo {
     int32_t slot = 0;
     std::string filename;
+    std::string mappingName;
     std::string coordSpace = "world";
     bool loaded = false;
     bool dirty = false;
@@ -119,6 +120,9 @@ struct EditorState {
     float gizmoSpeed = 1.0f;        // 0.1x - 5.0x
     float spawnDistance = 3.0f;    // 1.0m - 12.0m in front of CJ
     int32_t activeSlot = 0;
+    bool newMappingNameCollision = false;
+    char newMappingName[96] = {};
+    char suggestedMappingName[112] = {};
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
