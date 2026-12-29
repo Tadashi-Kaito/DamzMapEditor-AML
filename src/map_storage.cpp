@@ -558,9 +558,13 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
     oss << "\n  ]\n}\n";
     const std::string payload = oss.str();
 
+    errno = 0;
     FILE* f = std::fopen(tmpPath.c_str(), "wb");
     if (!f) {
-        if (outError) *outError = "Gagal membuka file sementara: " + tmpPath;
+        const int openError = errno;
+        if (outError) *outError = "Gagal membuka file sementara '" + tmpPath +
+            "': " + std::string(std::strerror(openError)) +
+            " (errno " + std::to_string(openError) + ")";
         return false;
     }
     const size_t written = std::fwrite(payload.data(), 1, payload.size(), f);
