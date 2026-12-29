@@ -14803,3 +14803,27 @@ actor,299,SPECIAL10 (ID 299),Special,sa_stock,land,special10,special10;generic;C
 vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
 vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
 vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
+# Stock actor/ped definitions from GTA SA PEDS.IDE (model IDs 0-299; unique retail rows).
+actor,1,Truth,Civilians,sa_stock,land,TRUTH,TRUTH;TRUTH;CIVMALE;man;ped;skin;1,4
+actor,2,Maccer,Civilians,sa_stock,land,MACCER,MACCER;MACCER;CIVMALE;man;ped;skin;2,4
+actor,3,Andre,Civilians,sa_stock,land,ANDRE,ANDRE;ANDRE;CIVMALE;man;ped;skin;3,4
+actor,4,Bbthin,Civilians,sa_stock,land,BBTHIN,BBTHIN;BBTHIN;CIVMALE;man;ped;skin;4,4
+actor,5,Bb,Civilians,sa_stock,land,BB,BB;BB;CIVMALE;fatman;ped;skin;5,4
+actor,6,Emmet,Civilians,sa_stock,land,EMMET,EMMET;EMMET;CIVMALE;man;ped;skin;6,4
+actor,8,Janitor,Civilians,sa_stock,land,JANITOR,JANITOR;JANITOR;CIVMALE;man;ped;skin;8,4
+actor,42,Jethro,Civilians,sa_stock,land,JETHRO,JETHRO;JETHRO;CIVMALE;man;ped;skin;42,4
+actor,65,Kendl,Civilians,sa_stock,land,KENDL,KENDL;KENDL;CIVFEMALE;woman;ped;skin;65,5
+actor,86,Ryder3,Civilians,sa_stock,land,RYDER3,RYDER3;RYDER3;CIVMALE;man;ped;skin;86,4
+actor,119,Sindaco,Civilians,sa_stock,land,SINDACO,SINDACO;SINDACO;CIVMALE;man;ped;skin;119,4
+actor,149,Smokev,Civilians,sa_stock,land,SMOKEV,SMOKEV;SMOKEV;CIVMALE;man;ped;skin;149,4
+actor,208,Suzie,Civilians,sa_stock,land,SUZIE,SUZIE;SUZIE;CIVMALE;man;ped;skin;208,4
+actor,273,Tbone,Civilians,sa_stock,land,TBONE,TBONE;TBONE;CIVMALE;man;ped;skin;273,4
+actor,289,Zero,Civilians,sa_stock,land,ZERO,ZERO;ZERO;CIVMALE;man;ped;skin;289,4
+actor,265,Tenpen,Civilians,sa_stock,land,TENPEN,TENPEN;TENPEN;CIVMALE;man;ped;skin;265,4
+actor,266,Pulaski,Civilians,sa_stock,land,PULASKI,PULASKI;PULASKI;CIVMALE;man;ped;skin;266,4
+actor,267,Hern,Civilians,sa_stock,land,HERN,HERN;HERN;CIVMALE;man;ped;skin;267,4
+actor,268,Dwayne,Civilians,sa_stock,land,DWAYNE,DWAYNE;DWAYNE;CIVMALE;man;ped;skin;268,4
+actor,269,Smoke,Civilians,sa_stock,land,SMOKE,SMOKE;SMOKE;CIVMALE;man;ped;skin;269,4
+actor,270,Sweet,Civilians,sa_stock,land,SWEET,SWEET;SWEET;CIVMALE;man;ped;skin;270,4
+actor,271,Ryder2,Civilians,sa_stock,land,RYDER2,RYDER2;RYDER2;CIVMALE;man;ped;skin;271,4
+actor,272,Forelli,Civilians,sa_stock,land,FORELLI,FORELLI;FORELLI;CIVMALE;man;ped;skin;272,4
