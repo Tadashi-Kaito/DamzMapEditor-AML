@@ -230,12 +230,32 @@ static void FlushWorldCommands() {
             // are unavailable so the UI can report the actual failure.
             if (!g_requestModel || !g_loadAllModels) {
                 WriteLog("WARN: model streaming symbols unavailable; cannot spawn model id=%d.", c.modelId);
-                {
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Gagal memuat model: hook streaming tidak tersedia";
-                }
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = "Gagal memuat model: hook streaming tidak tersedia";
                 continue;
             }
+
+            // Never create a live game entity unless its transform and removal
+            // lifecycle are available. This prevents invisible origin spawns,
+            // leaked CObject instances, and entities that cannot be deleted.
+            const bool commonHooksReady = g_setPosn && g_worldRemove;
+            const bool typeHooksReady =
+                (c.type == EntityType::Object &&
+                    g_worldAdd && (g_cobjectCreate || g_cobjectCreateSimple)) ||
+                (c.type == EntityType::Vehicle && g_createCarForScript) ||
+                (c.type == EntityType::Actor && g_populationAddPed);
+            if (!commonHooksReady || !typeHooksReady) {
+                const char* reason = !commonHooksReady
+                    ? "hook posisi/penghapusan tidak tersedia"
+                    : (c.type == EntityType::Object ? "hook objek tidak lengkap"
+                       : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
+                                                        : "hook ped tidak tersedia"));
+                WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = std::string("Spawn dibatalkan: ") + reason;
+                continue;
+            }
+
             g_requestModel(c.modelId, kStreamingKeepInMemory);
             g_loadAllModels(false);
 
