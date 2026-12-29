@@ -48,6 +48,13 @@ int main() {
     }
     Check(actorIds.count(0) == 1 && actorIds.count(299) == 1,
           "stock ped catalog includes CJ and Claude endpoints");
+    Check(actorIds.count(74) == 0,
+          "undefined PEDS.IDE model ID 74 is not fabricated");
+    for (int32_t id = 0; id <= 299; ++id) {
+        if (id == 74) continue;
+        Check(actorIds.count(id) == 1,
+              "every defined PEDS.IDE model ID is present exactly once");
+    }
 
     std::set<int32_t> vehicleIds;
     for (const CatalogEntry& entry : vehicles) {
