@@ -139,8 +139,8 @@ struct EditorState {
 };
 
 inline bool IsAllowedVehicleClass(VehicleClass cls) {
-    // Only land vehicles belong in this editor catalog.
-    return cls == VehicleClass::Land;
+    (void)cls;
+    return true;
 }
 
 inline const char* EntityTypeToString(EntityType type) {
