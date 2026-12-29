@@ -75,6 +75,23 @@ int main() {
     Check(!IsSlotLoaded(slotState, 2) && !IsSlotDirty(slotState, 2),
           "slot flags clear cleanly after save and unload");
 
+    Check(PedTypeForPopulationAddPed(0) == 4 &&
+          PedTypeForPopulationAddPed(1) == 4 &&
+          PedTypeForPopulationAddPed(2) == 4 &&
+          PedTypeForPopulationAddPed(3) == 4 &&
+          PedTypeForPopulationAddPed(6) == 4 &&
+          PedTypeForPopulationAddPed(21) == 4,
+          "unsupported player, cop, and bum ped types use safe civilian construction");
+    Check(PedTypeForPopulationAddPed(5) == 5 &&
+          PedTypeForPopulationAddPed(7) == 7 &&
+          PedTypeForPopulationAddPed(18) == 18 &&
+          PedTypeForPopulationAddPed(19) == 19 &&
+          PedTypeForPopulationAddPed(23) == 23 &&
+          PedTypeForPopulationAddPed(31) == 31 &&
+          PedTypeForPopulationAddPed(-1) == -1 &&
+          PedTypeForPopulationAddPed(32) == -1,
+          "supported ped types remain intact and invalid types are rejected");
+
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
     object.label = "Barrel \"A\"\\Lane\nTab\tText\b\f";
