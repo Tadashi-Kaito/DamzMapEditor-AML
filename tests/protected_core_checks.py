@@ -164,6 +164,21 @@ def main() -> int:
         "g_appliedActorAnimations",
         "entity.anim.dict != \"stock\"",
         "entityPrefix->rwObject",
+        "wasAlreadyApplied",
+        "Re-blend after CGame::Process",
+        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+    ))
+    if "applied->second.revision == item.revision) continue;" in animations:
+        raise AssertionError("actor animation must be reasserted after ped AI processing")
+
+    rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
+    require_tokens(rotations, "ApplyPendingActorRotations", (
+        "EntityType::Actor",
+        "g_allocatePlaceableMatrix",
+        "g_matrixSetRotate",
+        "GetEntityPosition(item.entity)",
+        "ApplyEntityTransform(item.entity",
+        "g_liveEntities.find(item.key)",
     ))
 
     animation_callback = extract_braced_block(source, "g_callbacks.onApplyActorAnimation =")
