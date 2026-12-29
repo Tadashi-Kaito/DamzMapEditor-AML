@@ -128,6 +128,13 @@ def main() -> int:
     ))
 
     flush = extract_braced_block(source, "static void FlushWorldCommands()")
+    require_tokens(flush, "ordinary model streaming guard", (
+        "const StreamingInfoLayout& modelStreamingInfo = g_streamingInfoArray[c.modelId];",
+        "modelStreamingInfo.status == 1",
+        "modelStreamingInfo.cdSize == 0",
+        "MODEL_STAGE after-RequestModel",
+        "g_requestModel(c.modelId, kStreamingRequestFlags);",
+    ))
     require_tokens(flush, "FlushWorldCommands", (
         "current->worldSpawnGeneration == c.generation",
         "current->type == c.type",
