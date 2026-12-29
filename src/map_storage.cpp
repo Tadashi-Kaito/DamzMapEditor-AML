@@ -325,7 +325,8 @@ public:
                 if (!ReadInteger(value) || value != defaultSlot) return false;
                 ent.key.ownerSlot = value;
             } else if (k == "uid") {
-                if (!ReadUnsigned(ent.key.uid) || ent.key.uid == 0) return false;
+                if (!ReadUnsigned(ent.key.uid) || ent.key.uid == 0 ||
+                    ent.key.uid == UINT64_MAX) return false;
                 haveUid = true;
             } else if (k == "type") {
                 std::string type;
