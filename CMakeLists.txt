@@ -8,14 +8,20 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(IMGUI_DIR "${CMAKE_SOURCE_DIR}/third_party/imgui")
 set(AML_DIR "${CMAKE_SOURCE_DIR}/third_party/aml")
 
+file(READ "${CMAKE_SOURCE_DIR}/catalog/gta_sa_objects.csv" DAMZ_CATALOG_CSV)
+configure_file(src/catalog_embedded.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/catalog_embedded.cpp" @ONLY)
+
 add_library(DamzMapEditor64 SHARED
+    "${CMAKE_CURRENT_BINARY_DIR}/catalog_embedded.cpp"
     src/catalog.cpp
     src/map_storage.cpp
     src/editor_ui.cpp
     src/main.cpp
 )
 
-target_compile_definitions(DamzMapEditor64 PRIVATE DAMZ_EMBEDDED_CATALOG=1)\n\ntarget_include_directories(DamzMapEditor64 PRIVATE
+target_compile_definitions(DamzMapEditor64 PRIVATE DAMZ_EMBEDDED_CATALOG=1)
+
+target_include_directories(DamzMapEditor64 PRIVATE
     src
     ${AML_DIR}
 )
