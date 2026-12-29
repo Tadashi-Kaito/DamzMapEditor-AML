@@ -694,7 +694,7 @@ bool MappingNameExists(const std::string& mapsDir, const std::string& mappingNam
     bool exists = false;
     while (dirent* ent = readdir(dir)) {
         const std::string filename(ent->d_name);
-        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
+        if (!HasJsonExtension(filename)) continue;
         if (LowerAscii(filename) == target) {
             exists = true;
             break;
@@ -822,7 +822,7 @@ std::vector<int32_t> DiscoverSlotFiles(const std::string& mapsDir) {
     if (!dir) return slots;
     while (dirent* ent = readdir(dir)) {
         const std::string filename(ent->d_name);
-        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
+        if (!HasJsonExtension(filename)) continue;
         int32_t slot = -1;
         if (!LegacySlotFromFilename(ent->d_name, slot)) {
             std::string header;
