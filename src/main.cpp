@@ -91,6 +91,7 @@ struct WorldCommand {
     Vec3 rot {};
     float scale = 1.0f;
     bool snapToGround = false; // only for newly spawned catalog entries
+    Vec3 axisScale { 1.0f, 1.0f, 1.0f };
 };
 
 /*
@@ -142,6 +143,7 @@ static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset")
 static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
+constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
@@ -630,6 +632,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
                 it->pos = cmd.pos;
                 it->rot = cmd.rot;
                 it->scale = cmd.scale;
+                it->axisScale = cmd.axisScale;
                 if (positionEdited) it->snapToGround = false;
                 return;
             }
@@ -682,7 +685,7 @@ static Vec3 GetEntityPosition(void* gameEnt) {
 }
 
 static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
-                                 float scale, bool isObject) {
+                                 float scale, const Vec3& axisScale, bool isObject) {
     if (!gameEnt) return;
     auto* placeable = static_cast<PlaceableLayout*>(gameEnt);
     if (placeable->matrix) {
@@ -693,6 +696,15 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         if (g_matrixSetRotate) {
             g_matrixSetRotate(matrix, rot.x * kDegToRad,
                               rot.y * kDegToRad, rot.z * kDegToRad);
+        }
+        if (isObject) {
+            // Rebuild from rotation every update so repeated edits never compound scale.
+            const float sx = std::clamp(axisScale.x, 0.1f, 10.0f);
+            const float sy = std::clamp(axisScale.y, 0.1f, 10.0f);
+            const float sz = std::clamp(axisScale.z, 0.1f, 10.0f);
+            matrix->xx *= sx; matrix->yx *= sx; matrix->zx *= sx;
+            matrix->xy *= sy; matrix->yy *= sy; matrix->zy *= sy;
+            matrix->xz *= sz; matrix->yz *= sz; matrix->zz *= sz;
         }
         matrix->tx = tx;
         matrix->ty = ty;
@@ -870,7 +882,11 @@ static void FlushWorldCommands() {
                         gameEnt = nullptr;
                         WriteLog("WARN: CObject::CreateRwObject failed for id=%d.", c.modelId);
                     } else {
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
+                        // Use GTA's existing per-entity two-sided rendering path.
+                        // This does not alter global OpenGL culling state.
+                        entityPrefix->flags &= ~kEntityBackfaceCulledMask;
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
+                                             c.scale, c.axisScale, true);
                         g_worldAdd(gameEnt);
                         WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
@@ -890,7 +906,7 @@ static void FlushWorldCommands() {
                         // CreateCarForScript may adjust boats to their water/ground height.
                         // Preserve its final placement and only apply the editor rotation.
                         ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
-                                             c.scale, false);
+                                             c.scale, c.axisScale, false);
                         WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     } else {
@@ -915,7 +931,8 @@ static void FlushWorldCommands() {
                     gameEnt = g_populationAddPed(createPedType, static_cast<uint32_t>(c.modelId),
                                                  spawnPos, false);
                     if (gameEnt) {
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
+                                             c.scale, c.axisScale, false);
                         WriteLog("Spawned ACTOR id=%d pedType=%d createType=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, pedType, createPedType,
                                  spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
@@ -957,7 +974,7 @@ static void FlushWorldCommands() {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end() && it->second.ptr) {
                 ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
-                                     c.type == EntityType::Object);
+                                     c.axisScale, c.type == EntityType::Object);
             }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
@@ -1080,8 +1097,10 @@ static void SetupCallbacks() {
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
             for (const MapEntity& entity : g_state.entities) {
                 if (entity.key.ownerSlot == slot) {
-                    EnqueueWorldCommand({ WorldCmdType::Spawn, entity.key, entity.type,
-                                          entity.modelId, entity.pos, entity.rot, entity.scale });
+                    WorldCommand spawn { WorldCmdType::Spawn, entity.key, entity.type,
+                                         entity.modelId, entity.pos, entity.rot, entity.scale };
+                    spawn.axisScale = entity.axisScale;
+                    EnqueueWorldCommand(spawn);
                 }
             }
         } else {
@@ -1172,15 +1191,17 @@ static void SetupCallbacks() {
         ent.pos = spawnPos;
         ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
+        ent.axisScale = { 1.0f, 1.0f, 1.0f };
         g_state.entities.push_back(ent);
         ++g_state.entitiesRevision;
         SetSlotFlag(g_state.dirtySlots, ent.key.ownerSlot, true);
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.transformControlsVisible = false; // choose the final model before editing its transform
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim,
-                            ent.type, ent.modelId, ent.label, ent.source,
+        // The catalog selection is already confirmed: show transforms right away.
+        g_state.transformControlsVisible = true;
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
+                            ent.anim, ent.type, ent.modelId, ent.label, ent.source,
                             IsSlotDirty(g_state, ent.key.ownerSlot) };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Menyiapkan spawn: " + ent.label;
@@ -1188,6 +1209,7 @@ static void SetupCallbacks() {
         WorldCommand spawnCommand { WorldCmdType::Spawn, ent.key, ent.type,
                                      ent.modelId, ent.pos, ent.rot, ent.scale };
         spawnCommand.snapToGround = true;
+        spawnCommand.axisScale = ent.axisScale;
         EnqueueWorldCommand(spawnCommand);
         WriteLog("Queued spawn %s [%d] as (S%d:#%llu) near (%.1f, %.1f, %.1f).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
@@ -1206,6 +1228,7 @@ static void SetupCallbacks() {
         const Vec3 pos = selected->pos;
         const Vec3 rot = selected->rot;
         const float scale = selected->scale;
+        const Vec3 axisScale = selected->axisScale;
         const AnimMetadata anim = selected->anim;
 
         EnqueueWorldCommand({ WorldCmdType::Delete, key, selected->type, selected->modelId, {}, {}, 1.0f });
@@ -1216,9 +1239,12 @@ static void SetupCallbacks() {
         selected->pos = pos;
         selected->rot = rot;
         selected->scale = scale;
+        selected->axisScale = axisScale;
         selected->anim = anim;
-        EnqueueWorldCommand({ WorldCmdType::Spawn, key, selected->type, selected->modelId,
-                              selected->pos, selected->rot, selected->scale });
+        WorldCommand spawn { WorldCmdType::Spawn, key, selected->type, selected->modelId,
+                             selected->pos, selected->rot, selected->scale };
+        spawn.axisScale = selected->axisScale;
+        EnqueueWorldCommand(spawn);
         SetSlotFlag(g_state.dirtySlots, key.ownerSlot, true);
         g_state.lastStatus = "Beralih ke " + selected->label + " [" +
                              std::to_string(selected->modelId) + "]";
@@ -1229,7 +1255,10 @@ static void SetupCallbacks() {
 
     g_callbacks.onTransformChanged = [](const MapEntity& ent) {
         SetSlotFlag(g_state.dirtySlots, ent.key.ownerSlot, true);
-        EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
+        WorldCommand update { WorldCmdType::UpdateTransform, ent.key, ent.type,
+                              ent.modelId, ent.pos, ent.rot, ent.scale };
+        update.axisScale = ent.axisScale;
+        EnqueueWorldCommand(update);
     };
 
     g_callbacks.onTransformOk = []() {
@@ -1267,12 +1296,16 @@ static void SetupCallbacks() {
                 RestoreEntityFromBackup(*ent, original);
                 SetSlotFlag(g_state.dirtySlots, original.key.ownerSlot, original.wasDirty);
                 if (modelChanged) {
-                    EnqueueWorldCommand({ WorldCmdType::Spawn, ent->key, ent->type,
-                                          ent->modelId, ent->pos, ent->rot, ent->scale });
+                    WorldCommand spawn { WorldCmdType::Spawn, ent->key, ent->type,
+                                         ent->modelId, ent->pos, ent->rot, ent->scale };
+                    spawn.axisScale = ent->axisScale;
+                    EnqueueWorldCommand(spawn);
                 } else {
-                    EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent->key,
+                    WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
-                                          ent->rot, ent->scale });
+                                          ent->rot, ent->scale };
+                    update.axisScale = ent->axisScale;
+                    EnqueueWorldCommand(update);
                 }
             }
         }
