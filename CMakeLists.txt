@@ -15,7 +15,7 @@ add_library(DamzMapEditor64 SHARED
     src/main.cpp
 )
 
-target_include_directories(DamzMapEditor64 PRIVATE
+target_compile_definitions(DamzMapEditor64 PRIVATE DAMZ_EMBEDDED_CATALOG=1)\n\ntarget_include_directories(DamzMapEditor64 PRIVATE
     src
     ${AML_DIR}
 )
