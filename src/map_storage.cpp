@@ -290,25 +290,125 @@ private:
     size_t pos_ = 0;
 };
 
-} // namespace
 
-std::string MakeSlotPath(const std::string& mapsDir, int32_t slot) {
-    char name[64];
-    std::snprintf(name, sizeof(name), "mapping_%d.json", slot);
-    if (mapsDir.empty()) return name;
-    if (mapsDir.back() == '/') return mapsDir + name;
-    return mapsDir + "/" + name;
+std::string JoinPath(const std::string& dir, const std::string& name) {
+    if (dir.empty()) return name;
+    return dir.back() == '/' ? dir + name : dir + "/" + name;
 }
 
-bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<MapEntity>& allEntities, std::string* outError) {
-    const std::string targetPath = MakeSlotPath(mapsDir, slot);
-    const std::string tmpPath = targetPath + ".tmp";
+std::string LowerAscii(std::string value) {
+    for (char& c : value) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return value;
+}
 
+bool ReadHeaderText(const std::string& path, std::string& out) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char buffer[4096];
+    const size_t count = std::fread(buffer, 1, sizeof(buffer) - 1, f);
+    const bool okay = !std::ferror(f);
+    std::fclose(f);
+    if (!okay) return false;
+    buffer[count] = '\0';
+    out.assign(buffer, count);
+    return true;
+}
+
+bool ExtractHeaderSlot(const std::string& text, int32_t& slot) {
+    const size_t key = text.find("\"slot\"");
+    if (key == std::string::npos) return false;
+    const size_t colon = text.find(':', key + 6);
+    if (colon == std::string::npos) return false;
+    const char* begin = text.c_str() + colon + 1;
+    while (*begin && std::isspace(static_cast<unsigned char>(*begin))) ++begin;
+    char* end = nullptr;
+    errno = 0;
+    const long value = std::strtol(begin, &end, 10);
+    if (end == begin || errno == ERANGE || value < 0 || value > INT32_MAX) return false;
+    slot = static_cast<int32_t>(value);
+    return true;
+}
+
+bool ExtractHeaderName(const std::string& text, std::string& name) {
+    const size_t key = text.find("\"name\"");
+    if (key == std::string::npos) return false;
+    const size_t colon = text.find(':', key + 6);
+    if (colon == std::string::npos) return false;
+    size_t pos = colon + 1;
+    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
+    if (pos >= text.size() || text[pos++] != '"') return false;
+    name.clear();
+    while (pos < text.size()) {
+        const char ch = text[pos++];
+        if (ch == '"') return true;
+        if (ch == '\\' && pos < text.size()) {
+            const char escaped = text[pos++];
+            if (escaped == 'n') name.push_back('\n');
+            else if (escaped == 'r') name.push_back('\r');
+            else if (escaped == 't') name.push_back('\t');
+            else name.push_back(escaped);
+        } else {
+            name.push_back(ch);
+        }
+    }
+    return false;
+}
+
+bool LegacySlotFromFilename(const char* filename, int32_t& slot) {
+    int consumed = 0;
+    return std::sscanf(filename, "mapping_%d.json%n", &slot, &consumed) == 1 &&
+           consumed > 0 && filename[consumed] == '\0' && slot >= 0;
+}
+
+bool ResolveSlotFile(const std::string& mapsDir, int32_t slot,
+                     std::string& outPath, std::string* outName = nullptr) {
+    DIR* dir = opendir(mapsDir.c_str());
+    if (!dir) return false;
+    bool found = false;
+    while (dirent* ent = readdir(dir)) {
+        const std::string filename(ent->d_name);
+        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
+        int32_t candidateSlot = -1;
+        std::string candidateName;
+        const std::string candidatePath = JoinPath(mapsDir, filename);
+        if (LegacySlotFromFilename(ent->d_name, candidateSlot)) {
+            candidateName = filename.substr(0, filename.size() - 5);
+        } else {
+            std::string header;
+            if (!ReadHeaderText(candidatePath, header) || !ExtractHeaderSlot(header, candidateSlot)) continue;
+            ExtractHeaderName(header, candidateName);
+            if (candidateName.empty()) candidateName = filename.substr(0, filename.size() - 5);
+        }
+        if (candidateSlot == slot) {
+            outPath = candidatePath;
+            if (outName) *outName = candidateName;
+            found = true;
+            break;
+        }
+    }
+    closedir(dir);
+    return found;
+}
+
+bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsDir,
+                         int32_t slot, const std::string& mappingName,
+                         const std::vector<MapEntity>& allEntities,
+                         bool failIfExists, std::string* outError) {
+    if (failIfExists && ::access(targetPath.c_str(), F_OK) == 0) {
+        if (outError) *outError = "Mapping name already exists";
+        return false;
+    }
+    const std::string tmpPath = targetPath + ".tmp";
     std::ostringstream oss;
     oss.imbue(std::locale::classic());
     oss << std::setprecision(9);
     oss << "{\n";
     oss << "  \"slot\": " << slot << ",\n";
+    if (!mappingName.empty()) {
+        oss << "  \"name\": \"" << EscapeJson(mappingName) << "\",\n";
+    }
     oss << "  \"coord_space\": \"world\",\n";
     oss << "  \"entities\": [\n";
 
@@ -317,7 +417,6 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
         if (e.key.ownerSlot != slot) continue;
         if (!first) oss << ",\n";
         first = false;
-
         oss << "    {\n";
         oss << "      \"owner_slot\": " << e.key.ownerSlot << ",\n";
         oss << "      \"uid\": " << static_cast<unsigned long long>(e.key.uid) << ",\n";
@@ -335,7 +434,6 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
         }
         oss << "\n    }";
     }
-
     oss << "\n  ]\n}\n";
     const std::string payload = oss.str();
 
@@ -344,7 +442,6 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
         if (outError) *outError = "Failed to open tmp file: " + tmpPath;
         return false;
     }
-
     const size_t written = std::fwrite(payload.data(), 1, payload.size(), f);
     bool okay = written == payload.size() && std::fflush(f) == 0;
     if (okay) okay = ::fsync(::fileno(f)) == 0;
@@ -355,12 +452,24 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
         return false;
     }
 
-    if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
+    if (failIfExists) {
+        // link() is an atomic no-replace operation on the same filesystem.
+        if (::link(tmpPath.c_str(), targetPath.c_str()) != 0) {
+            const int error = errno;
+            std::remove(tmpPath.c_str());
+            if (outError) *outError = (error == EEXIST)
+                ? "Mapping name already exists"
+                : "Atomic create failed: " + std::string(std::strerror(error));
+            return false;
+        }
+        std::remove(tmpPath.c_str());
+    } else if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
         const int error = errno;
         std::remove(tmpPath.c_str());
         if (outError) *outError = "Atomic rename failed: " + std::string(std::strerror(error));
         return false;
     }
+
     const int dirFd = ::open(mapsDir.c_str(), O_RDONLY | O_DIRECTORY);
     if (dirFd >= 0) {
         ::fsync(dirFd);
@@ -369,8 +478,124 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot, const std::vector<
     return true;
 }
 
+} // namespace
+
+std::string MakeSlotPath(const std::string& mapsDir, int32_t slot) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "mapping_%d.json", slot);
+    if (mapsDir.empty()) return name;
+    if (mapsDir.back() == '/') return mapsDir + name;
+    return mapsDir + "/" + name;
+}
+
+
+std::string SanitizeMappingName(const std::string& requestedName) {
+    std::string input = requestedName;
+    const auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
+    while (!input.empty() && isSpace(static_cast<unsigned char>(input.front()))) input.erase(input.begin());
+    while (!input.empty() && isSpace(static_cast<unsigned char>(input.back()))) input.pop_back();
+    if (input.size() >= 5 && LowerAscii(input.substr(input.size() - 5)) == ".json") {
+        input.resize(input.size() - 5);
+    }
+
+    std::string out;
+    out.reserve(std::min<size_t>(input.size(), 64));
+    bool previousUnderscore = false;
+    for (unsigned char byte : input) {
+        char c = static_cast<char>(byte);
+        if (byte < 32 || c == '/' || c == '\\' || c == ':' || c == '*' ||
+            c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+            c = '_';
+        } else if (std::isspace(byte)) {
+            c = '_';
+        }
+        if (c == '_' && previousUnderscore) continue;
+        out.push_back(c);
+        previousUnderscore = c == '_';
+        if (out.size() >= 64) break;
+    }
+    while (!out.empty() && (out.back() == '_' || out.back() == '.' || out.back() == ' ')) out.pop_back();
+    while (!out.empty() && (out.front() == '_' || out.front() == '.')) out.erase(out.begin());
+    return out;
+}
+
+std::string MakeNamedSlotPath(const std::string& mapsDir, const std::string& mappingName) {
+    const std::string safeName = SanitizeMappingName(mappingName);
+    if (safeName.empty()) return {};
+    return JoinPath(mapsDir, safeName + ".json");
+}
+
+bool MappingNameExists(const std::string& mapsDir, const std::string& mappingName) {
+    const std::string safeName = SanitizeMappingName(mappingName);
+    if (safeName.empty()) return false;
+    const std::string target = LowerAscii(safeName + ".json");
+    DIR* dir = opendir(mapsDir.c_str());
+    if (!dir) return false;
+    bool exists = false;
+    while (dirent* ent = readdir(dir)) {
+        const std::string filename(ent->d_name);
+        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
+        if (LowerAscii(filename) == target) {
+            exists = true;
+            break;
+        }
+    }
+    closedir(dir);
+    return exists;
+}
+
+std::string SuggestAvailableMappingName(const std::string& mapsDir, const std::string& requestedName) {
+    const std::string base = SanitizeMappingName(requestedName);
+    if (base.empty()) return {};
+    if (!MappingNameExists(mapsDir, base)) return base;
+    for (uint32_t suffix = 1; suffix < 100000; ++suffix) {
+        const std::string candidate = base + " (" + std::to_string(suffix) + ")";
+        if (!MappingNameExists(mapsDir, candidate)) return candidate;
+    }
+    return {};
+}
+
+bool GetSlotFileInfo(const std::string& mapsDir, int32_t slot,
+                     std::string& outFilename, std::string& outMappingName) {
+    std::string path;
+    if (!ResolveSlotFile(mapsDir, slot, path, &outMappingName)) return false;
+    const size_t slash = path.find_last_of('/');
+    outFilename = slash == std::string::npos ? path : path.substr(slash + 1);
+    return true;
+}
+
+bool SaveNamedSlotAtomic(const std::string& mapsDir, int32_t slot,
+                         const std::string& mappingName,
+                         const std::vector<MapEntity>& allEntities,
+                         std::string* outError) {
+    const std::string safeName = SanitizeMappingName(mappingName);
+    if (safeName.empty()) {
+        if (outError) *outError = "Nama mapping tidak valid";
+        return false;
+    }
+    if (MappingNameExists(mapsDir, safeName)) {
+        if (outError) *outError = "Nama mapping sudah digunakan";
+        return false;
+    }
+    const std::string targetPath = MakeNamedSlotPath(mapsDir, safeName);
+    return WriteSlotFileAtomic(targetPath, mapsDir, slot, safeName, allEntities, true, outError);
+}
+
+bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot,
+                    const std::vector<MapEntity>& allEntities, std::string* outError) {
+    std::string targetPath;
+    std::string mappingName;
+    if (!ResolveSlotFile(mapsDir, slot, targetPath, &mappingName)) {
+        targetPath = MakeSlotPath(mapsDir, slot);
+        mappingName.clear();
+    }
+    return WriteSlotFileAtomic(targetPath, mapsDir, slot, mappingName, allEntities, false, outError);
+}
+
 bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<MapEntity>& inOutEntities, uint64_t* inOutNextUid, std::string* outError) {
-    const std::string path = MakeSlotPath(mapsDir, slot);
+    std::string path;
+    std::string ignoredName;
+    if (!ResolveSlotFile(mapsDir, slot, path, &ignoredName)) path = MakeSlotPath(mapsDir, slot);
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) {
         if (outError) *outError = "Slot file not found: " + path;
@@ -424,18 +649,21 @@ void UnloadSlotFromWorld(int32_t slot, std::vector<MapEntity>& inOutEntities) {
         inOutEntities.end());
 }
 
+
 std::vector<int32_t> DiscoverSlotFiles(const std::string& mapsDir) {
     std::vector<int32_t> slots;
     DIR* dir = opendir(mapsDir.c_str());
     if (!dir) return slots;
-
     while (dirent* ent = readdir(dir)) {
+        const std::string filename(ent->d_name);
+        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
         int32_t slot = -1;
-        int consumed = 0;
-        if (std::sscanf(ent->d_name, "mapping_%d.json%n", &slot, &consumed) == 1 &&
-            consumed > 0 && ent->d_name[consumed] == '\0' && slot >= 0) {
-            slots.push_back(slot);
+        if (!LegacySlotFromFilename(ent->d_name, slot)) {
+            std::string header;
+            if (!ReadHeaderText(JoinPath(mapsDir, filename), header) ||
+                !ExtractHeaderSlot(header, slot)) continue;
         }
+        if (slot >= 0) slots.push_back(slot);
     }
     closedir(dir);
     std::sort(slots.begin(), slots.end());
