@@ -454,8 +454,12 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         const ImVec2 anchor = ImGui::GetItemRectMin();
         const ImVec2 anchorMax = ImGui::GetItemRectMax();
         const float popupW = anchorMax.x - anchor.x;
-        const float popupH = std::min(260.0f * s, displayH - anchorMax.y - 12.0f);
-        ImGui::SetNextWindowPos(ImVec2(anchor.x, anchorMax.y + 4.0f), ImGuiCond_Always);
+        const float availableBelow = ImGui::GetIO().DisplaySize.y - anchorMax.y - 12.0f * s;
+        const float availableAbove = anchor.y - 12.0f * s;
+        const bool placeAbove = availableBelow < 140.0f * s && availableAbove > availableBelow;
+        const float popupH = std::max(120.0f * s, std::min(260.0f * s,
+            placeAbove ? availableAbove : availableBelow));
+        ImGui::SetNextWindowPos(ImVec2(anchor.x, placeAbove ? anchor.y - popupH - 4.0f * s : anchorMax.y + 4.0f * s), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
         ImGui::SetNextWindowBgAlpha(0.98f);
         const ImGuiWindowFlags popupFlags =
