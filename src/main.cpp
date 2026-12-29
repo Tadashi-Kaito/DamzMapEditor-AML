@@ -1607,6 +1607,7 @@ static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
                 // scrolling and button interactions.
                 state.route = TouchFingerState::Route::GameHandoff;
                 cancelEditorGesture = true;
+                if (g_editorPointerFinger == fingerId) g_editorPointerFinger = -1;
                 startX = state.startX;
                 startY = state.startY;
             }
@@ -1631,7 +1632,6 @@ static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
     if (cancelEditorGesture) {
         // Releasing outside the viewport prevents a swipe from accidentally
         // activating the button where the finger originally landed.
-        QueueImGuiTouch(0, -10000.0f, -10000.0f);
         QueueImGuiTouch(1, -10000.0f, -10000.0f);
     }
 
