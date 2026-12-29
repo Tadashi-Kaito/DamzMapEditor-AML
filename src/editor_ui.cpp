@@ -96,7 +96,7 @@ static void AppendMappingCharacter(EditorState& state, char value) {
     const size_t length = std::strlen(state.newMappingName);
     if (length + 1 >= sizeof(state.newMappingName)) return;
     state.newMappingName[length] = value;
-    state.newMappingName[length + 1] = '\\0';
+    state.newMappingName[length + 1] = '\0';
 }
 
 static void BackspaceMappingName(EditorState& state) {
@@ -109,7 +109,7 @@ static void BackspaceMappingName(EditorState& state) {
            (static_cast<unsigned char>(state.newMappingName[start]) & 0xC0u) == 0x80u) {
         --start;
     }
-    state.newMappingName[start] = '\\0';
+    state.newMappingName[start] = '\0';
 }
 
 static void DrawMappingCharacterRow(EditorState& state, const char* keys,
@@ -130,7 +130,7 @@ static void DrawMappingCharacterRow(EditorState& state, const char* keys,
     for (int i = 0; i < count; ++i) {
         if (i > 0) ImGui::SameLine(0.0f, gap);
         const char raw = keys[i];
-        char label[2] = { raw, '\\0' };
+        char label[2] = { raw, '\0' };
         if (raw >= 'a' && raw <= 'z' && state.mappingKeyboardShift) {
             label[0] = static_cast<char>(raw - 'a' + 'A');
         }
@@ -162,7 +162,7 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
     const char* tail = "zxcvbnm";
     for (int i = 0; i < 7; ++i) {
         ImGui::SameLine(0.0f, gap);
-        char label[2] = { tail[i], '\\0' };
+        char label[2] = { tail[i], '\0' };
         if (state.mappingKeyboardShift) label[0] = static_cast<char>(tail[i] - 'a' + 'A');
         if (ImGui::Button(label, ImVec2(unit, keyHeight))) {
             AppendMappingCharacter(state, label[0]);
@@ -183,7 +183,7 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
     if (ImGui::Button("-", ImVec2(bottomUnit, keyHeight))) AppendMappingCharacter(state, '-');
     ImGui::SameLine(0.0f, gap);
     if (ImGui::Button("BERSIHKAN", ImVec2(bottomUnit * 3.0f, keyHeight))) {
-        state.newMappingName[0] = '\\0';
+        state.newMappingName[0] = '\0';
     }
     ImGui::PopID();
 }
