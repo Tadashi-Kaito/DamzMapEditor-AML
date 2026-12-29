@@ -92,6 +92,7 @@ struct WorldCommand {
     float scale = 1.0f;
     bool snapToGround = false; // only for newly spawned catalog entries
     Vec3 axisScale { 1.0f, 1.0f, 1.0f };
+    uint16_t modelLoadAttempts = 0; // actor spawn waits for its streamed model
 };
 
 /*
@@ -124,6 +125,17 @@ struct PoolLayout {
     uint8_t ownsArrays;
     uint8_t dealWithNoMemory;
 };
+struct StreamingInfoLayout {
+    int16_t nextIndex;
+    int16_t prevIndex;
+    int16_t nextModelOnCd;
+    uint8_t flags;
+    uint8_t image;
+    uint32_t cdPosn;
+    uint32_t cdSize;
+    uint8_t status;
+    uint8_t reserved[3];
+};
 struct EntityPrefixLayout {
     PlaceableLayout placeable;
     void* rwObject;
@@ -141,6 +153,8 @@ static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEnt
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
 static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset");
 static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
+static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
+static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
@@ -195,6 +209,7 @@ static void** g_vehiclePoolGlobal = nullptr;
 static void** g_pedPoolGlobal = nullptr;
 static void** g_pedIntelligencePoolGlobal = nullptr;
 static void** g_taskPoolGlobal = nullptr;
+static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -736,6 +751,13 @@ static int32_t CountPoolFreeSlots(void** poolGlobal) {
     return freeSlots;
 }
 
+static bool IsStreamingModelLoaded(int32_t modelId) {
+    // GTA SA 2.10 CStreamingInfo: status byte at +0x10, 0=not loaded, 1=loaded.
+    constexpr int32_t kMaxModelInfoId = 20000;
+    if (!g_streamingInfoArray || modelId < 0 || modelId >= kMaxModelInfoId) return false;
+    return g_streamingInfoArray[modelId].status == 1;
+}
+
 static bool DestroyGameEntity(const LiveEntity& live) {
     if (!live.ptr) return true;
 
@@ -812,7 +834,7 @@ static void FlushWorldCommands() {
                     g_createCarForScript && g_isVehiclePointerValid && g_vehiclePoolGlobal) ||
                 (c.type == EntityType::Actor &&
                     g_populationAddPed && g_isPedPointerValid && g_pedPoolGlobal &&
-                    g_pedIntelligencePoolGlobal && g_taskPoolGlobal);
+                    g_pedIntelligencePoolGlobal && g_taskPoolGlobal && g_streamingInfoArray);
             if (!streamingHooksReady || !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
                     ? "hook streaming model tidak lengkap"
@@ -848,8 +870,39 @@ static void FlushWorldCommands() {
                 continue;
             }
 
-            g_requestModel(c.modelId, kStreamingRequestFlags);
+            // Ped constructors dereference their model info/RW clump immediately.
+            // Request with priority, then wait across game ticks until CStreamingInfo
+            // reports STRINFO_LOADED before entering CPopulation::AddPed.
+            constexpr int kActorPriorityRequestFlag = 0x10;
+            g_requestModel(c.modelId, c.type == EntityType::Actor
+                ? kActorPriorityRequestFlag : kStreamingRequestFlags);
             g_loadAllModels(false);
+
+            if (c.type == EntityType::Actor && !IsStreamingModelLoaded(c.modelId)) {
+                constexpr uint16_t kActorModelLoadRetryLimit = 120;
+                if (c.modelLoadAttempts < kActorModelLoadRetryLimit) {
+                    WorldCommand retry = c;
+                    ++retry.modelLoadAttempts;
+                    {
+                        std::lock_guard<std::mutex> queueLock(g_worldCmdMutex);
+                        g_worldCmdQueue.push_back(retry);
+                    }
+                    if (retry.modelLoadAttempts == 1 || retry.modelLoadAttempts % 30 == 0) {
+                        WriteLog("Actor model %d not loaded yet (stream status=%u, attempt=%u); spawn deferred.",
+                                 c.modelId, g_streamingInfoArray ?
+                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u,
+                                 static_cast<unsigned>(retry.modelLoadAttempts));
+                    }
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = "Memuat model aktor " + std::to_string(c.modelId) + "...";
+                    continue;
+                }
+                WriteLog("ERROR: actor model %d did not reach STRINFO_LOADED after %u attempts; spawn canceled.",
+                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts));
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = "Model aktor gagal dimuat; spawn dibatalkan demi keamanan.";
+                continue;
+            }
 
             Vec3 spawnPos = c.pos;
             if (c.snapToGround && g_findGroundZ) {
@@ -1741,12 +1794,14 @@ ON_MOD_LOAD() {
         g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
         g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
         g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
+        g_streamingInfoArray = reinterpret_cast<const StreamingInfoLayout*>(
+            aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE"));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -1766,6 +1821,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_pedPoolGlobal),
                  reinterpret_cast<void*>(g_pedIntelligencePoolGlobal),
                  reinterpret_cast<void*>(g_taskPoolGlobal),
+                 reinterpret_cast<const void*>(g_streamingInfoArray),
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_updateRwFrame));
 
