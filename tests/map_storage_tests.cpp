@@ -116,20 +116,20 @@ int main() {
 
     {
         std::ofstream incomplete(MakeSlotPath(mapsDir, 9), std::ios::binary | std::ios::trunc);
-        incomplete << "{\\"slot\\":9,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"object\\",\\"pos\\":[0,0,0],\\"rot\\":[0,0,0]}]}";
+        incomplete << R"json({"slot":9,"coord_space":"world","entities":[{"uid":1,"type":"object","pos":[0,0,0],"rot":[0,0,0]}]})json";
     }
     Check(!LoadSlotIntoWorld(mapsDir, 9, loaded, &nextUid, &error),
           "entity without model_id is rejected");
     Check(loaded.size() == before, "missing required entity field does not mutate loaded world");
     {
         std::ofstream invalidAnim(MakeSlotPath(mapsDir, 10), std::ios::binary | std::ios::trunc);
-        invalidAnim << "{\\"slot\\":10,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"actor\\",\\"model_id\\":280,\\"pos\\":[0,0,0],\\"rot\\":[0,0,0],\\"anim\\":{\\"dict\\":false}}]}";
+        invalidAnim << R"json({"slot":10,"coord_space":"world","entities":[{"uid":1,"type":"actor","model_id":280,"pos":[0,0,0],"rot":[0,0,0],"anim":{"dict":false}}]})json";
     }
     Check(!LoadSlotIntoWorld(mapsDir, 10, loaded, &nextUid, &error),
           "actor animation fields with wrong JSON types are rejected");
     {
         std::ofstream legacyScale(MakeSlotPath(mapsDir, 11), std::ios::binary | std::ios::trunc);
-        legacyScale << "{\\"slot\\":11,\\"coord_space\\":\\"world\\",\\"entities\\":[{\\"uid\\":1,\\"type\\":\\"object\\",\\"model_id\\":1225,\\"pos\\":[0,0,0],\\"rot\\":[0,0,0]}]}";
+        legacyScale << R"json({"slot":11,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"pos":[0,0,0],"rot":[0,0,0]}]})json";
     }
     Check(LoadSlotIntoWorld(mapsDir, 11, loaded, &nextUid, &error),
           "older mapping entities without optional scale remain compatible");
