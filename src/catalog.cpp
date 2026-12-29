@@ -47,7 +47,7 @@ void EntityCatalog::LoadBuiltInDefaults() {
     entries_.clear();
 
     // Full stock object model IDs are loaded from catalog/gta_sa_objects.csv.
-    // These entries keep actors and land vehicles available even without that file.
+    // These entries keep a small actor fallback available even without the embedded catalog.
     entries_.push_back({ EntityType::Actor, 0, "CJ (player)", "Ped", "sa_stock", VehicleClass::Land, "player", "" });
     entries_.push_back({ EntityType::Actor, 280, "LSPD Officer", "Police", "sa_stock", VehicleClass::Land, "cop", "" });
     entries_.push_back({ EntityType::Actor, 287, "Army Soldier", "Military", "sa_stock", VehicleClass::Land, "army", "" });
