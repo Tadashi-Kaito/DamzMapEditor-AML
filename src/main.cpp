@@ -64,6 +64,8 @@ enum class WorldCmdType {
 struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    void* rwObject = nullptr;
 };
 
 struct WorldCommand {
@@ -99,9 +101,18 @@ struct PlaceableLayout {
     SimpleTransformLayout transform;
     MatrixLayout* matrix;
 };
+struct EntityPrefixLayout {
+    PlaceableLayout placeable;
+    void* rwObject;
+    uint64_t flags;
+    uint16_t randomSeed;
+    int16_t modelIndex;
+};
 static_assert(offsetof(PlaceableLayout, transform) == 8, "Unexpected CPlaceable transform offset");
 static_assert(offsetof(PlaceableLayout, matrix) == 24, "Unexpected CPlaceable matrix offset");
 static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation offset");
+static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
+static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 
@@ -326,6 +337,14 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     if (!isValid) return false;
     if (!isValid(live.ptr)) return true;
 
+    // Pool slots can be reused after the game removes an entity externally.
+    // Match both model ID and (when present) its RenderWare object before
+    // touching the pointer, so a reused slot is never deleted by this editor.
+    const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
+    if (entityPrefix->modelIndex != live.modelId) return true;
+    if (live.rwObject && entityPrefix->rwObject &&
+        entityPrefix->rwObject != live.rwObject) return true;
+
     if (!g_worldRemove || !g_worldRemoveRefs) return false;
     void** vtable = *reinterpret_cast<void***>(live.ptr);
     if (!vtable || !vtable[1]) return false;
@@ -476,7 +495,9 @@ static void FlushWorldCommands() {
             }
 
             if (gameEnt) {
-                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type };
+                const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
+                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, c.modelId,
+                                                     entityPrefix->rwObject };
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
