@@ -801,17 +801,6 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
 }
 
-static int32_t CountPoolFreeSlots(void** poolGlobal) {
-    if (!poolGlobal || !*poolGlobal) return -1;
-    const auto* pool = static_cast<const PoolLayout*>(*poolGlobal);
-    if (!pool->flags || pool->size < 0 || pool->size > 4096) return -1;
-    int32_t freeSlots = 0;
-    for (int32_t i = 0; i < pool->size; ++i) {
-        if ((pool->flags[i] & 0x80u) != 0) ++freeSlots;
-    }
-    return freeSlots;
-}
-
 static bool IsStreamingModelLoaded(int32_t modelId) {
     // GTA SA 2.10 CStreamingInfo: status byte at +0x10, 0=not loaded, 1=loaded.
     constexpr int32_t kMaxModelInfoId = 20000;
@@ -920,17 +909,12 @@ static void FlushWorldCommands() {
             // Delete/reference-removal hooks are only needed when deleting an
             // existing live entity. Do not block first-time spawns on them.
             const bool commonHooksReady = g_updateRwFrame != nullptr;
+            // Creation functions own their pool allocation. Pointer validators and
+            // pool globals are for safe cleanup/diagnostics, not first-time creation.
             const bool typeHooksReady =
-                (c.type == EntityType::Object &&
-                    g_worldAdd && g_cobjectCreate && g_isObjectPointerValid && g_objectPoolGlobal) ||
-                (c.type == EntityType::Vehicle &&
-                    g_createCarForScript && g_isVehiclePointerValid && g_vehiclePoolGlobal) ||
-                // CPopulation::AddPed owns ped-intelligence/task allocation.
-                // Do not gate spawning on auxiliary pool globals: their concrete
-                // pool layouts differ across game builds and are not needed here.
-                (c.type == EntityType::Actor &&
-                    g_populationAddPed && g_isPedPointerValid &&
-                    g_streamingInfoArray);
+                (c.type == EntityType::Object && g_worldAdd && g_cobjectCreate) ||
+                (c.type == EntityType::Vehicle && g_createCarForScript) ||
+                (c.type == EntityType::Actor && g_populationAddPed);
             if (!streamingHooksReady || !specialActorDataReady ||
                 !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
@@ -953,33 +937,10 @@ static void FlushWorldCommands() {
                 continue;
             }
 
-            // Do not set the global mission-required flag. The entity's own
-            // model reference keeps it resident, then the streaming system may
-            // evict it normally after the final entity is destroyed.
-            void** poolGlobal = c.type == EntityType::Object ? g_objectPoolGlobal
-                : (c.type == EntityType::Vehicle ? g_vehiclePoolGlobal : g_pedPoolGlobal);
-            // Object and vehicle pools are checked here because their creation
-            // paths allocate directly from those pools. CPopulation::AddPed owns
-            // ped-pool allocation and validation internally; do not dereference
-            // CPools::ms_pPedPool from this plugin (layout differs by game build).
-            if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE preflight-ok model=%d pool-check=delegated-to-CPopulation.",
-                         c.modelId);
-            } else {
-                const int32_t freePoolSlots = CountPoolFreeSlots(poolGlobal);
-                if (freePoolSlots <= 0) {
-                    WriteLog("WARN: spawn pool unavailable/full for type=%d model=%d freeSlots=%d.",
-                             static_cast<int>(c.type), c.modelId, freePoolSlots);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    if (g_state.hasSelection && g_state.selectedKey == c.key)
-                        g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = freePoolSlots == 0
-                        ? "Pool game penuh; spawn dibatalkan agar tidak crash."
-                        : "Pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
-                    continue;
-                }
-            }
-
+            // Pool allocation is delegated to CObject::Create,
+            // CCarCtrl::CreateCarForScript and CPopulation::AddPed. Avoid reading
+            // private CPools arrays here: stale pool layouts can incorrectly report
+            // zero capacity and block every spawn on a device build.
             int effectiveModelId = c.modelId;
             int specialSlot = -1;
             if (c.type == EntityType::Actor && specialActor) {
