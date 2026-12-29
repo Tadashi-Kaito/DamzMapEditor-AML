@@ -8,6 +8,10 @@
 #include <sstream>
 
 namespace damz::mapedit {
+
+#if defined(DAMZ_EMBEDDED_CATALOG)
+extern const char* DamzGetEmbeddedCatalogCsv();
+#endif
 namespace {
 
 std::string ToLower(std::string value) {
@@ -50,11 +54,6 @@ void EntityCatalog::LoadBuiltInDefaults() {
     entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land, "grove", "" });
     entries_.push_back({ EntityType::Actor, 17, "Business Suit", "Civilian", "sa_stock", VehicleClass::Land, "business", "" });
 
-    entries_.push_back({ EntityType::Vehicle, 411, "Infernus", "Sports", "sa_stock", VehicleClass::Land, "infernus", "" });
-    entries_.push_back({ EntityType::Vehicle, 560, "Sultan", "Sedan", "sa_stock", VehicleClass::Land, "sultan", "" });
-    entries_.push_back({ EntityType::Vehicle, 596, "Police LS", "Emergency", "sa_stock", VehicleClass::Land, "copcarla", "" });
-    entries_.push_back({ EntityType::Vehicle, 522, "NRG-500", "Bike", "sa_stock", VehicleClass::Land, "nrg500", "" });
-    entries_.push_back({ EntityType::Vehicle, 422, "Bobcat", "Utility", "sa_stock", VehicleClass::Land, "bobcat", "" });
 }
 
 bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
@@ -81,6 +80,10 @@ bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
     std::fclose(file);
     if (!readOkay) return false;
 
+    return LoadCatalogText(content);
+}
+
+bool EntityCatalog::LoadCatalogText(const std::string& content) {
     std::istringstream input(content);
     std::string line;
     size_t added = 0;
@@ -139,6 +142,15 @@ bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
         ++added;
     }
     return added > 0;
+}
+
+bool EntityCatalog::LoadEmbeddedStockCatalog() {
+#if defined(DAMZ_EMBEDDED_CATALOG)
+    const char* csv = DamzGetEmbeddedCatalogCsv();
+    return csv && LoadCatalogText(csv);
+#else
+    return false;
+#endif
 }
 
 std::vector<std::string> EntityCatalog::Categories(int32_t typeFilter) const {
