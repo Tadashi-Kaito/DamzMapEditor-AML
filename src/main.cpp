@@ -214,10 +214,19 @@ static void FlushWorldCommands() {
                 g_liveEntities.erase(it);
             }
 
-            if (g_requestModel && g_loadAllModels) {
-                g_requestModel(c.modelId, kStreamingKeepInMemory);
-                g_loadAllModels(false);
+            // A catalog tap must create a visible in-world entity, not only
+            // append a metadata entry. Abort cleanly when required game hooks
+            // are unavailable so the UI can report the actual failure.
+            if (!g_requestModel || !g_loadAllModels) {
+                WriteLog("WARN: model streaming symbols unavailable; cannot spawn model id=%d.", c.modelId);
+                {
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = "Gagal memuat model: hook streaming tidak tersedia";
+                }
+                continue;
             }
+            g_requestModel(c.modelId, kStreamingKeepInMemory);
+            g_loadAllModels(false);
 
             Vec3 spawnPos = c.pos;
             if (g_findGroundZ) {
@@ -234,18 +243,21 @@ static void FlushWorldCommands() {
                 } else if (g_cobjectCreateSimple) {
                     gameEnt = g_cobjectCreateSimple(c.modelId);
                 }
-                if (gameEnt) {
+                if (gameEnt && g_worldAdd) {
                     ApplyEntityTransform(gameEnt, spawnPos, c.rot);
-                    if (g_worldAdd) g_worldAdd(gameEnt);
+                    g_worldAdd(gameEnt);
                     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
                     WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                              c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                 } else {
-                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p createSimple=%p worldAdd=%p)",
+                    WriteLog("WARN: Failed to add OBJECT id=%d (create=%p createSimple=%p worldAdd=%p)",
                              c.modelId,
                              reinterpret_cast<void*>(g_cobjectCreate),
                              reinterpret_cast<void*>(g_cobjectCreateSimple),
                              reinterpret_cast<void*>(g_worldAdd));
+                    gameEnt = nullptr;
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = "Objek gagal muncul di dunia game (hook tidak tersedia)";
                 }
             } else if (c.type == EntityType::Vehicle) {
                 if (g_createCarForScript) {
@@ -275,6 +287,13 @@ static void FlushWorldCommands() {
                         break;
                     }
                 }
+                g_state.lastStatus = "Objek berhasil dimunculkan: " + std::to_string(c.modelId);
+            } else if (c.type == EntityType::Actor) {
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = "Spawn ped belum didukung; model actor belum dimunculkan";
+            } else if (c.type == EntityType::Vehicle) {
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
             }
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
