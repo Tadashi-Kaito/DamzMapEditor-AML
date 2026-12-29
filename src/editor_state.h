@@ -90,6 +90,21 @@ struct TransformBackup {
     std::string source = "sa_stock";
 };
 
+inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& backup) {
+    const bool modelChanged = entity.type != backup.type ||
+                              entity.modelId != backup.modelId ||
+                              entity.source != backup.source;
+    entity.type = backup.type;
+    entity.modelId = backup.modelId;
+    entity.label = backup.label;
+    entity.source = backup.source;
+    entity.pos = backup.pos;
+    entity.rot = backup.rot;
+    entity.scale = backup.scale;
+    entity.anim = backup.anim;
+    return modelChanged;
+}
+
 struct MapSlotInfo {
     int32_t slot = 0;
     std::string filename;
