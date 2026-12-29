@@ -149,6 +149,10 @@ int main() {
     namedLoaded[0].pos.x = 99.0f;
     Check(SaveSlotAtomic(mapsDir, 3, namedLoaded, &error),
           "regular save updates original named file");
+    size_t namedEntityCount = 0;
+    Check(GetSlotEntityCount(mapsDir, 3, namedEntityCount, &error) &&
+          namedEntityCount == 1,
+          "read entity count from an unloaded named mapping file");
     Check(::access((MakeSlotPath(mapsDir, 3)).c_str(), F_OK) != 0,
           "saving named slot does not create legacy slot filename");
 
