@@ -142,8 +142,7 @@ static void WriteLog(const char* fmt, ...) {
     localtime_r(&now, &tmBuf);
     char ts[32];
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
-    std::fprintf(f, "[%s] %s
-", ts, msg);
+    std::fprintf(f, "[%s] %s\\n", ts, msg);
     std::fclose(f);
 }
 
