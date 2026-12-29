@@ -658,7 +658,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     static bool categoryPickerOpen = false;
     static TouchScrollState categoryTouchScroll;
     if (state.catalogTypeFilter == 2) {
-        // Actor-only gender filter: male models, female models, and special peds.
+        // Actor-only gender filter can be combined with the normal category picker.
         const float genderGap = ImGui::GetStyle().ItemSpacing.x;
         const float genderW = (ImGui::GetContentRegionAvail().x - genderGap * 3.0f) / 4.0f;
         if (DrawSegTab("Semua", state.actorGenderFilter == 0, state.uiOpacity, tabH, genderW))
@@ -672,61 +672,57 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         ImGui::SameLine(0.0f, genderGap);
         if (DrawSegTab("Spesial", state.actorGenderFilter == 3, state.uiOpacity, tabH, genderW))
             state.actorGenderFilter = 3;
-    } else {
-        ImGui::SetNextItemWidth(-1.0f);
-        const char* categoryPreview = state.catalogCategoryFilter[0]
-            ? state.catalogCategoryFilter : "Semua kategori";
-        if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
-            categoryPickerOpen = !categoryPickerOpen;
-            categoryTouchScroll = TouchScrollState{};
-        }
-    
-        // A dedicated overlay window replaces ImGui's native combo popup. This
-        // gives the category list the same finger-drag scrolling as other panels
-        // and removes the Android scrollbar entirely.
-        if (categoryPickerOpen) {
-            const ImVec2 anchor = ImGui::GetItemRectMin();
-            const ImVec2 anchorMax = ImGui::GetItemRectMax();
-            const float popupW = anchorMax.x - anchor.x;
-            const float availableBelow = ImGui::GetIO().DisplaySize.y - anchorMax.y - 12.0f * s;
-            const float availableAbove = anchor.y - 12.0f * s;
-            const bool placeAbove = availableBelow < 140.0f * s && availableAbove > availableBelow;
-            const float popupH = std::max(120.0f * s, std::min(260.0f * s,
-                placeAbove ? availableAbove : availableBelow));
-            ImGui::SetNextWindowPos(ImVec2(anchor.x, placeAbove ? anchor.y - popupH - 4.0f * s : anchorMax.y + 4.0f * s), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
-            ImGui::SetNextWindowBgAlpha(0.98f);
-            const ImGuiWindowFlags popupFlags =
-                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-            if (ImGui::Begin("##DamzCategoryPicker", &categoryPickerOpen, popupFlags)) {
-                TouchBeginChild("##DamzCategoryPickerList", ImVec2(0, 0), false,
-                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-                const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
-                ImGui::BeginDisabled(categorySwipeActive);
-                const bool allSelected = state.catalogCategoryFilter[0] == '\0';
-                if (TouchSelectable("Semua kategori", allSelected, 0, ImVec2(0, btnH))) {
-                    state.catalogCategoryFilter[0] = '\0';
+    }
+
+    ImGui::SetNextItemWidth(-1.0f);
+    const char* categoryPreview = state.catalogCategoryFilter[0]
+        ? state.catalogCategoryFilter : "Semua kategori";
+    if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
+        categoryPickerOpen = !categoryPickerOpen;
+        categoryTouchScroll = TouchScrollState{};
+    }
+
+    // Dedicated touch-friendly category popup.
+    if (categoryPickerOpen) {
+        const ImVec2 anchor = ImGui::GetItemRectMin();
+        const ImVec2 anchorMax = ImGui::GetItemRectMax();
+        const float popupW = anchorMax.x - anchor.x;
+        const float availableBelow = ImGui::GetIO().DisplaySize.y - anchorMax.y - 12.0f * s;
+        const float availableAbove = anchor.y - 12.0f * s;
+        const bool placeAbove = availableBelow < 140.0f * s && availableAbove > availableBelow;
+        const float popupH = std::max(120.0f * s, std::min(260.0f * s,
+            placeAbove ? availableAbove : availableBelow));
+        ImGui::SetNextWindowPos(ImVec2(anchor.x, placeAbove ? anchor.y - popupH - 4.0f * s : anchorMax.y + 4.0f * s), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.98f);
+        const ImGuiWindowFlags popupFlags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (ImGui::Begin("##DamzCategoryPicker", &categoryPickerOpen, popupFlags)) {
+            TouchBeginChild("##DamzCategoryPickerList", ImVec2(0, 0), false,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
+            ImGui::BeginDisabled(categorySwipeActive);
+            const bool allSelected = state.catalogCategoryFilter[0] == '\0';
+            if (TouchSelectable("Semua kategori", allSelected, 0, ImVec2(0, btnH))) {
+                state.catalogCategoryFilter[0] = '\0';
+                state.searchQuery[0] = '\0';
+                categoryPickerOpen = false;
+            }
+            for (const std::string& category : cache.categories) {
+                const bool selected = category == state.catalogCategoryFilter;
+                if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
+                    std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
+                                  "%s", category.c_str());
                     state.searchQuery[0] = '\0';
                     categoryPickerOpen = false;
                 }
-                for (const std::string& category : cache.categories) {
-                    const bool selected = category == state.catalogCategoryFilter;
-                    if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
-                        std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
-                                      "%s", category.c_str());
-                        // Start a clean category list; an old search term must not hide every model.
-                        state.searchQuery[0] = '\0';
-                        categoryPickerOpen = false;
-                    }
-                }
-                ImGui::EndDisabled();
-                ImGui::EndChild();
             }
-            ImGui::End();
+            ImGui::EndDisabled();
+            ImGui::EndChild();
         }
-    
+        ImGui::End();
     }
 
     const std::string selectedCategory(state.catalogCategoryFilter);
@@ -754,91 +750,36 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
 
     const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
-    if (state.selectedCatalogIndex >= 0 &&
-        static_cast<size_t>(state.selectedCatalogIndex) >= catalog.All().size()) {
-        state.selectedCatalogIndex = -1;
-    }
-    ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
+    state.selectedCatalogIndex = -1;
+    ImGui::TextDisabled("%zu model tersedia dalam filter ini.", cache.indices.size());
     if (!canSpawn) {
-        ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
+        ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk membuka pratinjau objek.");
     }
+
     if (cache.indices.empty()) {
-        ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
-        if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 34.0f * s))) {
-            state.catalogCategoryFilter[0] = '\0';
-            state.searchQuery[0] = '\0';
-            cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
-            cache.query.clear();
-            cache.category.clear();
-        }
-    }
-    // Keep the confirmation controls above the scrollable list. A zero-height
-    // child consumes all remaining space, so putting OKE after it clipped the
-    // confirmation button off-screen on mobile aspect ratios.
-    const CatalogEntry* selectedEntry = nullptr;
-    if (state.selectedCatalogIndex >= 0 &&
-        static_cast<size_t>(state.selectedCatalogIndex) < catalog.All().size()) {
-        selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
-    }
-    ImGui::Separator();
-    const char* selectedKind = "ITEM";
-    const char* confirmLabel = "SPAWN ITEM";
-    if (selectedEntry) {
-        switch (selectedEntry->type) {
-            case EntityType::Actor:
-                selectedKind = "AKTOR";
-                confirmLabel = "SPAWN AKTOR";
-                break;
-            case EntityType::Vehicle:
-                selectedKind = "KENDARAAN";
-                confirmLabel = "SPAWN KENDARAAN";
-                break;
-            case EntityType::Object:
-            default:
-                selectedKind = "OBJEK";
-                confirmLabel = "SPAWN OBJEK";
-                break;
-        }
-        ImGui::TextColored(kAccent, "%s DIPILIH", selectedKind);
-        ImGui::TextDisabled("[%s %d] %s",
-                            selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
-                            selectedEntry->modelId, selectedEntry->name.c_str());
+        ImGui::Spacing();
+        ImGui::TextWrapped("Kategori ini belum memiliki objek yang cocok. Pilih kategori lain atau ubah pencarian.");
     } else {
-        ImGui::TextDisabled("Pilih item, lalu spawn langsung ke dunia game.");
+        const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "KATEGORI TERPILIH");
+        ImGui::TextWrapped("%s", state.catalogCategoryFilter[0]
+            ? state.catalogCategoryFilter : "Semua kategori");
+        ImGui::TextDisabled("Contoh model pertama: [%d] %s",
+                            firstEntry.modelId, firstEntry.name.c_str());
+        ImGui::TextWrapped("Tekan PILIH untuk memunculkan model pertama di dunia game. Gunakan SEBELUMNYA dan BERIKUTNYA untuk menelusuri model dalam kategori ini.");
     }
-    ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
-    if (TouchButton(confirmLabel, ImVec2(-1.0f, 38.0f * s))) {
-        cb.onSpawnEntity(*selectedEntry);
-        state.selectedCatalogIndex = -1;
+
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!canSpawn || cache.indices.empty() || !cb.onSpawnEntity);
+    if (TouchButton("PILIH", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onSpawnEntity && !cache.indices.empty()) {
+        cb.onSpawnEntity(catalog.All()[cache.indices.front()]);
     }
     ImGui::EndDisabled();
 
-    ImGui::Separator();
-    static TouchScrollState catalogTouchScroll;
-    TouchBeginChild("##cat_list", ImVec2(0, 0), false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const bool catalogSwipeActive = ApplyTouchDragScroll(catalogTouchScroll);
-    ImGui::BeginDisabled(catalogSwipeActive);
+    ImGui::TextDisabled("Setelah menemukan model, tekan PILIH lagi pada pratinjau untuk masuk ke menu penggerak objek.");
 
-    // Clip rows so a 9,000+ model catalog never creates thousands of widgets per frame.
-    ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(cache.indices.size()), btnH);
-    while (clipper.Step()) {
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const CatalogEntry& entry = catalog.All()[cache.indices[static_cast<size_t>(row)]];
-            char label[224];
-            const char* typeTag = entry.type == EntityType::Object ? "OBJ" : EntityTag(entry);
-            std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%d",
-                          typeTag, entry.modelId, entry.name.c_str(), row);
-            const int catalogIndex = static_cast<int>(cache.indices[static_cast<size_t>(row)]);
-            const bool selected = state.selectedCatalogIndex == catalogIndex;
-            if (TouchSelectable(label, selected, 0, ImVec2(0.0f, btnH))) {
-                state.selectedCatalogIndex = catalogIndex;
-            }
-        }
-    }
-    ImGui::EndDisabled();
-    ImGui::EndChild();
 }
 
 static void DrawEditTab(EditorState& state, float s) {
