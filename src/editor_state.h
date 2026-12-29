@@ -153,6 +153,7 @@ struct EditorState {
 
     // Selection & transform focus mode
     bool hasSelection = false;
+    bool transformControlsVisible = false; // false: choose model with -/+; true: edit transform
     EntityKey selectedKey {};
     TransformBackup backup {};
 
