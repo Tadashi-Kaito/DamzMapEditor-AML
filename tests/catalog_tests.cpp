@@ -22,6 +22,8 @@ void Check(bool condition, const char* message) {
 int main() {
     EntityCatalog catalog;
     catalog.LoadBuiltInDefaults();
+    Check(catalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
+          "load bundled stock object categories");
 
     const auto all = catalog.Filter(0, "");
     Check(all.size() == catalog.All().size(), "empty query returns the full built-in catalog");
@@ -30,17 +32,17 @@ int main() {
     const auto actors = catalog.Filter(2, "");
     const auto vehicles = catalog.Filter(3, "");
     Check(!objects.empty() && !actors.empty() && !vehicles.empty(),
-          "all three entity categories have built-in entries");
+          "all three entity categories are present after loading the stock object data");
 
     for (const CatalogEntry& entry : vehicles) {
         Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
               "built-in vehicle catalog contains land vehicles only");
     }
 
-    const auto byName = catalog.Filter(0, "infernus");
+    const auto byName = catalog.Filter(3, "infernus");
     Check(byName.size() == 1 && byName[0].modelId == 411,
           "catalog search is case-insensitive");
-    const auto byId = catalog.Filter(0, "596");
+    const auto byId = catalog.Filter(3, "596");
     Check(byId.size() == 1 && byId[0].name == "Police LS",
           "catalog search matches model IDs");
 
