@@ -412,8 +412,14 @@ void DrawMapEditorUi(EditorState& state,
 
     // Tall Right Rail (vertical slim panel sliding from right edge)
     if (state.railSlideProgress > 0.02f) {
-        const float railW = std::clamp(displayW * 0.34f * (s / 1.25f), 280.0f, displayW * 0.65f);
-        const float railH = displayH - 20.0f;
+        const float defaultRailW = std::clamp(displayW * 0.34f * (s / 1.25f), 280.0f, displayW * 0.65f);
+        const float railW = state.railWidth > 0.0f
+            ? std::clamp(state.railWidth, 260.0f, displayW * 0.85f)
+            : defaultRailW;
+        const float defaultRailH = displayH - 20.0f;
+        const float railH = state.railHeight > 0.0f
+            ? std::clamp(state.railHeight, std::min(300.0f, defaultRailH), defaultRailH)
+            : defaultRailH;
         const float xPos = displayW - (railW + 10.0f) * state.railSlideProgress;
 
         ImGui::SetNextWindowPos(ImVec2(xPos, 10.0f), ImGuiCond_Always);
@@ -445,6 +451,32 @@ void DrawMapEditorUi(EditorState& state,
                 DrawCatalogTab(state, catalog, callbacks, s);
             } else {
                 DrawEditTab(state, s);
+            }
+
+            // Bottom-left corner grip: drag left/right to change panel width
+            // and up/down to change panel height. The rail remains anchored
+            // to the right edge, so it never drifts over the game controls.
+            const float gripSize = 24.0f * s;
+            ImGui::SetCursorPos(ImVec2(7.0f * s, railH - gripSize - 5.0f * s));
+            ImGui::InvisibleButton("##damz_rail_resize_grip", ImVec2(gripSize, gripSize));
+            const ImVec2 gripMin = ImGui::GetItemRectMin();
+            const ImVec2 gripMax = ImGui::GetItemRectMax();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const ImU32 gripColor = ImGui::GetColorU32(WithAlpha(kMuted, 0.85f));
+            for (int line = 0; line < 3; ++line) {
+                const float inset = (2.0f + line * 5.0f) * s;
+                draw->AddLine(
+                    ImVec2(gripMin.x + inset, gripMax.y - 2.0f * s),
+                    ImVec2(gripMax.x - 2.0f * s, gripMin.y + inset),
+                    gripColor, 1.6f * s);
+            }
+            if (ImGui::IsItemActive()) {
+                state.railWidth = std::clamp(railW - io.MouseDelta.x, 260.0f, displayW * 0.85f);
+                state.railHeight = std::clamp(railH + io.MouseDelta.y,
+                    std::min(300.0f, defaultRailH), defaultRailH);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Tarik pojok untuk mengubah ukuran panel");
             }
         }
         ImGui::End();

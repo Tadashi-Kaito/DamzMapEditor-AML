@@ -111,6 +111,8 @@ struct EditorState {
     UiMode uiMode = UiMode::Chip;
     RailTab railTab = RailTab::Catalog;
     float railSlideProgress = 0.0f; // 0.0 = hidden off right edge, 1.0 = open
+    float railWidth = 0.0f;         // 0 = use responsive default; user can drag the corner
+    float railHeight = 0.0f;        // 0 = use responsive default; user can drag the corner
     float uiScale = 1.35f;          // 0.85x - 2.20x (scalable mobile UI)
     float uiOpacity = 0.72f;        // 0.25 - 1.00 (panel transparency)
     bool usingTtfFont = false;      // true if Android system Roboto TTF loaded
