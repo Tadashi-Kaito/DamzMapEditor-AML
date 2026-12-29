@@ -1429,11 +1429,11 @@ static void SetupCallbacks() {
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
-            g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
+            g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum preview.";
             return;
         }
         if (!g_findPlayerPed || !g_hasPlayer.load(std::memory_order_relaxed)) {
-            g_state.lastStatus = "Spawn dibatalkan: posisi CJ tidak tersedia.";
+            g_state.lastStatus = "Preview dibatalkan: posisi CJ tidak tersedia.";
             return;
         }
         if (g_state.nextUid == std::numeric_limits<uint64_t>::max()) {
@@ -1441,9 +1441,8 @@ static void SetupCallbacks() {
             return;
         }
 
-        // Selecting an item in the catalog now creates its mapping record and
-        // queues the game-world spawn immediately. There is no intermediate
-        // model-picker confirmation screen.
+        // PILIH on the category screen opens an in-world model preview.
+        // The temporary record is committed only after the second PILIH.
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
         const float spawnDistance = std::clamp(g_state.spawnDistance, 1.0f, 12.0f);
         Vec3 spawnPos {
@@ -1469,10 +1468,18 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.transformControlsVisible = true;
+        g_state.transformControlsVisible = false;
         g_state.modelWorldSpawned = true; // queued; FlushWorldCommands clears this on failure
-        g_state.selectionIsTemporary = false;
+        g_state.selectionIsTemporary = true;
         g_state.pendingCatalogIndex = -1;
+        for (size_t i = 0; i < g_catalog.All().size(); ++i) {
+            const CatalogEntry& candidate = g_catalog.All()[i];
+            if (candidate.type == entry.type && candidate.modelId == entry.modelId &&
+                candidate.source == entry.source) {
+                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
+                break;
+            }
+        }
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
                            ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
 
@@ -1483,28 +1490,69 @@ static void SetupCallbacks() {
         EnqueueWorldCommand(spawn);
 
         g_state.uiMode = UiMode::Gizmo;
-        g_state.lastStatus = "Spawn dikirim: " + ent.label + ". Menunggu objek muncul di dunia game.";
-        WriteLog("Direct catalog spawn queued for %s [%d] (S%d:#%llu).",
+        g_state.lastStatus = "Preview: " + ent.label + ". Gunakan Sebelumnya/Berikutnya untuk mencari model.";
+        WriteLog("Catalog preview queued for %s [%d] (S%d:#%llu).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
                  static_cast<unsigned long long>(ent.key.uid));
         RefreshSlotList();
     };
 
     g_callbacks.onCycleCatalog = [](const CatalogEntry& entry) {
+        int32_t foundIndex = -1;
         for (size_t i = 0; i < g_catalog.All().size(); ++i) {
             const CatalogEntry& item = g_catalog.All()[i];
             if (item.type == entry.type && item.modelId == entry.modelId &&
                 item.source == entry.source) {
-                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
-                g_state.lastStatus = "Model dipilih: " + entry.name +
-                                     " [" + std::to_string(entry.modelId) + "]";
-                return;
+                foundIndex = static_cast<int32_t>(i);
+                break;
             }
         }
-        g_state.pendingCatalogIndex = -1;
-        g_state.lastStatus = "Model tidak ditemukan di katalog.";
-        WriteLog("WARN: picker candidate missing from catalog: %s [%d].",
-                 entry.name.c_str(), entry.modelId);
+        if (foundIndex < 0) {
+            g_state.pendingCatalogIndex = -1;
+            g_state.lastStatus = "Model tidak ditemukan di katalog.";
+            WriteLog("WARN: picker candidate missing from catalog: %s [%d].",
+                     entry.name.c_str(), entry.modelId);
+            return;
+        }
+
+        g_state.pendingCatalogIndex = foundIndex;
+        if (g_state.selectionIsTemporary) {
+            MapEntity* preview = FindSelectedEntity();
+            if (!preview) {
+                g_state.lastStatus = "Preview tidak tersedia. Buka ulang kategori.";
+                return;
+            }
+
+            const bool modelChanged = preview->type != entry.type ||
+                                      preview->modelId != entry.modelId ||
+                                      preview->source != entry.source;
+            if (modelChanged) {
+                // Keep the same temporary entity key and position; the world
+                // spawn path replaces its live model instead of stacking props.
+                preview->type = entry.type;
+                preview->modelId = entry.modelId;
+                preview->label = entry.name;
+                preview->source = entry.source;
+                preview->anim = AnimMetadata{};
+
+                WorldCommand spawn { WorldCmdType::Spawn, preview->key,
+                                     preview->type, preview->modelId,
+                                     preview->pos, preview->rot, preview->scale };
+                spawn.axisScale = preview->axisScale;
+                EnqueueWorldCommand(spawn);
+                g_state.modelWorldSpawned = true; // queued replacement
+                SetSlotFlag(g_state.dirtySlots, preview->key.ownerSlot, true);
+            }
+            g_state.lastStatus = "Preview model: " + entry.name +
+                                 " [" + std::to_string(entry.modelId) + "]";
+            RefreshSlotList();
+            return;
+        }
+
+        // Existing placed entity: only stage the model until its confirmation,
+        // preserving the previous editing behavior.
+        g_state.lastStatus = "Model dipilih: " + entry.name +
+                             " [" + std::to_string(entry.modelId) + "]";
     };
 
     g_callbacks.onConfirmCatalogSelection = []() {
