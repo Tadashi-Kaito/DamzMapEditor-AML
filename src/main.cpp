@@ -45,6 +45,8 @@ struct QueuedTouch {
     float y;
 };
 
+using FindPlayerPedFn = void* (*)(int);
+
 static EditorState g_state;
 static EntityCatalog g_catalog;
 static EditorUiCallbacks g_callbacks;
@@ -56,10 +58,17 @@ static std::string g_logPath;
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
 static void* g_origTouchEvent = nullptr;
+static FindPlayerPedFn g_findPlayerPed = nullptr;
+static volatile uint8_t* g_userPause = nullptr;
+static volatile uint8_t* g_codePause = nullptr;
+
 static bool g_imguiReady = false;
 static std::atomic<int64_t> g_lastGameTickMs{0};
+static std::atomic<bool> g_hasPlayer{false};
 static std::atomic<bool> g_overlayVisible{false};
 static std::atomic<bool> g_wantCaptureMouse{false};
+static bool g_lastLoggedVisible = false;
+static bool g_loggedFirstDraw = false;
 
 static void WriteLog(const char* fmt, ...) {
     char msg[512];
@@ -270,12 +279,37 @@ static void HookedGameProcess() {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
     g_lastGameTickMs.store(NowMs(), std::memory_order_relaxed);
+    if (g_findPlayerPed) {
+        g_hasPlayer.store(g_findPlayerPed(-1) != nullptr, std::memory_order_relaxed);
+    }
+}
+
+static bool IsActivelyInGame(int64_t& outTickDelta) {
+    const int64_t lastTick = g_lastGameTickMs.load(std::memory_order_relaxed);
+    outTickDelta = (lastTick > 0) ? (NowMs() - lastTick) : -1;
+
+    const bool hasPlayer = !g_findPlayerPed || g_hasPlayer.load(std::memory_order_relaxed);
+    const bool userPaused = g_userPause && (*g_userPause == 1);
+    const bool codePaused = g_codePause && (*g_codePause == 1);
+    const bool ticking = (lastTick > 0) && (outTickDelta <= 500);
+
+    return hasPlayer && !userPaused && !codePaused && ticking;
 }
 
 static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
-    const int64_t lastTick = g_lastGameTickMs.load(std::memory_order_relaxed);
-    const bool inGame = (lastTick > 0) && (NowMs() - lastTick <= 350);
+    int64_t tickDelta = -1;
+    const bool inGame = IsActivelyInGame(tickDelta);
     g_overlayVisible.store(inGame, std::memory_order_relaxed);
+
+    if (inGame != g_lastLoggedVisible) {
+        g_lastLoggedVisible = inGame;
+        WriteLog("Visibility -> %s (player=%d, userPause=%d, codePause=%d, tickDelta=%lldms)",
+                 inGame ? "VISIBLE" : "HIDDEN",
+                 g_hasPlayer.load(std::memory_order_relaxed) ? 1 : 0,
+                 g_userPause ? static_cast<int>(*g_userPause) : -1,
+                 g_codePause ? static_cast<int>(*g_codePause) : -1,
+                 static_cast<long long>(tickDelta));
+    }
 
 #if DAMZ_HAS_IMGUI
     EGLint w = 0, h = 0;
@@ -283,6 +317,22 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         eglQuerySurface(display, surface, EGL_WIDTH, &w) == EGL_TRUE &&
         eglQuerySurface(display, surface, EGL_HEIGHT, &h) == EGL_TRUE &&
         w > 0 && h > 0) {
+        // Save critical GL state that GTA SA Android may leave dirty in-game
+        GLint prevFbo = 0;
+        GLboolean prevColorMask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+        GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+        GLboolean prevStencilTest = glIsEnabled(GL_STENCIL_TEST);
+        GLboolean prevCullFace = glIsEnabled(GL_CULL_FACE);
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+        glGetBooleanv(GL_COLOR_WRITEMASK, prevColorMask);
+
+        if (!g_loggedFirstDraw) {
+            g_loggedFirstDraw = true;
+            WriteLog("First ImGui draw in-game (%dx%d, prevFbo=%d, depth=%d, cull=%d, mask=%d%d%d%d).",
+                     w, h, prevFbo, prevDepthTest ? 1 : 0, prevCullFace ? 1 : 0,
+                     prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
+        }
+
         if (!g_imguiReady) {
             IMGUI_CHECKVERSION();
             ImGui::CreateContext();
@@ -296,6 +346,14 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             g_imguiReady = true;
             WriteLog("Dear ImGui initialized (%dx%d).", w, h);
         }
+
+        // Force clean default-framebuffer rendering so HUD draws above 3D world
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
 
         ImGuiIO& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(static_cast<float>(w), static_cast<float>(h));
@@ -313,6 +371,13 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         ImGui::Render();
         g_wantCaptureMouse.store(io.WantCaptureMouse, std::memory_order_relaxed);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        // Restore GTA SA GL state
+        glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+        glColorMask(prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
+        if (prevDepthTest) glEnable(GL_DEPTH_TEST);
+        if (prevStencilTest) glEnable(GL_STENCIL_TEST);
+        if (prevCullFace) glEnable(GL_CULL_FACE);
     } else if (!inGame) {
         g_wantCaptureMouse.store(false, std::memory_order_relaxed);
     }
@@ -375,6 +440,14 @@ ON_MOD_LOAD() {
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
+        g_findPlayerPed = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
+        g_userPause = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
+        g_codePause = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
+        WriteLog("Symbols: findPlayer=%p userPause=%p codePause=%p",
+                 reinterpret_cast<void*>(g_findPlayerPed),
+                 const_cast<const uint8_t*>(g_userPause),
+                 const_cast<const uint8_t*>(g_codePause));
+
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
             aml->Hook(reinterpret_cast<void*>(procAddr), reinterpret_cast<void*>(&HookedGameProcess), &g_origGameProcess);
