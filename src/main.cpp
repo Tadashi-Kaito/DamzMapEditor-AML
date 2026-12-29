@@ -873,20 +873,6 @@ static void FlushWorldCommands() {
         WorldCommand c = batch[commandIndex];
         const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn) {
-            // Remove existing instance if re-spawning same key
-            auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end()) {
-                if (!DestroyGameEntity(it->second)) {
-                    WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    if (g_state.hasSelection && g_state.selectedKey == c.key)
-                        g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "Gagal mengganti entitas lama; hook penghapusan tidak tersedia.";
-                    continue;
-                }
-                g_liveEntities.erase(it);
-            }
-
             // Verify every lifecycle hook before requesting a model. A failed
             // preflight must not pin models in the streaming system.
             const bool specialActor = c.type == EntityType::Actor &&
@@ -1063,6 +1049,25 @@ static void FlushWorldCommands() {
                     WriteLog("MODEL_STAGE no-status-table type=%d model=%d; attempting constructor.",
                              static_cast<int>(c.type), c.modelId);
                 }
+            }
+
+            // Keep the current live entity until the replacement model is fully
+            // resident. A failed/timeout streaming request must never erase an
+            // already placed object, actor, or vehicle.
+            // Replace an existing instance only after model loading and hook
+            // preflight have succeeded. This prevents failed spawns from
+            // deleting an already placed entity.
+            auto it = g_liveEntities.find(packed);
+            if (it != g_liveEntities.end()) {
+                if (!DestroyGameEntity(it->second)) {
+                    WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Gagal mengganti entitas lama; hook penghapusan tidak tersedia.";
+                    continue;
+                }
+                g_liveEntities.erase(it);
             }
 
             Vec3 spawnPos = c.pos;
