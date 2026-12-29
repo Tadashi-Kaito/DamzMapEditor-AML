@@ -879,34 +879,36 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float bw = (ImGui::GetContentRegionAvail().x - gap * 5.0f) / 6.0f;
         const ImVec2 smallButton(bw, 34.0f * s);
 
+        const ImVec2 axisButton(halfW, 38.0f * s);
         ImGui::TextColored(kAccent, "GERAKAN");
-        ImGui::TextDisabled("Geser objek pada sumbu X, Y, dan Z.");
-        if (TouchRepeatButton("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
+        ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek.");
+        if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
+        if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Maju", axisButton)) { ent->pos.y += moveStep; changed = true; }
+        if (TouchRepeatButton("Turun", axisButton)) { ent->pos.z -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Naik", axisButton)) { ent->pos.z += moveStep; changed = true; }
 
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "ROTASI");
-        ImGui::TextDisabled("Putar objek pada sumbu X, Y, dan Z.");
-        if (TouchButton("RX -", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("RX +", smallButton)) { ent->rot.x += rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("RY -", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("RY +", smallButton)) { ent->rot.y += rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("RZ -", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
+        ImGui::TextDisabled("Tekan dan tahan untuk memutar objek.");
+        if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
+        if (TouchRepeatButton("Miring kiri", axisButton)) { ent->rot.y -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Miring kanan", axisButton)) { ent->rot.y += rotateStep; changed = true; }
+        if (TouchRepeatButton("Putar kiri", axisButton)) { ent->rot.z -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "SKALA");
-            if (TouchButton("Skala -", ImVec2(halfW, 38.0f * s))) {
+            ImGui::TextDisabled("Tekan dan tahan untuk memperbesar atau memperkecil.");
+            if (TouchRepeatButton("Perkecil", axisButton)) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
                 changed = true;
             }
             ImGui::SameLine();
-            if (TouchButton("Skala +", ImVec2(-1.0f, 38.0f * s))) {
+            if (TouchRepeatButton("Perbesar", axisButton)) {
                 ent->scale = std::min(10.0f, ent->scale + scaleStep);
                 changed = true;
             }
