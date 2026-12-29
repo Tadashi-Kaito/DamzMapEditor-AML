@@ -532,12 +532,94 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::EndChild();
 }
 
+static void AppendSearchCharacter(EditorState& state, char value) {
+    const size_t length = std::strlen(state.searchQuery);
+    if (length + 1 >= sizeof(state.searchQuery)) return;
+    state.searchQuery[length] = value;
+    state.searchQuery[length + 1] = '\\0';
+}
+
+static void BackspaceSearchQuery(EditorState& state) {
+    size_t length = std::strlen(state.searchQuery);
+    if (length == 0) return;
+    size_t start = length - 1;
+    while (start > 0 &&
+           (static_cast<unsigned char>(state.searchQuery[start]) & 0xC0u) == 0x80u) {
+        --start;
+    }
+    state.searchQuery[start] = '\\0';
+}
+
+static void DrawSearchKeyRow(EditorState& state, const char* keys, int rowId,
+                             float s, float rowWidth, bool center = false) {
+    const int count = static_cast<int>(std::strlen(keys));
+    if (count <= 0) return;
+    const float gap = 3.0f * s;
+    const float keyWidth = (rowWidth - gap * static_cast<float>(count - 1)) /
+                           static_cast<float>(count);
+    const float rowUsed = keyWidth * static_cast<float>(count) +
+                          gap * static_cast<float>(count - 1);
+    if (center && rowUsed < rowWidth)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (rowWidth - rowUsed) * 0.5f);
+
+    ImGui::PushID(rowId);
+    for (int i = 0; i < count; ++i) {
+        if (i > 0) ImGui::SameLine(0.0f, gap);
+        char key[2] = { keys[i], '\\0' };
+        if (TouchButton(key, ImVec2(keyWidth, 29.0f * s)))
+            AppendSearchCharacter(state, key[0]);
+    }
+    ImGui::PopID();
+}
+
+static void DrawSearchKeyboard(EditorState& state, float s) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float gap = 3.0f * s;
+    const float height = 30.0f * s;
+    ImGui::Spacing();
+    ImGui::TextDisabled("KEYBOARD PENCARIAN");
+    DrawSearchKeyRow(state, "1234567890", 201, s, width);
+    DrawSearchKeyRow(state, "qwertyuiop", 202, s, width);
+    DrawSearchKeyRow(state, "asdfghjkl", 203, s, width, true);
+
+    const float unit = (width - gap * 3.0f) / 4.0f;
+    ImGui::PushID("catalog_search_keyboard_bottom");
+    if (TouchButton("z", ImVec2(unit, height))) AppendSearchCharacter(state, 'z');
+    ImGui::SameLine(0.0f, gap);
+    if (TouchButton("x", ImVec2(unit, height))) AppendSearchCharacter(state, 'x');
+    ImGui::SameLine(0.0f, gap);
+    if (TouchButton("c", ImVec2(unit, height))) AppendSearchCharacter(state, 'c');
+    ImGui::SameLine(0.0f, gap);
+    if (TouchButton("v", ImVec2(unit, height))) AppendSearchCharacter(state, 'v');
+    ImGui::PopID();
+
+    const float actionWidth = (width - gap * 2.0f) / 3.0f;
+    ImGui::PushID("catalog_search_keyboard_actions");
+    if (TouchButton("SPASI", ImVec2(actionWidth, height)))
+        AppendSearchCharacter(state, ' ');
+    ImGui::SameLine(0.0f, gap);
+    if (TouchButton("HAPUS", ImVec2(actionWidth, height)))
+        BackspaceSearchQuery(state);
+    ImGui::SameLine(0.0f, gap);
+    if (TouchButton("TUTUP", ImVec2(actionWidth, height)))
+        state.searchKeyboardOpen = false;
+    ImGui::PopID();
+}
+
 static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s) {
     const float tabH = 32.0f * s;
     const float btnH = 42.0f * s;
 
-    ImGui::SetNextItemWidth(-1.0f);
+    const float keyboardButtonWidth = 78.0f * s;
+    ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - keyboardButtonWidth - 6.0f * s));
     TouchInputTextWithHint("##cat_search", "Cari ID / nama / model DFF...", state.searchQuery, sizeof(state.searchQuery));
+    if (ImGui::IsItemActivated()) state.searchKeyboardOpen = true;
+    ImGui::SameLine(0.0f, 6.0f * s);
+    if (TouchButton(state.searchKeyboardOpen ? "TUTUP" : "KEYS",
+                    ImVec2(keyboardButtonWidth, 36.0f * s))) {
+        state.searchKeyboardOpen = !state.searchKeyboardOpen;
+    }
+    if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
     const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
