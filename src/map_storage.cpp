@@ -61,24 +61,29 @@ public:
 
     bool ReadString(std::string& out) {
         SkipWs();
-        if (pos_ >= s_.size() || s_[pos_] != '\"') return false;
+        if (pos_ >= s_.size() || s_[pos_] != '"') return false;
         ++pos_;
         out.clear();
         while (pos_ < s_.size()) {
-            char c = s_[pos_++];
-            if (c == '\"') return true;
-            if (c == '\\' && pos_ < s_.size()) {
-                char esc = s_[pos_++];
-                switch (esc) {
-                    case '\"': out.push_back('\"'); break;
-                    case '\\': out.push_back('\\'); break;
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    default: out.push_back(esc); break;
-                }
-            } else {
-                out.push_back(c);
+            const unsigned char ch = static_cast<unsigned char>(s_[pos_++]);
+            if (ch == '"') return true;
+            if (ch < 0x20) return false;
+            if (ch != '\\') {
+                out.push_back(static_cast<char>(ch));
+                continue;
+            }
+            if (pos_ >= s_.size()) return false;
+            const char esc = s_[pos_++];
+            switch (esc) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'b': out.push_back('\b'); break;
+                case 'f': out.push_back('\f'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                default: return false;
             }
         }
         return false;
@@ -86,13 +91,42 @@ public:
 
     bool ReadNumber(double& out) {
         SkipWs();
-        const char* start = s_.c_str() + pos_;
+        const size_t start = pos_;
+        if (pos_ < s_.size() && s_[pos_] == '-') ++pos_;
+        if (pos_ >= s_.size()) return false;
+
+        if (s_[pos_] == '0') {
+            ++pos_;
+            if (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') return false;
+        } else if (s_[pos_] >= '1' && s_[pos_] <= '9') {
+            while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') ++pos_;
+        } else {
+            return false;
+        }
+        if (pos_ < s_.size() && s_[pos_] == '.') {
+            ++pos_;
+            const size_t fractionStart = pos_;
+            while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') ++pos_;
+            if (pos_ == fractionStart) return false;
+        }
+        if (pos_ < s_.size() && (s_[pos_] == 'e' || s_[pos_] == 'E')) {
+            ++pos_;
+            if (pos_ < s_.size() && (s_[pos_] == '+' || s_[pos_] == '-')) ++pos_;
+            const size_t exponentStart = pos_;
+            while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') ++pos_;
+            if (pos_ == exponentStart) return false;
+        }
+        if (pos_ < s_.size()) {
+            const char next = s_[pos_];
+            if (next != ',' && next != ']' && next != '}' &&
+                !std::isspace(static_cast<unsigned char>(next))) return false;
+        }
+        const std::string token = s_.substr(start, pos_ - start);
         char* end = nullptr;
         errno = 0;
-        out = std::strtod(start, &end);
-        if (end == start || errno == ERANGE || !std::isfinite(out)) return false;
-        pos_ = static_cast<size_t>(end - s_.c_str());
-        return true;
+        out = std::strtod(token.c_str(), &end);
+        return end != token.c_str() && *end == '\0' &&
+               errno != ERANGE && std::isfinite(out);
     }
 
     bool ReadUnsigned(uint64_t& out) {
@@ -116,17 +150,24 @@ public:
 
     bool ReadBool(bool& out) {
         SkipWs();
+        size_t length = 0;
         if (s_.compare(pos_, 4, "true") == 0) {
-            pos_ += 4;
             out = true;
-            return true;
-        }
-        if (s_.compare(pos_, 5, "false") == 0) {
-            pos_ += 5;
+            length = 4;
+        } else if (s_.compare(pos_, 5, "false") == 0) {
             out = false;
-            return true;
+            length = 5;
+        } else {
+            return false;
         }
-        return false;
+        const size_t end = pos_ + length;
+        if (end < s_.size()) {
+            const char next = s_[end];
+            if (next != ',' && next != '}' && next != ']' &&
+                !std::isspace(static_cast<unsigned char>(next))) return false;
+        }
+        pos_ = end;
+        return true;
     }
 
     void SkipValue() {
