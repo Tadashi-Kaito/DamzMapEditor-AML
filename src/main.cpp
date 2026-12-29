@@ -804,14 +804,16 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
 }
 
 static void RefreshStreamingInfoPointer() {
-    // CStreaming::ms_aInfoForModel is initialized during game startup, which
-    // can happen after AML calls ON_MOD_LOAD. Resolve it lazily on game ticks.
+    // ms_aInfoForModel is exported as the address of the static table itself.
+    // It is NOT a pointer variable: dereferencing symbolAddress reads the first
+    // 8 bytes of CStreamingInfo[0] as a pointer (normally null), which leaves
+    // every spawn request waiting forever.
     if (!g_streamingInfoSymbolAddress) return;
-    const auto* current = *reinterpret_cast<const StreamingInfoLayout* const*>(
+    const auto* current = reinterpret_cast<const StreamingInfoLayout*>(
         g_streamingInfoSymbolAddress);
-    if (current && current != g_streamingInfoArray) {
+    if (current != g_streamingInfoArray) {
         g_streamingInfoArray = current;
-        WriteLog("Streaming info table became available (symbol=%p array=%p).",
+        WriteLog("Streaming info table bound directly (symbol=%p array=%p).",
                  reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
     }
