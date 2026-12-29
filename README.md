@@ -12,10 +12,13 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 - Parser JSON ringan tanpa library eksternal, dengan validasi data world dan slot.
 - Entitas: objek GTA SA (sa_stock; katalog dapat diperluas dengan samp_local), Actors/ped dengan metadata animasi (dict, name, loop), dan kendaraan darat saja. Boat, Plane, dan Heli otomatis difilter.
 
-Data perangkat: /storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/
-- maps/ — file mapping_X.json
-- catalog/ — katalog tambahan custom.csv
-- icons/ — ikon kategori opsional
+Data perangkat: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/`
+- `maps/` — file mapping_X.json hasil mapping.
+- `SA-MP/models/` — aset model SA-MP (.dff).
+- `SA-MP/textures/` — aset tekstur SA-MP (.txd).
+- `SA-MP/collision/` — aset collision SA-MP (.col).
+
+Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Salin seluruh aset SA-MP ke folder yang sesuai di dalam `MapEditor/SA-MP/`. Folder `MapEditor` tidak digunakan untuk menyimpan katalog atau ikon bawaan; katalog standar sudah ditanam ke dalam plugin. Catatan: pembuatan folder belum berarti semua DFF/TXD/COL sudah dapat dimuat langsung—integrasi loader aset custom harus selesai dan diverifikasi sebelum aset tersebut bisa di-spawn.
 
 Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjalankan tes host penyimpanan sebelum build arm64-v8a.
 
@@ -26,7 +29,4 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Total katalog terbagi ke **63 kategori**. Kategori bersarang ditampilkan sebagai jalur, misalnya `Buildings / Houses & Apartments`, `World / Los Santos`, dan `Interiors`.
 - Pencarian mencocokkan ID, nama tampilan, nama model/DFF, alias, kata kunci, dan kategori. Daftar menggunakan clipping agar hanya baris yang terlihat yang digambar setiap frame.
 - Sumber data: MTA Map Editor object browser `objects.xml` serta retail GTA SA IDE definitions (branch `2.01` dari `Google61/gta3sa.app`). Karena beberapa ID terdefinisi ulang pada beberapa file IDE, katalog mempertahankan satu entri per ID dan menghindari duplikasi.
-- Salin file `catalog/gta_sa_objects.csv` dari artifact build ke `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/catalog/gta_sa_objects.csv`. Folder `catalog/` dibuat otomatis oleh plugin; file data harus ikut disalin sekali.
-
-Katalog tambahan tetap dapat dimasukkan melalui `catalog/custom.csv` dengan format:
-`type,modelId,name,category,source,vehicleClass[,modelName,aliases]`.
+- Katalog sudah di-embed saat build; tidak perlu menyalin CSV katalog ke perangkat.
