@@ -864,9 +864,9 @@ static void HookedGameProcess() {
         g_playerX.store(p.x, std::memory_order_relaxed);
         g_playerY.store(p.y, std::memory_order_relaxed);
         g_playerZ.store(p.z, std::memory_order_relaxed);
-        if (g_getHeading) {
-            void* playerPed = g_findPlayerPed(-1);
-            if (playerPed) g_playerHeading.store(g_getHeading(playerPed), std::memory_order_relaxed);
+        void* playerPed = g_findPlayerPed(-1);
+        if (playerPed) {
+            g_playerHeading.store(GetEntityHeading(playerPed), std::memory_order_relaxed);
         }
     }
 
