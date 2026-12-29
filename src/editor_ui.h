@@ -10,7 +10,7 @@ struct EditorUiCallbacks {
     std::function<void(int32_t slot)> onLoadSlot;
     std::function<void(int32_t slot)> onSaveSlot;
     std::function<void(int32_t slot)> onUnloadSlot;
-    std::function<void()> onNewSlot;
+    std::function<bool(const char* mappingName)> onNewSlot;
     std::function<void(const CatalogEntry& entry)> onSpawnEntity;
     std::function<void(const CatalogEntry& entry)> onCycleCatalog;
     std::function<void(const MapEntity& entity)> onTransformChanged;
