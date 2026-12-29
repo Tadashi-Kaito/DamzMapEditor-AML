@@ -459,8 +459,15 @@ static void SetupCallbacks() {
         }
 
         const std::vector<int32_t> existing = DiscoverSlotFiles(mapsDir);
-        int32_t newSlot = 0;
-        for (int32_t slot : existing) newSlot = std::max(newSlot, slot + 1);
+        int64_t nextSlot = 0;
+        for (int32_t slot : existing) {
+            nextSlot = std::max(nextSlot, static_cast<int64_t>(slot) + 1);
+        }
+        if (nextSlot > std::numeric_limits<int32_t>::max()) {
+            g_state.lastStatus = "Batas jumlah mapping tercapai; slot baru tidak dapat dibuat.";
+            return false;
+        }
+        const int32_t newSlot = static_cast<int32_t>(nextSlot);
         const std::vector<MapEntity> emptyEntities;
         std::string err;
         if (!SaveNamedSlotAtomic(mapsDir, newSlot, mappingName, emptyEntities, &err)) {
