@@ -518,7 +518,7 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
                          const std::vector<MapEntity>& allEntities,
                          bool failIfExists, std::string* outError) {
     if (failIfExists && ::access(targetPath.c_str(), F_OK) == 0) {
-        if (outError) *outError = "Mapping name already exists";
+        if (outError) *outError = "Nama mapping sudah digunakan";
         return false;
     }
     const std::string tmpPath = targetPath + ".tmp";
@@ -560,7 +560,7 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
 
     FILE* f = std::fopen(tmpPath.c_str(), "wb");
     if (!f) {
-        if (outError) *outError = "Failed to open tmp file: " + tmpPath;
+        if (outError) *outError = "Gagal membuka file sementara: " + tmpPath;
         return false;
     }
     const size_t written = std::fwrite(payload.data(), 1, payload.size(), f);
@@ -569,7 +569,7 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
     if (std::fclose(f) != 0) okay = false;
     if (!okay) {
         std::remove(tmpPath.c_str());
-        if (outError) *outError = "Failed to flush complete temporary map file";
+        if (outError) *outError = "Gagal menyelesaikan penulisan file mapping sementara";
         return false;
     }
 
@@ -581,7 +581,7 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
             const int linkError = errno;
             if (linkError == EEXIST) {
                 std::remove(tmpPath.c_str());
-                if (outError) *outError = "Mapping name already exists";
+                if (outError) *outError = "Nama mapping sudah digunakan";
                 return false;
             }
 
@@ -594,8 +594,8 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
                     const int reserveError = errno;
                     std::remove(tmpPath.c_str());
                     if (outError) *outError = (reserveError == EEXIST)
-                        ? "Mapping name already exists"
-                        : "Could not reserve mapping filename: " + std::string(std::strerror(reserveError));
+                        ? "Nama mapping sudah digunakan"
+                        : "Tidak dapat mengunci nama file mapping: " + std::string(std::strerror(reserveError));
                     return false;
                 }
                 ::close(markerFd);
@@ -603,19 +603,19 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
                     const int renameError = errno;
                     std::remove(targetPath.c_str());
                     std::remove(tmpPath.c_str());
-                    if (outError) *outError = "Atomic create failed: " + std::string(std::strerror(renameError));
+                    if (outError) *outError = "Gagal membuat file mapping: " + std::string(std::strerror(renameError));
                     return false;
                 }
             } else {
                 std::remove(tmpPath.c_str());
-                if (outError) *outError = "Atomic create failed: " + std::string(std::strerror(linkError));
+                if (outError) *outError = "Gagal membuat file mapping: " + std::string(std::strerror(linkError));
                 return false;
             }
         }
     } else if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
         const int error = errno;
         std::remove(tmpPath.c_str());
-        if (outError) *outError = "Atomic rename failed: " + std::string(std::strerror(error));
+        if (outError) *outError = "Gagal mengganti file mapping: " + std::string(std::strerror(error));
         return false;
     }
 
@@ -764,7 +764,7 @@ bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<Map
     if (!ResolveSlotFile(mapsDir, slot, path, &ignoredName)) path = MakeSlotPath(mapsDir, slot);
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) {
-        if (outError) *outError = "Slot file not found: " + path;
+        if (outError) *outError = "File slot tidak ditemukan: " + path;
         return false;
     }
 
@@ -774,14 +774,14 @@ bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<Map
         text.append(buf, n);
         if (text.size() > 16u * 1024u * 1024u) {
             std::fclose(f);
-            if (outError) *outError = "Map file exceeds 16 MiB";
+            if (outError) *outError = "Ukuran file mapping melebihi 16 MiB";
             return false;
         }
     }
     const bool readOkay = !std::ferror(f);
     std::fclose(f);
     if (!readOkay) {
-        if (outError) *outError = "Failed while reading map file";
+        if (outError) *outError = "Gagal membaca file mapping";
         return false;
     }
 
@@ -789,7 +789,7 @@ bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<Map
     std::string coordSpace;
     MiniJson parser(text);
     if (!parser.ParseRoot(parsed, slot, coordSpace)) {
-        if (outError) *outError = "Malformed JSON in " + path;
+        if (outError) *outError = "JSON mapping rusak: " + path;
         return false;
     }
 
