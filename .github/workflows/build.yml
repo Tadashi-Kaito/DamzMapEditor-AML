@@ -69,11 +69,11 @@ jobs:
           DamzMapEditor AML - Android ARM64
 
           1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
-          2. Copy catalog/gta_sa_objects.csv to:
-             Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/catalog/
-          3. Launch GTA San Andreas Android 2.10 (64-bit).
+          2. Launch GTA San Andreas Android 2.10 (64-bit).
 
-          The plugin creates its maps, catalog, and icons directories automatically.
+          The full stock object and vehicle catalog is embedded in the plugin.
+          The included catalog/gta_sa_objects.csv is provided as a reference/backup;
+          it is not required to be copied to the game data folder.
           This build targets arm64-v8a only.
           EOF
           (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
