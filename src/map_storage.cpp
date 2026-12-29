@@ -796,6 +796,51 @@ bool SaveSlotAtomic(const std::string& mapsDir, int32_t slot,
     return WriteSlotFileAtomic(targetPath, mapsDir, slot, mappingName, allEntities, false, outError);
 }
 
+bool GetSlotEntityCount(const std::string& mapsDir, int32_t slot,
+                       size_t& outCount, std::string* outError) {
+    if (outError) outError->clear();
+    outCount = 0;
+
+    std::string path;
+    std::string ignoredName;
+    if (!ResolveSlotFile(mapsDir, slot, path, &ignoredName))
+        path = MakeSlotPath(mapsDir, slot);
+
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        if (outError) *outError = "File slot tidak ditemukan: " + path;
+        return false;
+    }
+
+    std::string text;
+    char buffer[1024];
+    while (size_t n = std::fread(buffer, 1, sizeof(buffer), f)) {
+        text.append(buffer, n);
+        if (text.size() > 16u * 1024u * 1024u) {
+            std::fclose(f);
+            if (outError) *outError = "Ukuran file mapping melebihi 16 MiB";
+            return false;
+        }
+    }
+    const bool readOkay = !std::ferror(f);
+    std::fclose(f);
+    if (!readOkay) {
+        if (outError) *outError = "Gagal membaca file mapping";
+        return false;
+    }
+
+    std::vector<MapEntity> parsed;
+    std::string coordSpace;
+    MiniJson parser(text);
+    if (!parser.ParseRoot(parsed, slot, coordSpace)) {
+        if (outError) *outError = "JSON mapping rusak: " + path;
+        return false;
+    }
+
+    outCount = parsed.size();
+    return true;
+}
+
 bool LoadSlotIntoWorld(const std::string& mapsDir, int32_t slot, std::vector<MapEntity>& inOutEntities, uint64_t* inOutNextUid, std::string* outError) {
     std::string path;
     std::string ignoredName;
