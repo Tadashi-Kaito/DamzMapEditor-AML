@@ -42,7 +42,7 @@ static MapEntity* FindSelectedEntity(EditorState& state) {
     return nullptr;
 }
 
-static bool DrawSegTab(const char* label, bool selected, float opacity, float height) {
+static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
     const float btnAlpha = selected ? std::clamp(opacity + 0.18f, 0.65f, 0.96f)
                                     : std::clamp(opacity * 0.90f, 0.30f, 0.85f);
     const ImVec4 card = WithAlpha(ImVec4(0.094f, 0.102f, 0.129f, 1.0f), btnAlpha);
@@ -51,7 +51,7 @@ static bool DrawSegTab(const char* label, bool selected, float opacity, float he
     ImGui::PushStyleColor(ImGuiCol_Button, selected ? WithAlpha(kAccent, btnAlpha) : card);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected ? WithAlpha(kAccent, 0.98f) : cardHover);
     ImGui::PushStyleColor(ImGuiCol_Text, selected ? kText : kMuted);
-    const bool clicked = ImGui::Button(label, ImVec2(0.0f, height));
+    const bool clicked = ImGui::Button(label, ImVec2(width, height));
     ImGui::PopStyleColor(3);
     return clicked;
 }
@@ -126,13 +126,15 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##cat_search", "Cari ID / nama / model DFF...", state.searchQuery, sizeof(state.searchQuery));
 
-    if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH)) state.catalogTypeFilter = 0;
-    ImGui::SameLine();
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH)) state.catalogTypeFilter = 1;
-    ImGui::SameLine();
-    if (DrawSegTab("Act", state.catalogTypeFilter == 2, state.uiOpacity, tabH)) state.catalogTypeFilter = 2;
-    ImGui::SameLine();
-    if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH)) state.catalogTypeFilter = 3;
+    const float filterGap = ImGui::GetStyle().ItemSpacing.x;
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
+    if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 0;
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 1;
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Act", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 2;
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) state.catalogTypeFilter = 3;
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -444,12 +446,11 @@ void DrawMapEditorUi(EditorState& state,
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
             const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
-            if (DrawSegTab("Maps", state.railTab == RailTab::Maps, state.uiOpacity, tabH)) state.railTab = RailTab::Maps;
+            if (DrawSegTab("Maps", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
             ImGui::SameLine(0.0f, tabGap);
-            ImGui::SetNextItemWidth(tabW);
-            if (DrawSegTab("Catalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH)) state.railTab = RailTab::Catalog;
+            if (DrawSegTab("Catalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Edit", state.railTab == RailTab::Edit, state.uiOpacity, tabH)) state.railTab = RailTab::Edit;
+            if (DrawSegTab("Edit", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
             ImGui::Spacing();
             ImGui::Separator();
 
