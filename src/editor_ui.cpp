@@ -335,16 +335,18 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     const float itemH = 34.0f * s;
     const std::string mapsDir = state.dataRoot + "/maps";
 
-    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
-    if (TouchButton("+  Mapping Baru", ImVec2(-1.0f, btnH))) {
-        state.newMappingName[0] = '\0';
-        state.suggestedMappingName[0] = '\0';
-        state.newMappingNameCollision = false;
-        state.mappingKeyboardShift = false;
-        state.lastStatus.clear();
-        ImGui::OpenPopup("Buat Mapping Baru");
+    if (!state.mapDetailView) {
+        ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
+        if (TouchButton("+  Mapping Baru", ImVec2(-1.0f, btnH))) {
+            state.newMappingName[0] = '\0';
+            state.suggestedMappingName[0] = '\0';
+            state.newMappingNameCollision = false;
+            state.mappingKeyboardShift = false;
+            state.lastStatus.clear();
+            ImGui::OpenPopup("Buat Mapping Baru");
+        }
+        ImGui::PopStyleColor();
     }
-    ImGui::PopStyleColor();
 
     if (TouchBeginPopupModal("Buat Mapping Baru", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
@@ -461,11 +463,13 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
 
         int32_t selectedMapSlot = -1;
         bool selectedMapLoaded = false;
+        size_t selectedMapEntityCount = 0;
         std::string selectedMapName;
         for (const MapSlotInfo& info : state.slots) {
             if (info.slot == state.mapSelectionSlot) {
                 selectedMapSlot = info.slot;
                 selectedMapLoaded = info.loaded;
+                selectedMapEntityCount = info.entityCount;
                 selectedMapName = info.mappingName.empty()
                     ? info.filename : info.mappingName;
                 break;
@@ -479,6 +483,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 displayName.resize(displayName.size() - 5);
             }
             ImGui::TextColored(kSuccess, "Terpilih: %s", displayName.c_str());
+            ImGui::TextDisabled("Objek dalam mapping: %zu", selectedMapEntityCount);
             ImGui::BeginDisabled(selectedMapLoaded);
             ImGui::PushStyleColor(ImGuiCol_Button,
                 WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
