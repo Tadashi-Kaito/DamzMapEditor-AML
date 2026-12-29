@@ -45,6 +45,7 @@ struct AnimMetadata {
     std::string dict;
     std::string name;
     bool loop = true;
+    uint64_t revision = 1; // runtime-only; nonzero requests a one-shot application to the live actor
 };
 
 struct EntityKey {
@@ -172,6 +173,7 @@ struct EditorState {
     bool mappingKeyboardShift = false;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
     int32_t actorGenderFilter = 0; // 0 = All, 1 = Male, 2 = Female, 3 = Special
+    int32_t actorAnimationCategory = 0; // selected category in the actor animation browser
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
     bool searchKeyboardOpen = false;

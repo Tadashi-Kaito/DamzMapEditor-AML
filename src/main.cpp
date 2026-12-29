@@ -13,6 +13,7 @@
 #include <cstdarg>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <dlfcn.h>
 #include <deque>
@@ -189,6 +190,8 @@ using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
+using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
+using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -199,6 +202,10 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
+struct AppliedActorAnimation { void* entity = nullptr; uint64_t revision = 0; };
+static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
+static bool g_selectionMarkerVisible = false;
+static Vec3 g_lastSelectionMarkerPosition {};
 static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
 static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
@@ -233,6 +240,8 @@ static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
+static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
+static BlendActorAnimationFn g_blendActorAnimation = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -1827,6 +1836,25 @@ static void SetupCallbacks() {
         RefreshSlotList();
     };
 
+    g_callbacks.onApplyActorAnimation = [](const EntityKey& key, const char* dict, const char* name) {
+        if (!g_state.hasSelection || !(g_state.selectedKey == key)) return;
+        MapEntity* selected = FindSelectedEntity();
+        if (!selected || selected->type != EntityType::Actor || !dict || !name) {
+            g_state.lastStatus = "Pilih aktor terlebih dahulu untuk menerapkan animasi.";
+            return;
+        }
+        selected->anim.dict = dict;
+        selected->anim.name = name;
+        selected->anim.loop = true;
+        ++selected->anim.revision;
+        if (selected->anim.revision == 0) selected->anim.revision = 1;
+        SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
+        g_state.lastStatus = "Animasi aktor diterapkan: " + selected->anim.name;
+        WriteLog("Queued stock actor animation %s for (S%d:#%llu).",
+                 selected->anim.name.c_str(), key.ownerSlot,
+                 static_cast<unsigned long long>(key.uid));
+    };
+
     g_callbacks.onDeleteSelected = []() {
         if (g_state.hasSelection) {
             const EntityKey target = g_state.selectedKey;
@@ -1899,6 +1927,94 @@ static void FlushTouchQueue() {
 }
 #endif
 
+static void UpdateSelectionMarker() {
+    if (!g_placeMarkerCone) return;
+
+    constexpr uint64_t kSelectionMarkerId = 0x444D5A4DULL; // "DMZM", stable marker identity
+    Vec3 markerPos {};
+    bool visible = false;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        if (g_state.hasSelection) {
+            const auto selected = std::find_if(g_state.entities.begin(), g_state.entities.end(),
+                [](const MapEntity& entity) { return entity.key == g_state.selectedKey; });
+            if (selected != g_state.entities.end() && selected->gameEntity) {
+                markerPos = selected->pos;
+                float lift = 0.95f;
+                if (selected->type == EntityType::Actor) lift = 1.15f;
+                else if (selected->type == EntityType::Vehicle) lift = 1.55f;
+                else lift = std::clamp(0.70f + selected->axisScale.z * selected->scale * 0.35f,
+                                       0.75f, 4.0f);
+                markerPos.z += lift;
+                visible = true;
+            }
+        }
+    }
+
+    if (visible) {
+        g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.48f,
+                          55, 220, 255, 235, 900, 0.35f, 0, 0);
+        g_lastSelectionMarkerPosition = markerPos;
+        g_selectionMarkerVisible = true;
+    } else if (g_selectionMarkerVisible) {
+        g_placeMarkerCone(kSelectionMarkerId, g_lastSelectionMarkerPosition, 0.48f,
+                          55, 220, 255, 0, 900, 0.35f, 0, 0);
+        g_selectionMarkerVisible = false;
+    }
+}
+
+static void ApplyPendingActorAnimations() {
+    if (!g_blendActorAnimation) return;
+
+    struct PendingAnimation {
+        EntityKey key {};
+        void* entity = nullptr;
+        uint64_t revision = 0;
+        std::string encoded;
+    };
+    std::vector<PendingAnimation> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        pending.reserve(g_state.entities.size());
+        for (const MapEntity& entity : g_state.entities) {
+            if (entity.type != EntityType::Actor || !entity.gameEntity ||
+                entity.anim.dict != "stock" || entity.anim.name.empty()) continue;
+            pending.push_back({entity.key, entity.gameEntity, entity.anim.revision, entity.anim.name});
+        }
+    }
+
+    for (const PendingAnimation& item : pending) {
+        const auto applied = g_appliedActorAnimations.find(item.key);
+        if (applied != g_appliedActorAnimations.end() &&
+            applied->second.entity == item.entity &&
+            applied->second.revision == item.revision) continue;
+
+        int32_t groupId = -1;
+        int32_t animationId = -1;
+        if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
+            groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 400) {
+            WriteLog("WARN: invalid stock actor animation key '%s' for (S%d:#%llu).",
+                     item.encoded.c_str(), item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+            continue;
+        }
+
+        const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
+        if (!entityPrefix->rwObject) continue;
+        void* association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
+        if (association) {
+            g_appliedActorAnimations[item.key] = {item.entity, item.revision};
+            WriteLog("Applied stock actor animation group=%d anim=%d (S%d:#%llu).",
+                     groupId, animationId, item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+        } else {
+            WriteLog("WARN: stock actor animation unavailable group=%d anim=%d (S%d:#%llu).",
+                     groupId, animationId, item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+        }
+    }
+}
+
 static void HookedGameProcess() {
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
@@ -1921,6 +2037,8 @@ static void HookedGameProcess() {
 
     if (hasPlayer) {
         FlushWorldCommands();
+        ApplyPendingActorAnimations();
+        UpdateSelectionMarker();
     }
 }
 
@@ -2269,6 +2387,10 @@ ON_MOD_LOAD() {
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
+        g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
+            aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEmR7CVectorfhhhhtfsh"));
+        g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 

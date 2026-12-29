@@ -26,6 +26,7 @@ struct EditorUiCallbacks {
     std::function<void()> onTransformOk;
     std::function<void()> onTransformCancel;
     std::function<void()> onDeleteSelected;
+    std::function<void(const EntityKey& key, const char* dict, const char* name)> onApplyActorAnimation;
 };
 
 void ApplyEditorTheme(float scale = 1.35f, float opacity = 0.72f);
