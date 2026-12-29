@@ -741,7 +741,6 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             }
         }
     } else if (cmd.cmd == WorldCmdType::Delete) {
-        bool removedPendingSpawn = false;
         bool hasPendingDelete = false;
         for (auto it = g_worldCmdQueue.begin(); it != g_worldCmdQueue.end();) {
             if (!(it->key == cmd.key)) {
@@ -753,15 +752,15 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             } else if (it->cmd == WorldCmdType::Spawn) {
                 if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
                 it = g_worldCmdQueue.erase(it);
-                removedPendingSpawn = true;
             } else {
                 hasPendingDelete = true;
                 ++it;
             }
         }
-        // A queued spawn that has not run yet can simply be canceled. If an
-        // earlier delete exists, it already handles the previously live model.
-        if (removedPendingSpawn || hasPendingDelete) return;
+        // A preview replacement can be queued while an older model for this
+        // key is already live. Always enqueue Delete unless one is already
+        // pending; Delete is harmless when no live entity has been created yet.
+        if (hasPendingDelete) return;
     }
     g_worldCmdQueue.push_back(cmd);
 }
@@ -1555,6 +1554,7 @@ static void SetupCallbacks() {
         ent.scale = 1.0f;
         ent.axisScale = { 1.0f, 1.0f, 1.0f };
         ent.worldSpawnGeneration = 1;
+        ent.pendingPlacement = true;
         g_state.entities.push_back(ent);
         ++g_state.entitiesRevision;
 
@@ -1737,6 +1737,8 @@ static void SetupCallbacks() {
         if (g_state.hasSelection &&
             SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
             SetSlotFlag(g_state.dirtySlots, g_state.selectedKey.ownerSlot, false);
+            if (MapEntity* accepted = FindSelectedEntity())
+                accepted->pendingPlacement = false;
             g_state.lastStatus = "Perubahan disimpan (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
             g_state.backup.valid = false;
@@ -1756,30 +1758,52 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onTransformCancel = []() {
-        const bool spawnedEntity = g_state.modelWorldSpawned;
-        if (g_state.backup.valid) {
-            const TransformBackup original = g_state.backup;
-            if (MapEntity* ent = FindSelectedEntity()) {
-                // Cancel only the transform edits. A model already spawned from
-                // the catalog remains in the world and must not be routed back
-                // through the catalog-cancel callback (which deletes it).
+        const EntityKey target = g_state.selectedKey;
+        bool removedNewPlacement = false;
+        bool restoredExistingEntity = false;
+        bool originalDirty = IsSlotDirty(g_state, target.ownerSlot);
+
+        if (MapEntity* ent = FindSelectedEntity()) {
+            const bool isNewPlacement = ent->pendingPlacement;
+            if (g_state.backup.valid && g_state.backup.key == target)
+                originalDirty = g_state.backup.wasDirty;
+
+            if (isNewPlacement) {
+                // The placement has not been accepted with transform OK.
+                // Cancel means remove both its catalog preview and map entry.
+                EnqueueWorldCommand({ WorldCmdType::Delete, target,
+                                      ent->type, ent->modelId, {}, {}, 1.0f });
+                g_state.entities.erase(
+                    std::remove_if(g_state.entities.begin(), g_state.entities.end(),
+                                   [&](const MapEntity& item) { return item.key == target; }),
+                    g_state.entities.end());
+                ++g_state.entitiesRevision;
+                SetSlotFlag(g_state.dirtySlots, target.ownerSlot, originalDirty);
+                removedNewPlacement = true;
+                WriteLog("Transform cancelled; unconfirmed new placement removed (S%d:#%llu).",
+                         target.ownerSlot, static_cast<unsigned long long>(target.uid));
+            } else if (g_state.backup.valid && g_state.backup.key == target) {
+                const TransformBackup original = g_state.backup;
                 ent->pos = original.pos;
                 ent->rot = original.rot;
                 ent->scale = original.scale;
                 ent->axisScale = original.axisScale;
                 ent->anim = original.anim;
-                if (spawnedEntity) {
+
+                if (g_state.modelWorldSpawned) {
                     WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
                                           ent->rot, ent->scale };
                     update.axisScale = ent->axisScale;
                     EnqueueWorldCommand(update);
                 }
-                SetSlotFlag(g_state.dirtySlots, ent->key.ownerSlot, true);
+                SetSlotFlag(g_state.dirtySlots, ent->key.ownerSlot, original.wasDirty);
+                restoredExistingEntity = true;
+                WriteLog("Transform cancelled; existing map entity restored (S%d:#%llu).",
+                         target.ownerSlot, static_cast<unsigned long long>(target.uid));
             }
         }
 
-        const EntityKey retainedKey = g_state.selectedKey;
         g_state.backup.valid = false;
         g_state.pendingCatalogIndex = -1;
         g_state.hasSelection = false;
@@ -1787,14 +1811,14 @@ static void SetupCallbacks() {
         g_state.transformControlsVisible = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = g_state.mapDetailView ? RailTab::Maps : RailTab::Catalog;
-        g_state.lastStatus = spawnedEntity
-            ? "Pengaturan dibatalkan; objek tetap terpasang."
-            : "Pengaturan dibatalkan.";
-        WriteLog("%s (S%d:#%llu); returning to editor without deleting entity.",
-                 spawnedEntity ? "Transform cancelled; spawned entity retained"
-                               : "Transform cancelled",
-                 retainedKey.ownerSlot,
-                 static_cast<unsigned long long>(retainedKey.uid));
+        g_state.lastStatus = removedNewPlacement
+            ? "Penempatan dibatalkan; objek baru dihapus."
+            : (restoredExistingEntity
+                ? "Edit dibatalkan; objek mapping dikembalikan."
+                : "Pengaturan dibatalkan.");
+        WriteLog("Transform cancel finished (removedNew=%d restoredExisting=%d) for (S%d:#%llu).",
+                 removedNewPlacement ? 1 : 0, restoredExistingEntity ? 1 : 0,
+                 target.ownerSlot, static_cast<unsigned long long>(target.uid));
         RefreshSlotList();
     };
 
