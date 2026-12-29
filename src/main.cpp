@@ -737,7 +737,7 @@ ON_MOD_LOAD() {
 
     WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             loadedCustom ? 1 : 0, g_catalog.All().size());
+             (loadedCustom || loadedExternalCatalog) ? 1 : 0, g_catalog.All().size());
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
