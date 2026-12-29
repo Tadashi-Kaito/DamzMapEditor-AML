@@ -2389,7 +2389,7 @@ ON_MOD_LOAD() {
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
-            aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEmR7CVectorfhhhhtfsh"));
+            aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
         g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
