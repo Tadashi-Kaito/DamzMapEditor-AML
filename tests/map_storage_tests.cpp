@@ -155,13 +155,33 @@ int main() {
     std::remove(MakeSlotPath(mapsDir, 12).c_str());
     std::remove(MakeSlotPath(mapsDir, 13).c_str());
     {
+        std::ofstream maxUid(MakeSlotPath(mapsDir, 14), std::ios::binary | std::ios::trunc);
+        maxUid << R"json({"slot":14,"coord_space":"world","entities":[{"uid":18446744073709551615,"type":"object","model_id":1225,"pos":[0,0,0],"rot":[0,0,0]}]})json";
+    }
+    Check(!LoadSlotIntoWorld(mapsDir, 14, loaded, &nextUid, &error),
+          "maximum uint64 UID is rejected to prevent next-ID overflow");
+    std::remove(MakeSlotPath(mapsDir, 14).c_str());
+    {
+        std::ofstream upper(mapsDir + "/UpperCase.JSON", std::ios::binary | std::ios::trunc);
+        upper << R"json({"slot":7,"name":"UpperCase","coord_space":"world","entities":[]})json";
+    }
+    Check(MappingNameExists(mapsDir, "uppercase"),
+          "duplicate detection recognizes uppercase JSON extensions");
+    std::string upperFilename, upperName;
+    Check(GetSlotFileInfo(mapsDir, 7, upperFilename, upperName) &&
+          upperFilename == "UpperCase.JSON",
+          "slot lookup recognizes uppercase JSON extensions");
+    {
         std::ofstream tmp(MakeSlotPath(mapsDir, 7) + ".tmp"); tmp << "{}";
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
     }
     const auto slots = DiscoverSlotFiles(mapsDir);
-    Check(slots.size() == 6 && slots[0] == 1 && slots[1] == 2 && slots[2] == 3 && slots[3] == 4 && slots[4] == 5 && slots[5] == 6, "named maps are discovered and temporary files are ignored");
+    Check(slots.size() == 7 && slots[0] == 1 && slots[1] == 2 && slots[2] == 3 &&
+          slots[3] == 4 && slots[4] == 5 && slots[5] == 6 && slots[6] == 7,
+          "named maps and uppercase JSON extensions are discovered; temporary files are ignored");
     std::remove(MakeSlotPath(mapsDir, 1).c_str());
     std::remove(MakeSlotPath(mapsDir, 2).c_str());
+    std::remove((mapsDir + "/UpperCase.JSON").c_str());
     std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung").c_str());
     std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung (1)").c_str());
     std::remove(MakeNamedSlotPath(mapsDir, longName).c_str());
