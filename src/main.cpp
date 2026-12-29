@@ -432,7 +432,7 @@ static void FlushWorldCommands() {
             void* gameEnt = nullptr;
             if (c.type == EntityType::Object) {
                 gameEnt = g_cobjectCreate(c.modelId, true);
-                if (gameEnt && g_worldAdd && g_createRwObject) {
+                if (gameEnt && g_worldAdd) {
                     auto* entityPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
                     // CObject::Create constructs with CreateRWObject=false in
                     // this game build; create the RenderWare instance explicitly.
@@ -458,10 +458,9 @@ static void FlushWorldCommands() {
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     }
                 } else {
-                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p worldAdd=%p createRw=%p)",
+                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p worldAdd=%p)",
                              c.modelId, reinterpret_cast<void*>(g_cobjectCreate),
-                             reinterpret_cast<void*>(g_worldAdd),
-                             reinterpret_cast<void*>(g_createRwObject));
+                             reinterpret_cast<void*>(g_worldAdd));
                     gameEnt = nullptr;
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
                     g_state.lastStatus = "Entitas gagal muncul di dunia game (hook tidak tersedia)";
