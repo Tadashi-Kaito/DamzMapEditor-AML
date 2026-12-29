@@ -228,6 +228,7 @@ static void** g_pedPoolGlobal = nullptr;
 static void** g_pedIntelligencePoolGlobal = nullptr;
 static void** g_taskPoolGlobal = nullptr;
 static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
+static uintptr_t g_streamingInfoSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -802,6 +803,20 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
 }
 
+static void RefreshStreamingInfoPointer() {
+    // CStreaming::ms_aInfoForModel is initialized during game startup, which
+    // can happen after AML calls ON_MOD_LOAD. Resolve it lazily on game ticks.
+    if (!g_streamingInfoSymbolAddress) return;
+    const auto* current = *reinterpret_cast<const StreamingInfoLayout* const*>(
+        g_streamingInfoSymbolAddress);
+    if (current && current != g_streamingInfoArray) {
+        g_streamingInfoArray = current;
+        WriteLog("Streaming info table became available (symbol=%p array=%p).",
+                 reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
+                 reinterpret_cast<const void*>(g_streamingInfoArray));
+    }
+}
+
 static bool IsStreamingModelLoaded(int32_t modelId) {
     // GTA SA 2.10 CStreamingInfo: status byte at +0x10, 0=not loaded, 1=loaded.
     constexpr int32_t kMaxModelInfoId = 20000;
@@ -889,9 +904,21 @@ static void FlushWorldCommands() {
                 }
             }
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
-            // Ordinary models can still be requested/created if the optional
-            // streaming-info table is unavailable; special peds need it for
-            // reserving their dedicated 290..299 slot.
+            // Never call an entity constructor until the streaming table proves
+            // the model is resident. The previous no-table fallback constructed
+            // objects immediately after RequestModel and caused failed RW
+            // creation / crashes while the model was still absent.
+            if (!g_streamingInfoArray) {
+                if (!c.modelRequestIssued && !specialActor && g_requestModel) {
+                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    c.modelRequestIssued = true;
+                    WriteLog("MODEL_STAGE request-queued-wait-table type=%d model=%d.",
+                             static_cast<int>(c.type), c.modelId);
+                }
+                EnqueueWorldCommand(c);
+                continue;
+            }
+            // Ordinary models and special peds both require a valid streaming table.
             // Queue requests only. GTA's own CStreaming::Update calls
             // LoadRequestedModels() once per frame; LoadAllRequestedModels()
             // is synchronous and can block the game thread on disk I/O.
@@ -1041,12 +1068,6 @@ static void FlushWorldCommands() {
                     WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
                              static_cast<int>(c.type), c.modelId,
                              static_cast<unsigned>(c.modelLoadAttempts));
-                } else {
-                    // Last-resort path: the request was queued for the native
-                    // per-frame streaming loop, but without a status table there
-                    // is no safe way to poll it. Let the game-owned constructor report success/failure.
-                    WriteLog("MODEL_STAGE no-status-table type=%d model=%d; attempting constructor.",
-                             static_cast<int>(c.type), c.modelId);
                 }
             }
 
@@ -1720,6 +1741,7 @@ static void HookedGameProcess() {
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
+    RefreshStreamingInfoPointer();
     g_lastGameTickMs.store(NowMs(), std::memory_order_relaxed);
     const bool hasPlayer = g_findPlayerPed && (g_findPlayerPed(-1) != nullptr);
     g_hasPlayer.store(hasPlayer, std::memory_order_relaxed);
@@ -2074,13 +2096,11 @@ ON_MOD_LOAD() {
         // ms_aInfoForModel is exported as a static pointer variable, not
         // an inline array. GetSym returns the address of that pointer; read
         // the actual array base before indexing CStreamingInfo entries.
-        const uintptr_t streamingInfoSymbol =
+        g_streamingInfoSymbolAddress =
             aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE");
-        g_streamingInfoArray = streamingInfoSymbol
-            ? *reinterpret_cast<const StreamingInfoLayout* const*>(streamingInfoSymbol)
-            : nullptr;
-        WriteLog("Streaming info pointer resolved (symbol=%p array=%p).",
-                 reinterpret_cast<const void*>(streamingInfoSymbol),
+        RefreshStreamingInfoPointer();
+        WriteLog("Streaming info pointer initial check (symbol=%p array=%p); will retry after game initialization.",
+                 reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
