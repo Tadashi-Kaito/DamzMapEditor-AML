@@ -910,7 +910,7 @@ static void FlushWorldCommands() {
                 }
             }
             const bool streamingHooksReady = specialActor
-                ? (g_requestSpecialChar != nullptr)
+                ? (g_requestSpecialChar && g_loadAllModels)
                 : (g_requestModel && g_loadAllModels);
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
             const bool commonHooksReady = g_matrixSetRotate && g_worldRemove &&
@@ -992,6 +992,15 @@ static void FlushWorldCommands() {
                     c.specialRequestIssued = true;
                     WriteLog("ACTOR_STAGE after-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d.",
                              c.modelId, specialSlot, effectiveModelId);
+                    // RequestSpecialChar queues the model; flush the priority
+                    // request before testing the special model's streaming state.
+                    WriteLog("ACTOR_STAGE before-LoadAllRequestedModels specialSlot=%d priorityOnly=1.",
+                             specialSlot);
+                    g_loadAllModels(true);
+                    WriteLog("ACTOR_STAGE after-LoadAllRequestedModels specialSlot=%d status=%u loaded=%d.",
+                             specialSlot,
+                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status),
+                             IsStreamingModelLoaded(effectiveModelId) ? 1 : 0);
                 }
 
                 const unsigned status = static_cast<unsigned>(
@@ -1363,8 +1372,9 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Batas ID entitas tercapai; mapping tidak dapat menambah objek lagi.";
             return;
         }
-        // GTA SA heading 0 faces +Y. Compute a forward vector from CJ's
-        // current heading so every catalog spawn lands in front of the player.
+
+        // Create a temporary mapping entry only. The game model is not
+        // streamed or spawned until the dedicated picker is confirmed.
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
         const float spawnDistance = std::clamp(g_state.spawnDistance, 1.0f, 12.0f);
         Vec3 spawnPos {
@@ -1372,8 +1382,7 @@ static void SetupCallbacks() {
             g_playerY.load(std::memory_order_relaxed) + std::cos(heading) * spawnDistance,
             g_playerZ.load(std::memory_order_relaxed)
         };
-        // Ground-height queries are deferred to HookedGameProcess/FlushWorldCommands.
-        // Calling CWorld from the EGL/UI thread can race the game world and crash.
+        const bool wasDirty = IsSlotDirty(g_state, g_state.activeSlot);
 
         MapEntity ent;
         ent.key = { g_state.activeSlot, g_state.nextUid++ };
@@ -1391,58 +1400,124 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        // The catalog selection is already confirmed: show transforms right away.
-        g_state.transformControlsVisible = true;
+        g_state.transformControlsVisible = false;
+        g_state.modelWorldSpawned = false;
+        g_state.pendingCatalogIndex = -1;
+        for (size_t i = 0; i < g_catalog.All().size(); ++i) {
+            const CatalogEntry& item = g_catalog.All()[i];
+            if (item.type == entry.type && item.modelId == entry.modelId &&
+                item.source == entry.source) {
+                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
+                break;
+            }
+        }
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
-                            ent.anim, ent.type, ent.modelId, ent.label, ent.source,
-                            IsSlotDirty(g_state, ent.key.ownerSlot) };
-        g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
-        g_state.lastStatus = "Menyiapkan spawn: " + ent.label;
-
-        WorldCommand spawnCommand { WorldCmdType::Spawn, ent.key, ent.type,
-                                     ent.modelId, ent.pos, ent.rot, ent.scale };
-        spawnCommand.snapToGround = true;
-        spawnCommand.axisScale = ent.axisScale;
-        EnqueueWorldCommand(spawnCommand);
-        WriteLog("Queued spawn %s [%d] as (S%d:#%llu) near (%.1f, %.1f, %.1f).",
+                           ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
+        g_state.uiMode = UiMode::Gizmo;
+        g_state.lastStatus = "Pilih model, lalu tekan PILIH untuk memasangnya.";
+        WriteLog("Opened model picker for %s [%d] (S%d:#%llu); world spawn deferred.",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
-                 static_cast<unsigned long long>(ent.key.uid),
-                 spawnPos.x, spawnPos.y, spawnPos.z);
+                 static_cast<unsigned long long>(ent.key.uid));
         RefreshSlotList();
     };
 
     g_callbacks.onCycleCatalog = [](const CatalogEntry& entry) {
+        for (size_t i = 0; i < g_catalog.All().size(); ++i) {
+            const CatalogEntry& item = g_catalog.All()[i];
+            if (item.type == entry.type && item.modelId == entry.modelId &&
+                item.source == entry.source) {
+                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
+                g_state.lastStatus = "Model dipilih: " + entry.name +
+                                     " [" + std::to_string(entry.modelId) + "]";
+                return;
+            }
+        }
+        g_state.pendingCatalogIndex = -1;
+        g_state.lastStatus = "Model tidak ditemukan di katalog.";
+        WriteLog("WARN: picker candidate missing from catalog: %s [%d].",
+                 entry.name.c_str(), entry.modelId);
+    };
+
+    g_callbacks.onConfirmCatalogSelection = []() {
         MapEntity* selected = FindSelectedEntity();
-        if (!selected) return;
-        if (selected->type == entry.type && selected->modelId == entry.modelId &&
-            selected->source == entry.source) return;
+        if (!selected || g_state.pendingCatalogIndex < 0 ||
+            static_cast<size_t>(g_state.pendingCatalogIndex) >= g_catalog.All().size()) {
+            g_state.lastStatus = "Pilih model yang valid terlebih dahulu.";
+            return;
+        }
 
-        const EntityKey key = selected->key;
-        const Vec3 pos = selected->pos;
-        const Vec3 rot = selected->rot;
-        const float scale = selected->scale;
-        const Vec3 axisScale = selected->axisScale;
-        const AnimMetadata anim = selected->anim;
+        const CatalogEntry chosen =
+            g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
+        const bool modelChanged = selected->type != chosen.type ||
+                                  selected->modelId != chosen.modelId ||
+                                  selected->source != chosen.source;
+        const bool dirtyBefore = g_state.backup.valid
+            ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
-        EnqueueWorldCommand({ WorldCmdType::Delete, key, selected->type, selected->modelId, {}, {}, 1.0f });
-        selected->type = entry.type;
-        selected->modelId = entry.modelId;
-        selected->label = entry.name;
-        selected->source = entry.source;
-        selected->pos = pos;
-        selected->rot = rot;
-        selected->scale = scale;
-        selected->axisScale = axisScale;
-        selected->anim = anim;
-        WorldCommand spawn { WorldCmdType::Spawn, key, selected->type, selected->modelId,
-                             selected->pos, selected->rot, selected->scale };
-        spawn.axisScale = selected->axisScale;
-        EnqueueWorldCommand(spawn);
-        SetSlotFlag(g_state.dirtySlots, key.ownerSlot, true);
-        g_state.lastStatus = "Beralih ke " + selected->label + " [" +
-                             std::to_string(selected->modelId) + "]";
-        WriteLog("Catalog cycle -> %s [%d] (S%d:#%llu).", selected->label.c_str(),
-                 selected->modelId, key.ownerSlot, static_cast<unsigned long long>(key.uid));
+        if (modelChanged) {
+            if (g_state.modelWorldSpawned) {
+                EnqueueWorldCommand({ WorldCmdType::Delete, selected->key,
+                                      selected->type, selected->modelId, {}, {}, 1.0f });
+            }
+            selected->type = chosen.type;
+            selected->modelId = chosen.modelId;
+            selected->label = chosen.name;
+            selected->source = chosen.source;
+            selected->anim = AnimMetadata{};
+        }
+
+        const bool needsWorldSpawn = !g_state.modelWorldSpawned || modelChanged;
+        if (needsWorldSpawn) {
+            WorldCommand spawn { WorldCmdType::Spawn, selected->key, selected->type,
+                                 selected->modelId, selected->pos,
+                                 selected->rot, selected->scale };
+            spawn.snapToGround = !g_state.modelWorldSpawned;
+            spawn.axisScale = selected->axisScale;
+            EnqueueWorldCommand(spawn);
+        }
+
+        g_state.modelWorldSpawned = true;
+        SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
+        g_state.backup = { true, selected->key, selected->pos, selected->rot,
+                           selected->scale, selected->axisScale, selected->anim,
+                           selected->type, selected->modelId, selected->label,
+                           selected->source, dirtyBefore };
+        g_state.transformControlsVisible = true;
+        g_state.lastStatus = "Model dipasang: " + selected->label +
+                             ". Atur posisi dan ukuran objek.";
+        WriteLog("Confirmed picker model %s [%d] for (S%d:#%llu); queued world spawn=%d changed=%d.",
+                 selected->label.c_str(), selected->modelId,
+                 selected->key.ownerSlot,
+                 static_cast<unsigned long long>(selected->key.uid),
+                 needsWorldSpawn ? 1 : 0, modelChanged ? 1 : 0);
+        RefreshSlotList();
+    };
+
+    g_callbacks.onCancelCatalogSelection = []() {
+        if (g_state.hasSelection) {
+            const EntityKey target = g_state.selectedKey;
+            const bool wasDirty = g_state.backup.valid
+                ? g_state.backup.wasDirty : IsSlotDirty(g_state, target.ownerSlot);
+            if (g_state.modelWorldSpawned) {
+                EnqueueWorldCommand({ WorldCmdType::Delete, target,
+                                      EntityType::Object, 0, {}, {}, 1.0f });
+            }
+            g_state.entities.erase(
+                std::remove_if(g_state.entities.begin(), g_state.entities.end(),
+                               [&](const MapEntity& e) { return e.key == target; }),
+                g_state.entities.end());
+            ++g_state.entitiesRevision;
+            SetSlotFlag(g_state.dirtySlots, target.ownerSlot, wasDirty);
+        }
+        g_state.hasSelection = false;
+        g_state.backup.valid = false;
+        g_state.pendingCatalogIndex = -1;
+        g_state.modelWorldSpawned = false;
+        g_state.transformControlsVisible = false;
+        g_state.uiMode = UiMode::Rail;
+        g_state.railTab = RailTab::Catalog;
+        g_state.lastStatus = "Pemilihan model dibatalkan.";
+        WriteLog("Model picker cancelled; temporary selected entity removed.");
         RefreshSlotList();
     };
 
@@ -1462,6 +1537,8 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Perubahan disimpan (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
             g_state.backup.valid = false;
+            g_state.pendingCatalogIndex = -1;
+            g_state.modelWorldSpawned = true;
             g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
@@ -1479,36 +1556,34 @@ static void SetupCallbacks() {
         if (g_state.backup.valid) {
             const TransformBackup original = g_state.backup;
             if (MapEntity* ent = FindSelectedEntity()) {
-                const bool modelChanged =
-                    ent->type != original.type || ent->modelId != original.modelId ||
-                    ent->source != original.source;
-                if (modelChanged) {
-                    EnqueueWorldCommand({ WorldCmdType::Delete, ent->key, ent->type,
-                                          ent->modelId, {}, {}, 1.0f });
-                }
-                RestoreEntityFromBackup(*ent, original);
-                SetSlotFlag(g_state.dirtySlots, original.key.ownerSlot, original.wasDirty);
-                if (modelChanged) {
-                    WorldCommand spawn { WorldCmdType::Spawn, ent->key, ent->type,
-                                         ent->modelId, ent->pos, ent->rot, ent->scale };
-                    spawn.axisScale = ent->axisScale;
-                    EnqueueWorldCommand(spawn);
-                } else {
+                // Preserve the selected model identity; only roll back transform edits.
+                ent->pos = original.pos;
+                ent->rot = original.rot;
+                ent->scale = original.scale;
+                ent->axisScale = original.axisScale;
+                ent->anim = original.anim;
+                if (g_state.modelWorldSpawned) {
                     WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
                                           ent->rot, ent->scale };
                     update.axisScale = ent->axisScale;
                     EnqueueWorldCommand(update);
                 }
+                SetSlotFlag(g_state.dirtySlots, ent->key.ownerSlot, true);
+                for (size_t i = 0; i < g_catalog.All().size(); ++i) {
+                    const CatalogEntry& item = g_catalog.All()[i];
+                    if (item.type == ent->type && item.modelId == ent->modelId &&
+                        item.source == ent->source) {
+                        g_state.pendingCatalogIndex = static_cast<int32_t>(i);
+                        break;
+                    }
+                }
             }
         }
-        g_state.backup.valid = false;
         g_state.transformControlsVisible = false;
-        g_state.uiMode = UiMode::Rail;
-        g_state.railTab = RailTab::Catalog;
-        RefreshSlotList();
-        g_state.lastStatus = "Perubahan dibatalkan dan dikembalikan.";
-        WriteLog("Transform cancelled; original model and transform restored.");
+        g_state.uiMode = UiMode::Gizmo;
+        g_state.lastStatus = "Transform dibatalkan. Model tetap dipilih; kembali ke pemilih model.";
+        WriteLog("Transform cancelled; transform reverted and selected model retained in picker.");
     };
 
     g_callbacks.onDeleteSelected = []() {
@@ -1523,6 +1598,8 @@ static void SetupCallbacks() {
             SetSlotFlag(g_state.dirtySlots, target.ownerSlot, true);
             g_state.hasSelection = false;
             g_state.backup.valid = false;
+            g_state.pendingCatalogIndex = -1;
+            g_state.modelWorldSpawned = false;
             g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
