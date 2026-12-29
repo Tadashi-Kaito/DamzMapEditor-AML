@@ -1321,6 +1321,7 @@ static void FlushWorldCommands() {
                     continue;
                 }
                 g_liveEntities.erase(it);
+                g_appliedActorAnimations.erase(packed);
                 WriteLog("Removed live entity (S%d:#%llu).",
                          c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
             }

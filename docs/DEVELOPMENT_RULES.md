@@ -68,3 +68,13 @@ Tes statis dan host tidak dapat mensimulasikan seluruh engine GTA. Perubahan yan
 - Jangan menghapus tes hanya untuk membuat workflow hijau.
 
 Aturan ini mengurangi risiko regresi dan membantu pemulihan; tidak ada proses yang dapat menjamin bug tidak akan pernah muncul.
+
+
+## Penanda pilihan dan animasi aktor
+
+- Penanda pilihan dirender melalui marker dunia GTA dengan satu identifier stabil. Marker hanya diperbarui pada game thread dan disembunyikan ketika tidak ada entitas terpilih yang hidup.
+- Jangan membuat marker dengan identifier baru setiap frame; marker harus memakai identifier yang sama agar tidak memenuhi pool marker.
+- Animasi aktor disimpan sebagai metadata pada entitas mapping. UI hanya mengubah pilihan; penerapan animasi dilakukan pada game thread setelah actor memiliki RenderWare clump yang valid.
+- Daftar animasi menggunakan pasangan animation group dan animation ID stock yang sudah diverifikasi dari definisi GTA SA Android. Jangan memasukkan ID animasi tebakan.
+- Jika menambah animasi atau kategori, pastikan group/ID cocok dan periksa perilaku pada beberapa model aktor. Tidak semua animasi cocok untuk semua rig.
+- Penghapusan entitas harus membersihkan cache animasi runtime. Jangan memanggil fungsi animasi GTA langsung dari thread render/UI.

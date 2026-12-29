@@ -143,6 +143,31 @@ def main() -> int:
         "g_worldCmdQueue.push_back(cmd);",
     ))
 
+    marker = extract_braced_block(source, "static void UpdateSelectionMarker()")
+    require_tokens(marker, "UpdateSelectionMarker", (
+        "g_placeMarkerCone",
+        "kSelectionMarkerId",
+        "g_selectionMarkerVisible",
+        "selected->gameEntity",
+    ))
+
+    animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
+    require_tokens(animations, "ApplyPendingActorAnimations", (
+        "g_blendActorAnimation",
+        "g_appliedActorAnimations",
+        "entity.anim.dict != \"stock\"",
+        "entityPrefix->rwObject",
+    ))
+
+    animation_callback = extract_braced_block(source, "g_callbacks.onApplyActorAnimation =")
+    require_tokens(animation_callback, "onApplyActorAnimation", (
+        "selected->type != EntityType::Actor",
+        "selected->anim.dict = dict;",
+        "selected->anim.name = name;",
+        "++selected->anim.revision;",
+        "SetSlotFlag(g_state.dirtySlots",
+    ))
+
     print("protected_core_checks: PASS")
     return 0
 

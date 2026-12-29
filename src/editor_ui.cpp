@@ -1289,7 +1289,15 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             }
             if (!hasPresets) ImGui::TextDisabled("Belum ada animasi pada kategori ini.");
             if (!ent->anim.name.empty()) {
-                ImGui::TextColored(kSuccess, "Aktif: %s", ent->anim.name.c_str());
+                const char* activeLabel = nullptr;
+                for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
+                    if (ent->anim.dict == preset.dict && ent->anim.name == preset.name) {
+                        activeLabel = preset.label;
+                        break;
+                    }
+                }
+                ImGui::TextColored(kSuccess, "Aktif: %s",
+                                   activeLabel ? activeLabel : ent->anim.name.c_str());
             } else {
                 ImGui::TextDisabled("Belum ada animasi yang dipilih.");
             }
