@@ -459,31 +459,35 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         ImGui::EndDisabled();
         ImGui::EndChild();
 
-        const MapSlotInfo* selectedMap = nullptr;
+        int32_t selectedMapSlot = -1;
+        bool selectedMapLoaded = false;
+        std::string selectedMapName;
         for (const MapSlotInfo& info : state.slots) {
             if (info.slot == state.mapSelectionSlot) {
-                selectedMap = &info;
+                selectedMapSlot = info.slot;
+                selectedMapLoaded = info.loaded;
+                selectedMapName = info.mappingName.empty()
+                    ? info.filename : info.mappingName;
                 break;
             }
         }
 
-        if (selectedMap) {
-            std::string displayName = selectedMap->mappingName.empty()
-                ? selectedMap->filename : selectedMap->mappingName;
+        if (selectedMapSlot >= 0) {
+            std::string displayName = selectedMapName;
             if (displayName.size() > 5 &&
                 displayName.compare(displayName.size() - 5, 5, ".json") == 0) {
                 displayName.resize(displayName.size() - 5);
             }
             ImGui::TextColored(kSuccess, "Terpilih: %s", displayName.c_str());
-            ImGui::BeginDisabled(selectedMap->loaded);
+            ImGui::BeginDisabled(selectedMapLoaded);
             ImGui::PushStyleColor(ImGuiCol_Button,
                 WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
             if (TouchButton("Muat Mapping", ImVec2(-1.0f, btnH)) && cb.onLoadSlot) {
-                cb.onLoadSlot(selectedMap->slot);
+                cb.onLoadSlot(selectedMapSlot);
             }
             ImGui::PopStyleColor();
             ImGui::EndDisabled();
-            if (selectedMap->loaded) {
+            if (selectedMapLoaded) {
                 ImGui::TextDisabled("Mapping ini sudah terbuka.");
                 if (TouchButton("Buka Isi Mapping", ImVec2(-1.0f, btnH))) {
                     state.activeSlot = selectedMap->slot;
