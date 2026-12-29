@@ -1036,7 +1036,6 @@ static void SetupCallbacks() {
         g_state.hasSelection = false;
         g_state.transformControlsVisible = false;
         g_state.backup.valid = false;
-        g_state.transformControlsVisible = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Maps;
         g_state.lastStatus = "Mapping baru dibuat: " + mappingName + ".json";
@@ -1121,7 +1120,6 @@ static void SetupCallbacks() {
             g_state.hasSelection = false;
             g_state.transformControlsVisible = false;
             g_state.backup.valid = false;
-            g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
         }
@@ -1232,6 +1230,7 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Perubahan disimpan (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
             g_state.backup.valid = false;
+            g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
             RefreshSlotList();
@@ -1268,6 +1267,7 @@ static void SetupCallbacks() {
             }
         }
         g_state.backup.valid = false;
+        g_state.transformControlsVisible = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Catalog;
         RefreshSlotList();
