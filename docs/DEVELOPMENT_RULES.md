@@ -1,0 +1,70 @@
+# Aturan Pengembangan DamzMapEditor
+
+Dokumen ini menetapkan alur kerja Protected Core + UI Development. Tujuannya menjaga perilaku yang sudah terbukti sambil tetap memungkinkan pengembangan fitur dan tampilan.
+
+## Titik pemulihan yang sudah terbukti
+
+- Build acuan: Build #299.
+- Commit acuan: da6b763c5dfefd6bfada2e8306f55b1c678d754f.
+- Cabang pemulihan: stable/build-299. Cabang ini menunjuk langsung ke commit Build #299 dan tidak boleh dipakai untuk pekerjaan fitur.
+- Log uji pengguna pada Build #299 mengonfirmasi alur preview objek, ganti model, pilih, batal, simpan, dan muat ulang berjalan pada perangkat pengguna. Build ini menjadi baseline perilaku, bukan jaminan bahwa semua kombinasi runtime sudah teruji.
+
+## Area inti yang harus dijaga
+
+Area berikut adalah protected core:
+
+- src/main.cpp: pembuatan entitas, preview hidup, callback konfirmasi/pembatalan, transform, antrean perintah dunia, lifecycle spawn/hapus, dan pengelolaan slot.
+- src/map_storage.cpp dan src/map_storage.h: baca/tulis mapping, validasi, atomic save, load/unload, serta kompatibilitas format.
+- src/editor_state.h: state entitas, selection, backup, slot, serta penanda placement.
+- src/catalog.cpp, src/catalog.h, dan catalog/gta_sa_objects.csv: data dan aturan katalog stock.
+
+Nama callback/lifecycle yang harus tetap diperiksa:
+onSpawnEntity, onCycleCatalog, onConfirmCatalogSelection, onCancelCatalogSelection, onTransformOk, onTransformCancel, FlushWorldCommands, dan EnqueueWorldCommand.
+
+Jangan mengubah area inti hanya untuk merapikan UI. Jika perubahan fitur memang memerlukan perubahan di area inti, lakukan perubahan sekecil mungkin dan jelaskan invariant apa yang dijaga.
+
+## Batas pemisahan UI
+
+- Perubahan tampilan, ukuran, warna, label, tata letak, navigasi tab, dan interaksi panel sebaiknya dibatasi pada src/editor_ui.cpp dan src/editor_ui.h.
+- UI mengirim niat melalui callback; UI tidak boleh mengambil alih pembuatan, penghancuran, atau lifetime objek game.
+- Jangan menyalin logika spawn/delete ke layer UI.
+- Bila UI membutuhkan data tambahan, tambahkan antarmuka/state yang jelas; hindari mengubah urutan lifecycle entitas hanya demi tampilan.
+
+## Alur Git yang disarankan
+
+1. Mulai setiap pekerjaan dari main terbaru dan buat branch fitur sendiri, misalnya feature/search-keyboard atau ui/catalog-layout.
+2. Buat commit kecil yang fokus pada satu perubahan.
+3. Jangan mengembangkan fitur langsung di branch stable/build-299.
+4. Gabungkan perubahan setelah tes PR dan build berhasil. Jika perubahan menyentuh protected core, review diff fungsi terkait dan hasil regression check sebelum merge.
+5. Setelah satu versi berhasil dibangun dan dinyatakan stabil melalui uji runtime yang relevan, buat branch/titik pemulihan stabil baru dengan nama versi/build yang sesuai.
+
+## Pemeriksaan wajib sebelum build dibagikan
+
+GitHub Actions harus lulus seluruh tahapan berikut:
+- tes host map_storage_tests;
+- tes katalog stock catalog_tests;
+- pemeriksaan invariant protected core pada tests/protected_core_checks.py;
+- kompilasi Android NDK r26d untuk arm64-v8a;
+- pemeriksaan ELF AArch64 dan arsip ZIP hasil build.
+
+Untuk perubahan yang menyentuh lifecycle inti, tinjau juga alur berikut:
+1. Spawn model awal menghasilkan satu preview.
+2. Sebelumnya/Berikutnya mengganti preview pada key entitas yang sama, tanpa menumpuk objek lama atau menjalankan perintah preview usang.
+3. PILIH mengonfirmasi model dan membuka transform.
+4. CANCEL pada pemilih menghapus preview sementara.
+5. SIMPAN hanya menandai placement baru sebagai tersimpan setelah atomic save berhasil.
+6. Batal sebelum penyimpanan menghapus placement baru; Batal pada entitas lama memulihkan transform tanpa menghapus entitas.
+7. Load/Unload slot tidak meninggalkan entitas dunia atau menghapus data mapping yang sudah tersimpan.
+8. Spawn kendaraan dan aktor tetap diperiksa ketika perubahan menyentuh jalur spawn umum.
+
+Tes statis dan host tidak dapat mensimulasikan seluruh engine GTA. Perubahan yang memengaruhi runtime tetap membutuhkan pemeriksaan log/perangkat sebelum perilakunya dinyatakan terverifikasi.
+
+## Jika pemeriksaan gagal
+
+- Jangan membagikan artifact dari build yang gagal.
+- Hentikan perubahan lanjutan yang bergantung pada bagian gagal.
+- Bandingkan diff dengan commit/branch stabil terakhir.
+- Perbaiki penyebabnya atau revert commit bermasalah, lalu ulangi pemeriksaan penuh.
+- Jangan menghapus tes hanya untuk membuat workflow hijau.
+
+Aturan ini mengurangi risiko regresi dan membantu pemulihan; tidak ada proses yang dapat menjamin bug tidak akan pernah muncul.
