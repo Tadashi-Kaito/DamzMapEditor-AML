@@ -892,21 +892,23 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     // selected model as a live preview, rather than requiring a long list tap.
     const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
     const char* kindLabel = "ITEM";
-    const char* openLabel = "OKE - PILIH ITEM";
+    const char* openLabel = "OKE";
     if (state.catalogTypeFilter == 1) {
         kindLabel = "OBJEK";
-        openLabel = "OKE - PILIH OBJEK";
+        openLabel = "OKE";
     } else if (state.catalogTypeFilter == 2) {
         kindLabel = "AKTOR";
-        openLabel = "OKE - PILIH AKTOR";
+        openLabel = "OKE";
     } else if (state.catalogTypeFilter == 3) {
         kindLabel = "KENDARAAN";
-        openLabel = "OKE - PILIH KENDARAAN";
+        openLabel = "OKE";
     }
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
-    ImGui::TextWrapped("Setelah menekan OKE, model pertama akan langsung muncul. Gunakan Sebelumnya/Berikutnya untuk mengganti preview.");
+    ImGui::TextDisabled("Dipilih: %s",
+                        selectedCategory.empty() ? "Semua kategori" : selectedCategory.c_str());
+    ImGui::TextWrapped("Tekan OKE untuk memunculkan objek pertama pada kategori ini. Gunakan Sebelumnya/Berikutnya untuk mencari objek lain.");
     ImGui::TextDisabled("Model pertama: [%d] %s",
                         firstEntry.modelId, firstEntry.name.c_str());
 
@@ -1096,12 +1098,13 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::Separator();
             ImGui::TextDisabled("Preview model langsung diganti di dunia game saat tombol navigasi ditekan.");
             ImGui::BeginDisabled(!candidate || !cb.onConfirmCatalogSelection);
-            if (TouchButton("OKE - GUNAKAN MODEL INI", ImVec2(-1.0f, 44.0f * s)) &&
+            if (TouchButton("PILIH", ImVec2(navW, 44.0f * s)) &&
                 cb.onConfirmCatalogSelection) {
                 cb.onConfirmCatalogSelection();
             }
             ImGui::EndDisabled();
-            if (TouchButton("BATAL - HAPUS PREVIEW", ImVec2(-1.0f, 40.0f * s)) &&
+            ImGui::SameLine();
+            if (TouchButton("CANCEL", ImVec2(-1.0f, 44.0f * s)) &&
                 cb.onCancelCatalogSelection) {
                 cb.onCancelCatalogSelection();
             }
