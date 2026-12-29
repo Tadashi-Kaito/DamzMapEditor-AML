@@ -655,6 +655,40 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const int current = nav.current;
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
         const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
+
+        // Stage 1: after spawning, show only model cycling controls. The user
+        // chooses the final model before the transform editor is revealed.
+        if (!state.transformControlsVisible) {
+            ImGui::TextColored(kAccent, "PILIH OBJEK");
+            ImGui::TextDisabled("Gunakan - / + untuk mengganti objek yang akan dipakai.");
+            if (ImGui::Button("-", ImVec2(navW, 46.0f * s)) && current >= 0 &&
+                !visible.empty() && cb.onCycleCatalog) {
+                const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
+                cb.onCycleCatalog(catalog.All()[visible[prev]]);
+            }
+            ImGui::SameLine(0.0f, navGap);
+            ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            char chooseLabel[160];
+            std::snprintf(chooseLabel, sizeof(chooseLabel), "PILIH\\n%s", ent->label.c_str());
+            if (ImGui::Button(chooseLabel, ImVec2(navW, 46.0f * s))) {
+                state.transformControlsVisible = true;
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::SameLine(0.0f, navGap);
+            if (ImGui::Button("+", ImVec2(navW, 46.0f * s)) && current >= 0 &&
+                !visible.empty() && cb.onCycleCatalog) {
+                const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
+                cb.onCycleCatalog(catalog.All()[visible[next]]);
+            }
+            ImGui::Separator();
+            ImGui::TextDisabled("%d / %zu", current >= 0 ? current + 1 : 0, visible.size());
+            ImGui::EndDisabled();
+            ImGui::End();
+            return;
+        }
+
+        // Stage 2: only after confirming the model, expose transform controls.
         if (ImGui::Button("-", ImVec2(navW, 34.0f * s)) && current >= 0 &&
             !visible.empty() && cb.onCycleCatalog) {
             const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
@@ -684,27 +718,27 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         ImGui::TextColored(kAccent, "GERAKAN");
         ImGui::TextDisabled("Geser objek pada sumbu X, Y, dan Z.");
-        if (ImGui::Button("X −", smallButton)) { ent->pos.x -= moveStep; changed = true; }
+        if (ImGui::Button("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Y −", smallButton)) { ent->pos.y -= moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Z −", smallButton)) { ent->pos.z -= moveStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
 
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "ROTASI");
         ImGui::TextDisabled("Putar objek pada sumbu X, Y, dan Z.");
-        if (ImGui::Button("RX −", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
+        if (ImGui::Button("RX -", smallButton)) { ent->rot.x -= rotateStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("RX +", smallButton)) { ent->rot.x += rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RY −", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RY -", smallButton)) { ent->rot.y -= rotateStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("RY +", smallButton)) { ent->rot.y += rotateStep; changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("RZ −", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
+        ImGui::SameLine(); if (ImGui::Button("RZ -", smallButton)) { ent->rot.z -= rotateStep; changed = true; }
         ImGui::SameLine(); if (ImGui::Button("RZ +", smallButton)) { ent->rot.z += rotateStep; changed = true; }
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
             ImGui::TextColored(kAccent, "SKALA");
-            if (ImGui::Button("Skala −", ImVec2(halfW, 38.0f * s))) {
+            if (ImGui::Button("Skala -", ImVec2(halfW, 38.0f * s))) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
                 changed = true;
             }
