@@ -76,7 +76,8 @@ using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using CWorldAddRemoveFn     = void (*)(void*);
 using SetPosnFn             = void (*)(void*, float, float, float);
 using SetOrientationFn      = void (*)(void*, float, float, float);
-using UpdateEntityFn        = void (*)(void*);\nusing SetObjectScaleFn      = void (*)(void*, float);
+using UpdateEntityFn        = void (*)(void*);
+using SetObjectScaleFn      = void (*)(void*, float);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -107,7 +108,8 @@ static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static SetPosnFn             g_setPosn = nullptr;
 static SetOrientationFn      g_setOrientation = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
-static UpdateEntityFn        g_updateRW = nullptr;\nstatic SetObjectScaleFn      g_setObjectScale = nullptr;
+static UpdateEntityFn        g_updateRW = nullptr;
+static SetObjectScaleFn      g_setObjectScale = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -140,7 +142,8 @@ static void WriteLog(const char* fmt, ...) {
     localtime_r(&now, &tmBuf);
     char ts[32];
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
-    std::fprintf(f, "[%s] %s\n", ts, msg);
+    std::fprintf(f, "[%s] %s
+", ts, msg);
     std::fclose(f);
 }
 
@@ -725,7 +728,8 @@ ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
-    const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();\n    const bool loadedExternalCatalog = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
+    const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
+    const bool loadedExternalCatalog = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
     SetupCallbacks();
     RefreshSlotList();
