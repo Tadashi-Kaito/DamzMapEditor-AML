@@ -936,6 +936,10 @@ static void FlushWorldCommands() {
                                  current->modelId == c.modelId;
             }
             if (!currentPreview) {
+                // A special actor may already have reserved a streaming slot
+                // before the user navigated to another preview. Release that
+                // reference when discarding the stale command.
+                if (c.specialSlot >= 0) ReleaseSpecialActorSlot(c.specialSlot);
                 WriteLog("Dropped stale picker preview spawn type=%d model=%d generation=%llu (S%d:#%llu).",
                          static_cast<int>(c.type), c.modelId,
                          static_cast<unsigned long long>(c.generation),
