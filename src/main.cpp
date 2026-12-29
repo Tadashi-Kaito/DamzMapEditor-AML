@@ -429,11 +429,10 @@ static void RefreshSlotList() {
             info.filename = MakeSlotPath("", s);
             info.mappingName = info.filename;
         }
+        info.loaded = IsSlotLoaded(g_state, s);
+        info.dirty = IsSlotDirty(g_state, s);
         for (const MapEntity& e : g_state.entities) {
-            if (e.key.ownerSlot == s) {
-                info.loaded = true;
-                ++info.entityCount;
-            }
+            if (e.key.ownerSlot == s) ++info.entityCount;
         }
         g_state.slots.push_back(info);
     }
@@ -480,6 +479,8 @@ static void SetupCallbacks() {
             return false;
         }
         g_state.activeSlot = newSlot;
+        SetSlotFlag(g_state.loadedSlots, newSlot, true);
+        SetSlotFlag(g_state.dirtySlots, newSlot, false);
         g_state.hasSelection = false;
         g_state.backup.valid = false;
         g_state.uiMode = UiMode::Rail;
@@ -491,6 +492,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onLoadSlot = [](int32_t slot) {
+        if (IsSlotLoaded(g_state, slot) && IsSlotDirty(g_state, slot)) {
+            g_state.lastStatus = "Mapping memiliki perubahan belum disimpan. Simpan dulu sebelum Load ulang.";
+            return;
+        }
         std::vector<EntityKey> previousKeys;
         for (const MapEntity& entity : g_state.entities) {
             if (entity.key.ownerSlot == slot) previousKeys.push_back(entity.key);
@@ -505,6 +510,8 @@ static void SetupCallbacks() {
                 g_state.backup.valid = false;
             }
             ++g_state.entitiesRevision;
+            SetSlotFlag(g_state.loadedSlots, slot, true);
+            SetSlotFlag(g_state.dirtySlots, slot, false);
             g_state.lastStatus = "Loaded slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
             for (const MapEntity& entity : g_state.entities) {
@@ -521,8 +528,13 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSaveSlot = [](int32_t slot) {
+        if (!IsSlotLoaded(g_state, slot)) {
+            g_state.lastStatus = "Load mapping terlebih dahulu sebelum menyimpan slot ini.";
+            return;
+        }
         std::string err;
         if (SaveSlotAtomic(g_state.dataRoot + "/maps", slot, g_state.entities, &err)) {
+            SetSlotFlag(g_state.dirtySlots, slot, false);
             g_state.lastStatus = "Saved slot " + std::to_string(slot);
             WriteLog("Saved slot %d atomically.", slot);
         } else {
@@ -533,6 +545,14 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onUnloadSlot = [](int32_t slot) {
+        if (!IsSlotLoaded(g_state, slot)) {
+            g_state.lastStatus = "Slot ini belum dimuat.";
+            return;
+        }
+        if (IsSlotDirty(g_state, slot)) {
+            g_state.lastStatus = "Mapping belum disimpan. Simpan dulu sebelum Unload agar perubahan tidak hilang.";
+            return;
+        }
         for (const MapEntity& e : g_state.entities) {
             if (e.key.ownerSlot == slot) {
                 EnqueueWorldCommand({ WorldCmdType::Delete, e.key, e.type, e.modelId, {}, {}, 1.0f });
@@ -540,6 +560,8 @@ static void SetupCallbacks() {
         }
         UnloadSlotFromWorld(slot, g_state.entities);
         ++g_state.entitiesRevision;
+        SetSlotFlag(g_state.loadedSlots, slot, false);
+        SetSlotFlag(g_state.dirtySlots, slot, false);
         if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
             g_state.hasSelection = false;
             g_state.backup.valid = false;
@@ -552,6 +574,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
+            g_state.lastStatus = "Pilih dan Load mapping terlebih dahulu sebelum spawn.";
+            return;
+        }
         if (!g_getHeading) {
             g_state.lastStatus = "Spawn dibatalkan: hook arah CJ tidak tersedia.";
             return;
@@ -583,11 +609,13 @@ static void SetupCallbacks() {
         ent.scale = 1.0f;
         g_state.entities.push_back(ent);
         ++g_state.entitiesRevision;
+        SetSlotFlag(g_state.dirtySlots, ent.key.ownerSlot, true);
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim,
-                            ent.type, ent.modelId, ent.label, ent.source };
+                            ent.type, ent.modelId, ent.label, ent.source,
+                            IsSlotDirty(g_state, ent.key.ownerSlot) };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Menyiapkan spawn: " + ent.label;
 
@@ -625,6 +653,7 @@ static void SetupCallbacks() {
         selected->anim = anim;
         EnqueueWorldCommand({ WorldCmdType::Spawn, key, selected->type, selected->modelId,
                               selected->pos, selected->rot, selected->scale });
+        SetSlotFlag(g_state.dirtySlots, key.ownerSlot, true);
         g_state.lastStatus = "Beralih ke " + selected->label + " [" +
                              std::to_string(selected->modelId) + "]";
         WriteLog("Catalog cycle -> %s [%d] (S%d:#%llu).", selected->label.c_str(),
@@ -633,6 +662,7 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onTransformChanged = [](const MapEntity& ent) {
+        SetSlotFlag(g_state.dirtySlots, ent.key.ownerSlot, true);
         EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
     };
 
@@ -640,6 +670,7 @@ static void SetupCallbacks() {
         std::string err;
         if (g_state.hasSelection &&
             SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
+            SetSlotFlag(g_state.dirtySlots, g_state.selectedKey.ownerSlot, false);
             g_state.lastStatus = "Saved transform (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
             g_state.backup.valid = false;
@@ -648,6 +679,8 @@ static void SetupCallbacks() {
             RefreshSlotList();
         } else {
             if (err.empty()) err = "No selected entity to save";
+            if (g_state.hasSelection)
+                SetSlotFlag(g_state.dirtySlots, g_state.selectedKey.ownerSlot, true);
             g_state.lastStatus = "Save failed: " + err;
             WriteLog("Transform OK save failed: %s", err.c_str());
         }
@@ -665,6 +698,7 @@ static void SetupCallbacks() {
                                           ent->modelId, {}, {}, 1.0f });
                 }
                 RestoreEntityFromBackup(*ent, original);
+                SetSlotFlag(g_state.dirtySlots, original.key.ownerSlot, original.wasDirty);
                 if (modelChanged) {
                     EnqueueWorldCommand({ WorldCmdType::Spawn, ent->key, ent->type,
                                           ent->modelId, ent->pos, ent->rot, ent->scale });
@@ -678,6 +712,7 @@ static void SetupCallbacks() {
         g_state.backup.valid = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Catalog;
+        RefreshSlotList();
         g_state.lastStatus = "Perubahan dibatalkan dan dikembalikan.";
         WriteLog("Transform cancelled; original model and transform restored.");
     };
@@ -691,6 +726,7 @@ static void SetupCallbacks() {
                                [&](const MapEntity& e) { return e.key == target; }),
                 g_state.entities.end());
             ++g_state.entitiesRevision;
+            SetSlotFlag(g_state.dirtySlots, target.ownerSlot, true);
             g_state.hasSelection = false;
             g_state.backup.valid = false;
             g_state.uiMode = UiMode::Rail;
