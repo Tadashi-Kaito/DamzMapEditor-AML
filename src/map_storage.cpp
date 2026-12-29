@@ -180,10 +180,15 @@ public:
             if (Consume('}')) return true;
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
-            if (k == "dict") ReadString(anim.dict);
-            else if (k == "name") ReadString(anim.name);
-            else if (k == "loop") ReadBool(anim.loop);
-            else SkipValue();
+            if (k == "dict") {
+                if (!ReadString(anim.dict)) return false;
+            } else if (k == "name") {
+                if (!ReadString(anim.name)) return false;
+            } else if (k == "loop") {
+                if (!ReadBool(anim.loop)) return false;
+            } else {
+                SkipValue();
+            }
             Consume(',');
         }
         return false;
@@ -203,9 +208,17 @@ public:
         ent.key.ownerSlot = defaultSlot;
         bool haveUid = false;
         bool haveType = false;
+        bool haveModelId = false;
+        bool havePos = false;
+        bool haveRot = false;
         while (pos_ < s_.size()) {
             SkipWs();
-            if (Consume('}')) return haveUid && haveType && ent.key.uid != 0;
+            if (Consume('}')) {
+                // Position and model are essential to reconstruct a live entity.
+                // Scale remains optional for compatibility with older mapping files.
+                return haveUid && haveType && haveModelId && havePos && haveRot &&
+                       ent.key.uid != 0;
+            }
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
 
@@ -223,15 +236,19 @@ public:
                 ent.type = EntityTypeFromString(type);
                 haveType = true;
             } else if (k == "model_id") {
-                if (!ReadInteger(ent.modelId) || ent.modelId < 0) return false;
+                if (haveModelId || !ReadInteger(ent.modelId) || ent.modelId < 0 ||
+                    ent.modelId > 100000) return false;
+                haveModelId = true;
             } else if (k == "label") {
                 if (!ReadString(ent.label)) return false;
             } else if (k == "source") {
                 if (!ReadString(ent.source)) return false;
             } else if (k == "pos") {
-                if (!ReadVec3(ent.pos)) return false;
+                if (havePos || !ReadVec3(ent.pos)) return false;
+                havePos = true;
             } else if (k == "rot") {
-                if (!ReadVec3(ent.rot)) return false;
+                if (haveRot || !ReadVec3(ent.rot)) return false;
+                haveRot = true;
             } else if (k == "scale") {
                 double value = 1.0;
                 if (!ReadNumber(value) || value <= 0.0 || value > 100.0) return false;
