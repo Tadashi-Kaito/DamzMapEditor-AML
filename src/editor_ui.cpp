@@ -373,7 +373,7 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "INFORMASI");
-    ImGui::Text("Objek aktif di dunia: %zu", state.entities.size());
+    ImGui::Text("Entitas tersimpan di memori: %zu", state.entities.size());
     ImGui::Text("Slot aktif: %d", state.activeSlot);
     ImGui::Text("Font: %s", state.usingTtfFont ? "Roboto" : "Default");
     ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
