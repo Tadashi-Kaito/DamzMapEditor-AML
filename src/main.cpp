@@ -880,19 +880,24 @@ static void FlushWorldCommands() {
             }
 
             // Ped constructors dereference their model info/RW clump immediately.
-            // Request with priority, then wait across game ticks until CStreamingInfo
-            // reports STRINFO_LOADED before entering CPopulation::AddPed.
-            constexpr int kActorPriorityRequestFlag = 0x10;
-            g_requestModel(c.modelId, c.type == EntityType::Actor
-                ? kActorPriorityRequestFlag : kStreamingRequestFlags);
+            // Use the same default request flags as the working object path until
+            // the actor-specific priority path has been verified on Android 2.10.
+            // Stage markers are intentionally placed on both sides of each native
+            // streaming call so a fatal engine fault is localized in the log.
             if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE request model=%d attempt=%u flags=0x%x.",
+                WriteLog("ACTOR_STAGE before-request model=%d attempt=%u flags=0x%x.",
                          c.modelId, static_cast<unsigned>(c.modelLoadAttempts),
-                         kActorPriorityRequestFlag);
+                         kStreamingRequestFlags);
+            }
+            g_requestModel(c.modelId, kStreamingRequestFlags);
+            if (c.type == EntityType::Actor) {
+                WriteLog("ACTOR_STAGE after-request model=%d attempt=%u.",
+                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts));
+                WriteLog("ACTOR_STAGE before-load-all model=%d.", c.modelId);
             }
             g_loadAllModels(false);
             if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE load-requested model=%d streamStatus=%u loaded=%d.",
+                WriteLog("ACTOR_STAGE after-load-all model=%d streamStatus=%u loaded=%d.",
                          c.modelId,
                          g_streamingInfoArray
                              ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u,
