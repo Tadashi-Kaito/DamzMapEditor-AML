@@ -155,7 +155,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.categories = catalog.Categories(state.catalogTypeFilter);
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
-        cache.typeFilter = state.catalogTypeFilter;
+        // Keep typeFilter invalid until the index list below is rebuilt.
+        // Updating it here made the second condition miss type changes,
+        // leaving stale/empty rows after switching Obj / Act / Veh.
+        cache.typeFilter = -1;
         const std::string selected = state.catalogCategoryFilter;
         if (!selected.empty() &&
             std::find(cache.categories.begin(), cache.categories.end(), selected) == cache.categories.end()) {
