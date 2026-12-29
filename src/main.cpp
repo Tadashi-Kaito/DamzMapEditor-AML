@@ -333,7 +333,7 @@ static void FlushWorldCommands() {
                              reinterpret_cast<void*>(g_worldAdd));
                     gameEnt = nullptr;
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Objek gagal muncul di dunia game (hook tidak tersedia)";
+                    g_state.lastStatus = "Entitas gagal muncul di dunia game (hook tidak tersedia)";
                 }
             } else if (c.type == EntityType::Vehicle) {
                 if (g_createCarForScript) {
@@ -391,7 +391,7 @@ static void FlushWorldCommands() {
                         break;
                     }
                 }
-                g_state.lastStatus = "Objek berhasil dimunculkan: " + std::to_string(c.modelId);
+                g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
             } else if (c.type == EntityType::Actor) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = "Ped gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
@@ -515,7 +515,7 @@ static void SetupCallbacks() {
             ++g_state.entitiesRevision;
             SetSlotFlag(g_state.loadedSlots, slot, true);
             SetSlotFlag(g_state.dirtySlots, slot, false);
-            g_state.lastStatus = "Loaded slot " + std::to_string(slot);
+            g_state.lastStatus = "Mapping dimuat: Slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
             for (const MapEntity& entity : g_state.entities) {
                 if (entity.key.ownerSlot == slot) {
@@ -538,7 +538,7 @@ static void SetupCallbacks() {
         std::string err;
         if (SaveSlotAtomic(g_state.dataRoot + "/maps", slot, g_state.entities, &err)) {
             SetSlotFlag(g_state.dirtySlots, slot, false);
-            g_state.lastStatus = "Saved slot " + std::to_string(slot);
+            g_state.lastStatus = "Mapping disimpan: Slot " + std::to_string(slot);
             WriteLog("Saved slot %d atomically.", slot);
         } else {
             g_state.lastStatus = err;
@@ -571,14 +571,14 @@ static void SetupCallbacks() {
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
         }
-        g_state.lastStatus = "Unloaded slot " + std::to_string(slot);
+        g_state.lastStatus = "Mapping dilepas: Slot " + std::to_string(slot);
         WriteLog("Unloaded slot %d.", slot);
         RefreshSlotList();
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
-            g_state.lastStatus = "Pilih dan Load mapping terlebih dahulu sebelum spawn.";
+            g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
         }
         if (!g_getHeading) {
@@ -674,17 +674,17 @@ static void SetupCallbacks() {
         if (g_state.hasSelection &&
             SaveSlotAtomic(g_state.dataRoot + "/maps", g_state.selectedKey.ownerSlot, g_state.entities, &err)) {
             SetSlotFlag(g_state.dirtySlots, g_state.selectedKey.ownerSlot, false);
-            g_state.lastStatus = "Saved transform (OK)";
+            g_state.lastStatus = "Perubahan disimpan (OK)";
             WriteLog("Transform OK saved for slot %d.", g_state.selectedKey.ownerSlot);
             g_state.backup.valid = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
             RefreshSlotList();
         } else {
-            if (err.empty()) err = "No selected entity to save";
+            if (err.empty()) err = "Tidak ada entitas yang dipilih untuk disimpan";
             if (g_state.hasSelection)
                 SetSlotFlag(g_state.dirtySlots, g_state.selectedKey.ownerSlot, true);
-            g_state.lastStatus = "Save failed: " + err;
+            g_state.lastStatus = "Gagal menyimpan: " + err;
             WriteLog("Transform OK save failed: %s", err.c_str());
         }
     };
@@ -734,7 +734,7 @@ static void SetupCallbacks() {
             g_state.backup.valid = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
-            g_state.lastStatus = "Entity removed";
+            g_state.lastStatus = "Entitas dihapus";
             WriteLog("Deleted entity (S%d:#%llu).", target.ownerSlot,
                      static_cast<unsigned long long>(target.uid));
             RefreshSlotList();
