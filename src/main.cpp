@@ -839,7 +839,7 @@ static void FlushWorldCommands() {
                 // Do not gate spawning on auxiliary pool globals: their concrete
                 // pool layouts differ across game builds and are not needed here.
                 (c.type == EntityType::Actor &&
-                    g_populationAddPed && g_isPedPointerValid && g_pedPoolGlobal &&
+                    g_populationAddPed && g_isPedPointerValid &&
                     g_streamingInfoArray);
             if (!streamingHooksReady || !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
@@ -859,22 +859,24 @@ static void FlushWorldCommands() {
             // evict it normally after the final entity is destroyed.
             void** poolGlobal = c.type == EntityType::Object ? g_objectPoolGlobal
                 : (c.type == EntityType::Vehicle ? g_vehiclePoolGlobal : g_pedPoolGlobal);
-            // Only inspect the primary entity pool with the common CPool layout.
-            // Ped-intelligence and task pools are managed internally by AddPed;
-            // probing their globals here was an unnecessary native-pointer risk.
-            const int32_t freePoolSlots = CountPoolFreeSlots(poolGlobal);
-            if (freePoolSlots <= 0) {
-                WriteLog("WARN: spawn pool unavailable/full for type=%d model=%d freeSlots=%d.",
-                         static_cast<int>(c.type), c.modelId, freePoolSlots);
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = freePoolSlots == 0
-                    ? "Pool game penuh; spawn dibatalkan agar tidak crash."
-                    : "Pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
-                continue;
-            }
+            // Object and vehicle pools are checked here because their creation
+            // paths allocate directly from those pools. CPopulation::AddPed owns
+            // ped-pool allocation and validation internally; do not dereference
+            // CPools::ms_pPedPool from this plugin (layout differs by game build).
             if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE preflight-ok model=%d pedPoolFree=%d.",
-                         c.modelId, freePoolSlots);
+                WriteLog("ACTOR_STAGE preflight-ok model=%d pool-check=delegated-to-CPopulation.",
+                         c.modelId);
+            } else {
+                const int32_t freePoolSlots = CountPoolFreeSlots(poolGlobal);
+                if (freePoolSlots <= 0) {
+                    WriteLog("WARN: spawn pool unavailable/full for type=%d model=%d freeSlots=%d.",
+                             static_cast<int>(c.type), c.modelId, freePoolSlots);
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = freePoolSlots == 0
+                        ? "Pool game penuh; spawn dibatalkan agar tidak crash."
+                        : "Pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
+                    continue;
+                }
             }
 
             // Ped constructors dereference their model info/RW clump immediately.
