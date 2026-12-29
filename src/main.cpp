@@ -912,7 +912,7 @@ static void FlushWorldCommands() {
             // reserving their dedicated 290..299 slot.
             const bool streamingHooksReady = modelIdValid &&
                 (specialActor ? (g_requestSpecialChar && g_loadAllModels && g_streamingInfoArray)
-                              : (g_requestModel && g_loadAllModels && g_hasModelLoaded));
+                              : (g_requestModel && g_loadAllModels));
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
             // Creation functions own their pool allocation. Pointer validators and
             // pool globals are for safe cleanup/diagnostics, not first-time creation.
@@ -994,38 +994,45 @@ static void FlushWorldCommands() {
                     c.modelRequestIssued = true;
                 }
 
-                // This native query is authoritative for readiness; the private
-                // CStreamingInfo status byte was observed staying zero on this
-                // device even for valid stock models, so do not use it as a gate.
+                // Ask GTA to process the request. HasModelLoaded is not exported
+                // by every Android 2.10 ARM64 build (the runtime log showed a null
+                // address), so it must remain optional rather than blocking every
+                // saved entity and every catalog spawn.
                 g_loadAllModels(false);
-                if (!g_hasModelLoaded(c.modelId)) {
-                    ++c.modelLoadAttempts;
-                    if (c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
-                        WriteLog("MODEL_STAGE timeout type=%d model=%d attempts=%u.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(c.modelLoadAttempts));
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Model gagal dimuat oleh GTA; coba pilih model lain atau periksa file model.";
+                if (g_hasModelLoaded) {
+                    if (!g_hasModelLoaded(c.modelId)) {
+                        ++c.modelLoadAttempts;
+                        if (c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
+                            WriteLog("MODEL_STAGE timeout type=%d model=%d attempts=%u.",
+                                     static_cast<int>(c.type), c.modelId,
+                                     static_cast<unsigned>(c.modelLoadAttempts));
+                            std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                            if (g_state.hasSelection && g_state.selectedKey == c.key)
+                                g_state.modelWorldSpawned = false;
+                            g_state.lastStatus = "Model gagal dimuat oleh GTA; coba pilih model lain atau periksa file model.";
+                            continue;
+                        }
+
+                        if (c.modelLoadAttempts == 1 || c.modelLoadAttempts % 60 == 0) {
+                            WriteLog("MODEL_STAGE waiting type=%d model=%d attempts=%u.",
+                                     static_cast<int>(c.type), c.modelId,
+                                     static_cast<unsigned>(c.modelLoadAttempts));
+                        }
+                        // Retry on the next game tick while GTA advances streaming.
+                        std::lock_guard<std::mutex> queueLock(g_worldCmdMutex);
+                        g_worldCmdQueue.push_back(c);
                         continue;
                     }
-
-                    if (c.modelLoadAttempts == 1 || c.modelLoadAttempts % 60 == 0) {
-                        WriteLog("MODEL_STAGE waiting type=%d model=%d attempts=%u.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(c.modelLoadAttempts));
-                    }
-                    // Requeue for the next game tick. CGame::Process will advance
-                    // streaming between retries while the rest of the game remains responsive.
-                    std::lock_guard<std::mutex> queueLock(g_worldCmdMutex);
-                    g_worldCmdQueue.push_back(c);
-                    continue;
+                    WriteLog("MODEL_STAGE ready type=%d model=%d attempts=%u.",
+                             static_cast<int>(c.type), c.modelId,
+                             static_cast<unsigned>(c.modelLoadAttempts));
+                } else {
+                    // Compatibility fallback for builds without the exported query:
+                    // try the game-owned constructor after RequestModel + LoadAll.
+                    // The constructor/RW-object result below determines success.
+                    WriteLog("MODEL_STAGE readiness-hook-unavailable type=%d model=%d; using native constructor fallback.",
+                             static_cast<int>(c.type), c.modelId);
                 }
-
-                WriteLog("MODEL_STAGE ready type=%d model=%d attempts=%u.",
-                         static_cast<int>(c.type), c.modelId,
-                         static_cast<unsigned>(c.modelLoadAttempts));
             }
 
             Vec3 spawnPos = c.pos;
