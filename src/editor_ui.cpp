@@ -261,6 +261,13 @@ static void DrawEditTab(EditorState& state, float s) {
 
     ImGui::Spacing();
     ImGui::Separator();
+    ImGui::TextColored(kAccent, "JARAK SPAWN");
+    ImGui::TextDisabled("Atur jarak objek dari posisi CJ saat dibuat.");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::SliderFloat("##spawn_distance", &state.spawnDistance, 1.0f, 12.0f, "%.1f meter");
+
+    ImGui::Spacing();
+    ImGui::Separator();
     ImGui::TextColored(kAccent, "INFORMASI");
     ImGui::Text("Objek aktif di dunia: %zu", state.entities.size());
     ImGui::Text("Slot aktif: %d", state.activeSlot);
