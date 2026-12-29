@@ -105,6 +105,7 @@ struct WorldCommand {
     uint16_t modelLoadAttempts = 0; // actor spawn waits for its streamed model
     int8_t specialSlot = -1;        // reserved special-character slot, if any
     bool specialRequestIssued = false;
+    bool modelRequestIssued = false;
 };
 
 /*
@@ -889,7 +890,9 @@ static void FlushWorldCommands() {
                 if (!DestroyGameEntity(it->second)) {
                     WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Gagal mengganti entitas lama; penghapusan aman tidak tersedia.";
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Gagal mengganti entitas lama; hook penghapusan tidak tersedia.";
                     continue;
                 }
                 g_liveEntities.erase(it);
@@ -909,12 +912,14 @@ static void FlushWorldCommands() {
                     }
                 }
             }
-            const bool streamingHooksReady = specialActor
-                ? (g_requestSpecialChar && g_loadAllModels)
-                : (g_requestModel && g_loadAllModels);
+            const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
+            const bool streamingHooksReady = modelIdValid && g_streamingInfoArray &&
+                (specialActor ? (g_requestSpecialChar && g_loadAllModels)
+                              : (g_requestModel && g_loadAllModels));
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
-            const bool commonHooksReady = g_matrixSetRotate && g_worldRemove &&
-                                          g_worldRemoveRefs && g_updateRwFrame;
+            // Delete/reference-removal hooks are only needed when deleting an
+            // existing live entity. Do not block first-time spawns on them.
+            const bool commonHooksReady = g_updateRwFrame != nullptr;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
                     g_worldAdd && g_cobjectCreate && g_isObjectPointerValid && g_objectPoolGlobal) ||
@@ -931,13 +936,20 @@ static void FlushWorldCommands() {
                 const char* reason = !streamingHooksReady
                     ? "hook streaming/special actor tidak lengkap"
                     : (!specialActorDataReady ? "nama model special actor tidak tersedia"
-                       : (!commonHooksReady ? "hook transform/penghapusan tidak tersedia"
+                       : (!commonHooksReady ? "hook CEntity::UpdateRwFrame tidak tersedia"
                           : (c.type == EntityType::Object ? "hook objek tidak lengkap"
                              : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
                                                               : "hook ped tidak tersedia"))));
                 WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
                 g_state.lastStatus = std::string("Spawn dibatalkan: ") + reason;
+                WriteLog("SPAWN_BLOCKED type=%d model=%d reason=%s (stream=%p updateFrame=%p matrixRotate=%p).",
+                         static_cast<int>(c.type), c.modelId, reason,
+                         reinterpret_cast<const void*>(g_streamingInfoArray),
+                         reinterpret_cast<void*>(g_updateRwFrame),
+                         reinterpret_cast<void*>(g_matrixSetRotate));
                 continue;
             }
 
@@ -959,6 +971,8 @@ static void FlushWorldCommands() {
                     WriteLog("WARN: spawn pool unavailable/full for type=%d model=%d freeSlots=%d.",
                              static_cast<int>(c.type), c.modelId, freePoolSlots);
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
                     g_state.lastStatus = freePoolSlots == 0
                         ? "Pool game penuh; spawn dibatalkan agar tidak crash."
                         : "Pool game tidak dapat dibaca; spawn dibatalkan demi keamanan.";
@@ -976,6 +990,8 @@ static void FlushWorldCommands() {
                         WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
                                  c.modelId);
                         std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
                         g_state.lastStatus = "Slot special actor penuh (maksimal 10 karakter khusus sekaligus).";
                         continue;
                     }
@@ -1019,6 +1035,8 @@ static void FlushWorldCommands() {
                                  effectiveModelId, status, cdSize);
                         ReleaseSpecialActorSlot(specialSlot);
                         std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
                         g_state.lastStatus = "Model special actor gagal dimuat; periksa aset/streaming game.";
                     } else {
                         if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
@@ -1030,13 +1048,49 @@ static void FlushWorldCommands() {
                     }
                     continue;
                 }
-            } else if (c.type == EntityType::Actor) {
-                // Ordinary PEDS.IDE entries use their normal model ID.
-                g_requestModel(c.modelId, kStreamingRequestFlags);
-                g_loadAllModels(false);
             } else {
-                g_requestModel(c.modelId, kStreamingRequestFlags);
-                g_loadAllModels(false);
+                // Objects, vehicles and ordinary peds must be resident before
+                // their constructors run. Request once, then retry on later
+                // game ticks until CStreaming reports MODEL_LOADED.
+                if (!c.modelRequestIssued) {
+                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d.",
+                             static_cast<int>(c.type), c.modelId);
+                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    g_loadAllModels(false);
+                    c.modelRequestIssued = true;
+                    WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u loaded=%d.",
+                             static_cast<int>(c.type), c.modelId,
+                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
+                             IsStreamingModelLoaded(c.modelId) ? 1 : 0);
+                }
+
+                const unsigned status = static_cast<unsigned>(
+                    g_streamingInfoArray[c.modelId].status);
+                const bool loaded = IsStreamingModelLoaded(c.modelId);
+                if (!loaded) {
+                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
+                        WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(c.modelLoadAttempts), status,
+                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
+                        g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
+                    } else {
+                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
+                            WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
+                                     static_cast<int>(c.type), c.modelId,
+                                     static_cast<unsigned>(c.modelLoadAttempts), status,
+                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
+                        }
+                        EnqueueWorldCommand(c);
+                    }
+                    continue;
+                }
+                WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
+                         static_cast<int>(c.type), c.modelId,
+                         static_cast<unsigned>(c.modelLoadAttempts));
             }
 
             Vec3 spawnPos = c.pos;
@@ -1164,12 +1218,18 @@ static void FlushWorldCommands() {
                 g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
             } else if (c.type == EntityType::Object) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
                 g_state.lastStatus = "Objek gagal dibuat atau RenderWare tidak tersedia.";
             } else if (c.type == EntityType::Actor) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
                 g_state.lastStatus = "Aktor gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
             } else if (c.type == EntityType::Vehicle) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
                 g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
             }
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
