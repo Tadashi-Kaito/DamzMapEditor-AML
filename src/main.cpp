@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 #include <unordered_map>
 #include <utility>
+#include <unistd.h>
 #include <vector>
 
 #if DAMZ_HAS_AML
