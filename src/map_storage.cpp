@@ -588,7 +588,13 @@ std::string SuggestAvailableMappingName(const std::string& mapsDir, const std::s
     if (base.empty()) return {};
     if (!MappingNameExists(mapsDir, base)) return base;
     for (uint32_t suffix = 1; suffix < 100000; ++suffix) {
-        const std::string candidate = base + " (" + std::to_string(suffix) + ")";
+        const std::string suffixText = " (" + std::to_string(suffix) + ")";
+        std::string candidateBase = base;
+        const size_t maxBaseLength = 64 > suffixText.size() ? 64 - suffixText.size() : 1;
+        if (candidateBase.size() > maxBaseLength) candidateBase.resize(maxBaseLength);
+        while (!candidateBase.empty() && candidateBase.back() == '_') candidateBase.pop_back();
+        if (candidateBase.empty()) candidateBase = "Map";
+        const std::string candidate = candidateBase + suffixText;
         if (!MappingNameExists(mapsDir, candidate)) return candidate;
     }
     return {};
