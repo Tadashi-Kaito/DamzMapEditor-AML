@@ -187,6 +187,18 @@ inline void SetSlotFlag(std::vector<int32_t>& slots, int32_t slot, bool enabled)
     }
 }
 
+inline int32_t PedTypeForPopulationAddPed(int32_t pedType) {
+    if (pedType < 0 || pedType > 31) return -1;
+    // CPopulation::AddPed has no constructor cases for player variants or BUM.
+    // COP interprets its second argument as eCopType, not a model ID.
+    switch (pedType) {
+        case 0: case 1: case 2: case 3: case 6: case 21:
+            return 4; // PEDTYPE_CIVMALE; keep the requested model ID for visuals.
+        default:
+            return pedType;
+    }
+}
+
 inline bool IsAllowedVehicleClass(VehicleClass cls) {
     (void)cls;
     return true;
