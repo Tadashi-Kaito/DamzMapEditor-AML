@@ -238,11 +238,11 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
             ImGui::SameLine(0.0f, gap);
             if (ImGui::Button("Ganti nama", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
-                state.suggestedMappingName[0] = '\\0';
+                state.suggestedMappingName[0] = '\0';
             }
             if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
-                state.suggestedMappingName[0] = '\\0';
+                state.suggestedMappingName[0] = '\0';
                 ImGui::CloseCurrentPopup();
             }
         } else {
