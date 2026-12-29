@@ -175,12 +175,15 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         const EditorState* state = nullptr;
         const MapEntity* data = nullptr;
         size_t size = 0;
+        uint64_t revision = 0;
         int32_t slot = -1;
         std::vector<size_t> indices;
     };
     static SlotEntityIndexCache entityCache;
     if (entityCache.state != &state || entityCache.data != state.entities.data() ||
-        entityCache.size != state.entities.size() || entityCache.slot != state.activeSlot) {
+        entityCache.size != state.entities.size() ||
+        entityCache.revision != state.entitiesRevision ||
+        entityCache.slot != state.activeSlot) {
         entityCache.indices.clear();
         entityCache.indices.reserve(state.entities.size());
         for (size_t i = 0; i < state.entities.size(); ++i) {
@@ -190,6 +193,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         entityCache.state = &state;
         entityCache.data = state.entities.data();
         entityCache.size = state.entities.size();
+        entityCache.revision = state.entitiesRevision;
         entityCache.slot = state.activeSlot;
     }
 
