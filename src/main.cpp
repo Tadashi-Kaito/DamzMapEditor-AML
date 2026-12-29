@@ -468,7 +468,7 @@ static void FlushWorldCommands() {
                 }
             } else if (c.type == EntityType::Vehicle) {
                 if (g_createCarForScript) {
-                    gameEnt = g_createCarForScript(c.modelId, spawnPos, 1);
+                    gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
                     if (gameEnt) {
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
                         WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
