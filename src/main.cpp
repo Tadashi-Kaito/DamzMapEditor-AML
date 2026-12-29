@@ -449,7 +449,7 @@ static void SetupCallbacks() {
         ent.label = entry.name;
         ent.source = entry.source;
         ent.pos = spawnPos;
-        ent.rot = {};
+        ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
         g_state.entities.push_back(ent);
 
