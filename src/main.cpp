@@ -61,6 +61,11 @@ enum class WorldCmdType {
     Delete
 };
 
+struct LiveEntity {
+    void* ptr = nullptr;
+    EntityType type = EntityType::Object;
+};
+
 struct WorldCommand {
     WorldCmdType cmd = WorldCmdType::Spawn;
     EntityKey key {};
@@ -109,6 +114,8 @@ using CObjectCreateFn       = void* (*)(int, bool);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
+using EntityPointerValidFn  = bool (*)(void*);
+using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
 
@@ -120,7 +127,7 @@ static std::mutex g_touchMutex;
 static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
-static std::unordered_map<EntityKey, void*, EntityKeyHash> g_liveEntities;
+static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
@@ -138,6 +145,10 @@ static CreateCarForScriptFn  g_createCarForScript = nullptr;
 static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
+static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
+static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
+static EntityPointerValidFn  g_isVehiclePointerValid = nullptr;
+static EntityPointerValidFn  g_isPedPointerValid = nullptr;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
@@ -299,6 +310,31 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
                                   kCObjectScaleOffset) = scale;
     }
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+}
+
+static bool DestroyGameEntity(const LiveEntity& live) {
+    if (!live.ptr) return true;
+
+    EntityPointerValidFn isValid = nullptr;
+    switch (live.type) {
+        case EntityType::Object: isValid = g_isObjectPointerValid; break;
+        case EntityType::Vehicle: isValid = g_isVehiclePointerValid; break;
+        case EntityType::Actor: isValid = g_isPedPointerValid; break;
+    }
+    // Pool validity is checked before dereferencing the entity or its vtable:
+    // the game may have removed a ped/vehicle externally (death/destruction).
+    if (!isValid || !isValid(live.ptr)) return true;
+
+    if (!g_worldRemove || !g_worldRemoveRefs) return false;
+    void** vtable = *reinterpret_cast<void***>(live.ptr);
+    if (!vtable || !vtable[1]) return false;
+
+    g_worldRemove(live.ptr);
+    g_worldRemoveRefs(live.ptr);
+    // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
+    // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
+    reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
+    return true;
 }
 
 static void FlushWorldCommands() {
