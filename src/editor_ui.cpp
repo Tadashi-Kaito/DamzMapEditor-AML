@@ -104,6 +104,11 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 state.newMappingNameCollision = false;
                 state.suggestedMappingName[0] = '\0';
             }
+            if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
+                state.newMappingNameCollision = false;
+                state.suggestedMappingName[0] = '\0';
+                ImGui::CloseCurrentPopup();
+            }
         } else {
             const float gap = ImGui::GetStyle().ItemSpacing.x;
             const float actionW = (320.0f * s - gap) * 0.5f;
