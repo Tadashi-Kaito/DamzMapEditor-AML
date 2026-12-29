@@ -131,7 +131,7 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         if (type == EntityType::Actor && !pedTypeText.empty()) {
             char* pedEnd = nullptr;
             const long pedType = std::strtol(pedTypeText.c_str(), &pedEnd, 10);
-            if (pedEnd != pedTypeText.c_str() && *pedEnd == '\\0' && pedType >= 0 && pedType <= 31)
+            if (pedEnd != pedTypeText.c_str() && *pedEnd == '\0' && pedType >= 0 && pedType <= 31)
                 entry.pedType = static_cast<int32_t>(pedType);
         }
 
