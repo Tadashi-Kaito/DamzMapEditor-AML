@@ -657,7 +657,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         }
         const std::vector<size_t>& visible = nav.visible;
         const int current = nav.current;
-        const float navGap = ImGui::GetStyle().ItemSpacing.x;
 
         // Stage 1: after spawning, show only model selection. The -/+ buttons
         // cycle through the filtered catalog; the full-width button confirms it.
