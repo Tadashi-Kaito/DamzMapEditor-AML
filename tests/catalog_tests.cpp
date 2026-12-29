@@ -124,6 +124,15 @@ int main() {
     Check(!pedSearch.empty() && std::any_of(pedSearch.begin(), pedSearch.end(),
               [](const CatalogEntry& entry) { return entry.modelId == 13; }),
           "ped search matches the original model/DFF identifier");
+    const auto copPed = catalog.Filter(2, "280");
+    Check(copPed.size() == 1 && copPed[0].pedType == 6,
+          "police ped keeps the COP population type");
+    const auto firePed = catalog.Filter(2, "277");
+    Check(firePed.size() == 1 && firePed[0].pedType == 19,
+          "firefighter ped keeps the FIREMAN population type");
+    const auto pedCategories = catalog.Categories(2);
+    Check(pedCategories.size() >= 6,
+          "ped catalog is separated into civilian, police, gang, and emergency categories");
 
 
     // Full stock GTA SA placeable-object catalog: one row per unique model ID.
