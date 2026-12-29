@@ -84,6 +84,10 @@ struct TransformBackup {
     Vec3 rot {};
     float scale = 1.0f;
     AnimMetadata anim {};
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    std::string label;
+    std::string source = "sa_stock";
 };
 
 struct MapSlotInfo {
