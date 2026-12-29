@@ -19,6 +19,7 @@
 #include <mutex>
 #include <sys/stat.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if DAMZ_HAS_AML
