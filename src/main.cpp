@@ -406,7 +406,7 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale };
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Spawned " + ent.label;
 
@@ -445,6 +445,7 @@ static void SetupCallbacks() {
                 ent->pos = g_state.backup.pos;
                 ent->rot = g_state.backup.rot;
                 ent->scale = g_state.backup.scale;
+                ent->anim = g_state.backup.anim;
                 EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent->key, ent->type, ent->modelId, ent->pos, ent->rot, ent->scale });
             }
         }

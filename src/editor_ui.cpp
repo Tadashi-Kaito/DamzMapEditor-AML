@@ -106,7 +106,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         if (ImGui::Button(label, ImVec2(-1.0f, itemH))) {
             state.hasSelection = true;
             state.selectedKey = e.key;
-            state.backup = { true, e.key, e.pos, e.rot, e.scale };
+            state.backup = { true, e.key, e.pos, e.rot, e.scale, e.anim };
             state.uiMode = UiMode::Gizmo;
             state.lastStatus = "Editing " + e.label;
         }

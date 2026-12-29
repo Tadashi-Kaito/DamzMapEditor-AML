@@ -72,6 +72,7 @@ struct TransformBackup {
     Vec3 pos {};
     Vec3 rot {};
     float scale = 1.0f;
+    AnimMetadata anim {};
 };
 
 struct MapSlotInfo {
