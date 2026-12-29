@@ -421,6 +421,10 @@ static void FlushWorldCommands() {
 static void RefreshSlotList() {
     const std::string mapsDir = g_state.dataRoot + "/maps";
     const auto found = DiscoverSlotFiles(mapsDir);
+    std::unordered_map<int32_t, size_t> entityCounts;
+    entityCounts.reserve(g_state.entities.size());
+    for (const MapEntity& entity : g_state.entities) ++entityCounts[entity.key.ownerSlot];
+
     g_state.slots.clear();
     for (int32_t s : found) {
         MapSlotInfo info;
@@ -431,9 +435,8 @@ static void RefreshSlotList() {
         }
         info.loaded = IsSlotLoaded(g_state, s);
         info.dirty = IsSlotDirty(g_state, s);
-        for (const MapEntity& e : g_state.entities) {
-            if (e.key.ownerSlot == s) ++info.entityCount;
-        }
+        const auto countIt = entityCounts.find(s);
+        info.entityCount = countIt == entityCounts.end() ? 0 : countIt->second;
         g_state.slots.push_back(info);
     }
 }
