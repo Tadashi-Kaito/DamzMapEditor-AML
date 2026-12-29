@@ -133,14 +133,16 @@ static bool TouchRepeatButton(const char* label, const ImVec2& size) {
     static ImGuiID repeatId = 0;
     static float heldSeconds = 0.0f;
     static float repeatAccumulator = 0.0f;
-    static bool repeated = false;
+    static bool firedWhileHeld = false;
 
     if (active && down) {
         if (repeatId != id) {
             repeatId = id;
             heldSeconds = 0.0f;
             repeatAccumulator = 0.0f;
-            repeated = false;
+            firedWhileHeld = true;
+            // Apply one transform step as soon as the finger touches the button.
+            pressed = true;
         } else {
             const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.05f);
             heldSeconds += dt;
@@ -149,20 +151,19 @@ static bool TouchRepeatButton(const char* label, const ImVec2& size) {
                 if (repeatAccumulator >= 0.085f) {
                     repeatAccumulator -= 0.085f;
                     pressed = true;
-                    repeated = true;
                 }
             }
         }
     }
 
-    // ImGui's normal Button activates on release. Suppress that extra release
-    // activation if the held gesture already generated repeat movements.
+    // ImGui's normal Button activates on release. Suppress it when the same
+    // finger already applied an immediate press/hold transform step.
     if (ImGui::IsItemDeactivated() && repeatId == id) {
-        if (repeated) pressed = false;
+        if (firedWhileHeld) pressed = false;
         repeatId = 0;
         heldSeconds = 0.0f;
         repeatAccumulator = 0.0f;
-        repeated = false;
+        firedWhileHeld = false;
     }
     CaptureLastItemForTouch();
     return pressed;
@@ -777,6 +778,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
     if (ImGui::Begin("##DamzGizmo", nullptr, flags)) {
+        // The entire transform panel accepts vertical finger drags for scroll.
+        // Horizontal camera gestures are handed back to GTA by the touch hook.
+        CaptureCurrentWindowForTouch();
         static TouchScrollState gizmoTouchScroll;
         const bool gizmoSwipeActive = ApplyTouchDragScroll(gizmoTouchScroll);
         ImGui::BeginDisabled(gizmoSwipeActive);
@@ -864,8 +868,22 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             return;
         }
 
-        // Stage 2: the model is now fixed. Do not show catalog navigation here.
+        // Stage 2 starts immediately after catalog OKE. Keep quick model cycling
+        // available without requiring an intermediate "use this object" trigger.
         ImGui::TextColored(kAccent, "ATUR OBJEK");
+        const float navGap = ImGui::GetStyle().ItemSpacing.x;
+        const float navW = (ImGui::GetContentRegionAvail().x - navGap) * 0.5f;
+        if (current >= 0 && !visible.empty() && cb.onCycleCatalog) {
+            const size_t prev = (static_cast<size_t>(current) + visible.size() - 1) % visible.size();
+            const size_t next = (static_cast<size_t>(current) + 1) % visible.size();
+            if (TouchButton("Objek sebelumnya", ImVec2(navW, 34.0f * s))) {
+                cb.onCycleCatalog(catalog.All()[visible[prev]]);
+            }
+            ImGui::SameLine();
+            if (TouchButton("Objek berikutnya", ImVec2(-1.0f, 34.0f * s))) {
+                cb.onCycleCatalog(catalog.All()[visible[next]]);
+            }
+        }
         ImGui::Text("%s", ent->label.c_str());
         ImGui::TextDisabled("Model ID: %d", ent->modelId);
         ImGui::Separator();
@@ -899,8 +917,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
-            ImGui::TextColored(kAccent, "SKALA");
-            ImGui::TextDisabled("Tekan dan tahan untuk memperbesar atau memperkecil.");
+            ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
+            ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
             if (TouchRepeatButton("Perkecil", axisButton)) {
                 ent->scale = std::max(0.1f, ent->scale - scaleStep);
                 changed = true;
@@ -908,6 +926,40 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::SameLine();
             if (TouchRepeatButton("Perbesar", axisButton)) {
                 ent->scale = std::min(10.0f, ent->scale + scaleStep);
+                changed = true;
+            }
+
+            ImGui::Spacing();
+            ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
+            ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
+            ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
+                                ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
+
+            if (TouchRepeatButton("Panjang -", axisButton)) {
+                ent->axisScale.y = std::max(0.1f, ent->axisScale.y - scaleStep);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (TouchRepeatButton("Panjang +", axisButton)) {
+                ent->axisScale.y = std::min(10.0f, ent->axisScale.y + scaleStep);
+                changed = true;
+            }
+            if (TouchRepeatButton("Lebar -", axisButton)) {
+                ent->axisScale.x = std::max(0.1f, ent->axisScale.x - scaleStep);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (TouchRepeatButton("Lebar +", axisButton)) {
+                ent->axisScale.x = std::min(10.0f, ent->axisScale.x + scaleStep);
+                changed = true;
+            }
+            if (TouchRepeatButton("Tinggi -", axisButton)) {
+                ent->axisScale.z = std::max(0.1f, ent->axisScale.z - scaleStep);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (TouchRepeatButton("Tinggi +", axisButton)) {
+                ent->axisScale.z = std::min(10.0f, ent->axisScale.z + scaleStep);
                 changed = true;
             }
         }
@@ -1061,6 +1113,9 @@ void DrawMapEditorUi(EditorState& state,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
         if (ImGui::Begin("##DamzRightRail", nullptr, flags)) {
+            // Blank panel space also belongs to the vertical scroll gesture,
+            // not to the game's camera touch handler.
+            CaptureCurrentWindowForTouch();
             static TouchScrollState railTouchScroll;
             const bool railSwipeActive = ApplyTouchDragScroll(railTouchScroll);
             ImGui::BeginDisabled(railSwipeActive);
