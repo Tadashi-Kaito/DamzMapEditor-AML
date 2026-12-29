@@ -171,6 +171,7 @@ static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
+constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
 
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
@@ -1062,6 +1063,10 @@ static void FlushWorldCommands() {
                 gameEnt = g_cobjectCreate(c.modelId, true);
                 if (gameEnt && g_worldAdd) {
                     auto* entityPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
+                    // CEntity::CreateRwObject exits immediately for invisible entities.
+                    // The constructor/factory path used by mobile can leave this bit clear;
+                    // set it before trying to instantiate the RenderWare model.
+                    entityPrefix->flags |= kEntityVisibleMask;
                     // CObject::Create constructs with CreateRWObject=false in
                     // this game build; create the RenderWare instance explicitly.
                     if (!entityPrefix->rwObject) {
