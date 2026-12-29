@@ -1649,16 +1649,19 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onTransformCancel = []() {
+        const bool spawnedEntity = g_state.modelWorldSpawned;
         if (g_state.backup.valid) {
             const TransformBackup original = g_state.backup;
             if (MapEntity* ent = FindSelectedEntity()) {
-                // Preserve the selected model identity; only roll back transform edits.
+                // Cancel only the transform edits. A model already spawned from
+                // the catalog remains in the world and must not be routed back
+                // through the catalog-cancel callback (which deletes it).
                 ent->pos = original.pos;
                 ent->rot = original.rot;
                 ent->scale = original.scale;
                 ent->axisScale = original.axisScale;
                 ent->anim = original.anim;
-                if (g_state.modelWorldSpawned) {
+                if (spawnedEntity) {
                     WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
                                           ent->rot, ent->scale };
@@ -1666,20 +1669,26 @@ static void SetupCallbacks() {
                     EnqueueWorldCommand(update);
                 }
                 SetSlotFlag(g_state.dirtySlots, ent->key.ownerSlot, true);
-                for (size_t i = 0; i < g_catalog.All().size(); ++i) {
-                    const CatalogEntry& item = g_catalog.All()[i];
-                    if (item.type == ent->type && item.modelId == ent->modelId &&
-                        item.source == ent->source) {
-                        g_state.pendingCatalogIndex = static_cast<int32_t>(i);
-                        break;
-                    }
-                }
             }
         }
+
+        const EntityKey retainedKey = g_state.selectedKey;
+        g_state.backup.valid = false;
+        g_state.pendingCatalogIndex = -1;
+        g_state.hasSelection = false;
+        g_state.modelWorldSpawned = false;
         g_state.transformControlsVisible = false;
-        g_state.uiMode = UiMode::Gizmo;
-        g_state.lastStatus = "Transform dibatalkan. Model tetap dipilih; kembali ke pemilih model.";
-        WriteLog("Transform cancelled; transform reverted and selected model retained in picker.");
+        g_state.uiMode = UiMode::Rail;
+        g_state.railTab = g_state.mapDetailView ? RailTab::Maps : RailTab::Catalog;
+        g_state.lastStatus = spawnedEntity
+            ? "Pengaturan dibatalkan; objek tetap terpasang."
+            : "Pengaturan dibatalkan.";
+        WriteLog("%s (S%d:#%llu); returning to editor without deleting entity.",
+                 spawnedEntity ? "Transform cancelled; spawned entity retained"
+                               : "Transform cancelled",
+                 retainedKey.ownerSlot,
+                 static_cast<unsigned long long>(retainedKey.uid));
+        RefreshSlotList();
     };
 
     g_callbacks.onDeleteSelected = []() {
