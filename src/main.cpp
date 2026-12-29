@@ -1271,6 +1271,7 @@ static void FlushWorldCommands() {
                         continue;
                     }
                     g_liveEntities.erase(previous);
+                    g_appliedActorAnimations.erase(packed);
                 }
                 g_liveEntities[packed] = replacement;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
