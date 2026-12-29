@@ -1,5 +1,6 @@
 #include "map_storage.h"
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -23,6 +24,7 @@ MapEntity MakeEntity(int slot, uint64_t uid, EntityType type, int modelId) {
     entity.pos = { 1.25f, -2.5f, 3.75f };
     entity.rot = { 0.0f, 90.0f, -45.0f };
     entity.scale = 1.25f;
+    entity.axisScale = { 1.10f, 0.85f, 1.25f };
     return entity;
 }
 }
@@ -48,6 +50,7 @@ int main() {
     original.pos = { 1.0f, 2.0f, 3.0f };
     original.rot = { 10.0f, 20.0f, 30.0f };
     original.scale = 1.5f;
+    original.axisScale = { 1.25f, 0.75f, 1.5f };
     original.type = EntityType::Object;
     original.modelId = 1225;
     original.label = "Original object";
@@ -58,7 +61,9 @@ int main() {
           edited.label == "Original object" && edited.source == "sa_stock" &&
           edited.pos.x == 1.0f && edited.pos.y == 2.0f && edited.pos.z == 3.0f &&
           edited.rot.x == 10.0f && edited.rot.y == 20.0f && edited.rot.z == 30.0f &&
-          edited.scale == 1.5f,
+          edited.scale == 1.5f &&
+          edited.axisScale.x == 1.25f && edited.axisScale.y == 0.75f &&
+          edited.axisScale.z == 1.5f,
           "cancel restores the original model identity and every transform axis");
     Check(!RestoreEntityFromBackup(edited, original),
           "restoring an unchanged model does not request an unnecessary respawn");
@@ -157,6 +162,10 @@ int main() {
           loaded[2].key.uid == (1ULL << 32) + 8ULL && loaded[2].type == EntityType::Actor,
           "slot and unique IDs are preserved");
     Check(loaded[1].label == object.label, "escaped strings round-trip");
+    Check(std::fabs(loaded[1].axisScale.x - 1.10f) < 0.0001f &&
+          std::fabs(loaded[1].axisScale.y - 0.85f) < 0.0001f &&
+          std::fabs(loaded[1].axisScale.z - 1.25f) < 0.0001f,
+          "independent local-axis scale values round-trip");
     Check(loaded[2].anim.dict == "cop" && loaded[2].anim.name == "ARREST_IDLE" &&
           !loaded[2].anim.loop, "actor animation metadata round-trips");
     Check(nextUid == (1ULL << 32) + 9ULL, "next UID advances without 64-bit precision loss");
