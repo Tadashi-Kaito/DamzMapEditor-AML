@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
@@ -71,10 +72,37 @@ struct WorldCommand {
     bool snapToGround = false; // only for newly spawned catalog entries
 };
 
+/*
+ * Verified ARM64 GTA SA 2.10 layouts from the matching Android class headers:
+ * CPlaceable: vptr, CSimpleTransform (CVector + heading), CMatrix*.
+ * CMatrix: 16 floats followed by RwMatrix* and ownership flag.
+ */
+struct SimpleTransformLayout {
+    float x, y, z, heading;
+};
+struct MatrixLayout {
+    float xx, yx, zx, pad1;
+    float xy, yy, zy, pad2;
+    float xz, yz, zz, pad3;
+    float tx, ty, tz, pad4;
+    void* rwMatrix;
+    uint32_t owner;
+    uint32_t padding;
+};
+struct PlaceableLayout {
+    void* vtable;
+    SimpleTransformLayout transform;
+    MatrixLayout* matrix;
+};
+static_assert(offsetof(PlaceableLayout, transform) == 8, "Unexpected CPlaceable transform offset");
+static_assert(offsetof(PlaceableLayout, matrix) == 24, "Unexpected CPlaceable matrix offset");
+static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation offset");
+static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
+constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
+
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
 using FindGroundZFn         = float (*)(float, float);
-using GetHeadingFn           = float (*)(void*);
 using RequestModelFn        = void (*)(int, int);
 using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
@@ -82,10 +110,8 @@ using CObjectCreateSimpleFn = void* (*)(int);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
-using SetPosnFn             = void (*)(void*, float, float, float);
-using SetOrientationFn      = void (*)(void*, float, float, float);
+using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
-using SetObjectScaleFn      = void (*)(void*, float);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -106,7 +132,6 @@ static void* g_origTouchEvent = nullptr;
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
 static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
 static FindGroundZFn         g_findGroundZ = nullptr;
-static GetHeadingFn           g_getHeading = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
 static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
@@ -115,11 +140,8 @@ static CreateCarForScriptFn  g_createCarForScript = nullptr;
 static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
-static SetPosnFn             g_setPosn = nullptr;
-static SetOrientationFn      g_setOrientation = nullptr;
+static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
-static UpdateEntityFn        g_updateRW = nullptr;
-static SetObjectScaleFn      g_setObjectScale = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -240,21 +262,45 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
     g_worldCmdQueue.push_back(cmd);
 }
 
-static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot, float scale, bool isObject) {
+static float GetEntityHeading(void* gameEnt) {
+    if (!gameEnt) return 0.0f;
+    const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
+    if (placeable->matrix) {
+        return std::atan2(-placeable->matrix->xy, placeable->matrix->yy);
+    }
+    return placeable->transform.heading;
+}
+
+static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
+                                 float scale, bool isObject) {
     if (!gameEnt) return;
-    if (g_setPosn) {
-        g_setPosn(gameEnt, pos.x, pos.y, pos.z);
+    auto* placeable = static_cast<PlaceableLayout*>(gameEnt);
+    if (placeable->matrix) {
+        MatrixLayout* matrix = placeable->matrix;
+        const float tx = pos.x;
+        const float ty = pos.y;
+        const float tz = pos.z;
+        if (g_matrixSetRotate) {
+            g_matrixSetRotate(matrix, rot.x * kDegToRad,
+                              rot.y * kDegToRad, rot.z * kDegToRad);
+        }
+        matrix->tx = tx;
+        matrix->ty = ty;
+        matrix->tz = tz;
+    } else {
+        placeable->transform.x = pos.x;
+        placeable->transform.y = pos.y;
+        placeable->transform.z = pos.z;
+        // CPlaceable::SetOrientation uses heading-only storage without a full matrix.
+        placeable->transform.heading = rot.z * kDegToRad;
     }
-    if (g_setOrientation) {
-        g_setOrientation(gameEnt, rot.x * kDegToRad, rot.y * kDegToRad, rot.z * kDegToRad);
+
+    if (isObject) {
+        // CObject::SetObjectScale is inline in the game headers; m_fScale is at 0x1C0.
+        *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
+                                  kCObjectScaleOffset) = scale;
     }
-    if (isObject && g_setObjectScale) g_setObjectScale(gameEnt, scale);
-    if (g_updateRwFrame) {
-        g_updateRwFrame(gameEnt);
-    }
-    if (g_updateRW) {
-        g_updateRW(gameEnt);
-    }
+    if (g_updateRwFrame) g_updateRwFrame(gameEnt);
 }
 
 static void FlushWorldCommands() {
@@ -298,13 +344,11 @@ static void FlushWorldCommands() {
             // Never create a live game entity unless its transform and removal
             // lifecycle are available. This prevents invisible origin spawns,
             // leaked CObject instances, and entities that cannot be deleted.
-            const bool commonHooksReady = g_setPosn && g_setOrientation &&
-                                          g_worldRemove &&
-                                          (g_updateRwFrame || g_updateRW);
+            const bool commonHooksReady = g_matrixSetRotate &&
+                                          g_worldRemove && g_updateRwFrame;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && g_setObjectScale &&
-                    (g_cobjectCreate || g_cobjectCreateSimple)) ||
+                    g_worldAdd && (g_cobjectCreate || g_cobjectCreateSimple)) ||
                 (c.type == EntityType::Vehicle && g_createCarForScript) ||
                 (c.type == EntityType::Actor && g_populationAddPed);
             if (!commonHooksReady || !typeHooksReady) {
@@ -599,8 +643,8 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
         }
-        if (!g_getHeading) {
-            g_state.lastStatus = "Spawn dibatalkan: hook arah CJ tidak tersedia.";
+        if (!g_findPlayerPed || !g_hasPlayer.load(std::memory_order_relaxed)) {
+            g_state.lastStatus = "Spawn dibatalkan: posisi CJ tidak tersedia.";
             return;
         }
         if (g_state.nextUid == std::numeric_limits<uint64_t>::max()) {
@@ -1007,7 +1051,6 @@ ON_MOD_LOAD() {
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
-        g_getHeading          = reinterpret_cast<GetHeadingFn>(aml->GetSym(gameLib, "_ZN10CPlaceable10GetHeadingEv"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
@@ -1016,14 +1059,8 @@ ON_MOD_LOAD() {
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
-        g_setPosn             = reinterpret_cast<SetPosnFn>(aml->GetSym(gameLib, "_ZN10CPlaceable7SetPosnEfff"));
-        if (!g_setPosn) {
-            g_setPosn = reinterpret_cast<SetPosnFn>(aml->GetSym(gameLib, "_ZN7CEntity7SetPosnEfff"));
-        }
-        g_setOrientation      = reinterpret_cast<SetOrientationFn>(aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
+        g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
-        g_updateRW            = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity8UpdateRWEv"));
-        g_setObjectScale      = reinterpret_cast<SetObjectScaleFn>(aml->GetSym(gameLib, "_ZN7CObject8SetScaleEf"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
@@ -1039,10 +1076,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
-                 reinterpret_cast<void*>(g_setPosn),
-                 reinterpret_cast<void*>(g_setOrientation),
                  reinterpret_cast<void*>(g_updateRwFrame),
-                 reinterpret_cast<void*>(g_updateRW));
+                 reinterpret_cast<void*>(g_worldRemove));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
