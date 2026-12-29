@@ -280,15 +280,18 @@ static void FlushWorldCommands() {
             // Never create a live game entity unless its transform and removal
             // lifecycle are available. This prevents invisible origin spawns,
             // leaked CObject instances, and entities that cannot be deleted.
-            const bool commonHooksReady = g_setPosn && g_worldRemove;
+            const bool commonHooksReady = g_setPosn && g_setOrientation &&
+                                          g_worldRemove &&
+                                          (g_updateRwFrame || g_updateRW);
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && (g_cobjectCreate || g_cobjectCreateSimple)) ||
+                    g_worldAdd && g_setObjectScale &&
+                    (g_cobjectCreate || g_cobjectCreateSimple)) ||
                 (c.type == EntityType::Vehicle && g_createCarForScript) ||
                 (c.type == EntityType::Actor && g_populationAddPed);
             if (!commonHooksReady || !typeHooksReady) {
                 const char* reason = !commonHooksReady
-                    ? "hook posisi/penghapusan tidak tersedia"
+                    ? "hook transform/penghapusan tidak tersedia"
                     : (c.type == EntityType::Object ? "hook objek tidak lengkap"
                        : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
                                                         : "hook ped tidak tersedia"));
@@ -582,7 +585,7 @@ static void SetupCallbacks() {
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim,
                             ent.type, ent.modelId, ent.label, ent.source };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
-        g_state.lastStatus = "Spawned " + ent.label;
+        g_state.lastStatus = "Menyiapkan spawn: " + ent.label;
 
         WorldCommand spawnCommand { WorldCmdType::Spawn, ent.key, ent.type,
                                      ent.modelId, ent.pos, ent.rot, ent.scale };
