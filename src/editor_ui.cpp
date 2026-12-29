@@ -520,7 +520,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     state.hasSelection = true;
                     state.selectedKey = e.key;
                     state.transformControlsVisible = true; // existing entities open directly in transform mode
-                    state.backup = { true, e.key, e.pos, e.rot, e.scale, e.anim,
+                    state.backup = { true, e.key, e.pos, e.rot, e.scale, e.axisScale, e.anim,
                                      e.type, e.modelId, e.label, e.source, IsSlotDirty(state, e.key.ownerSlot) };
                     state.uiMode = UiMode::Gizmo;
                     state.lastStatus = "Editing " + e.label;
