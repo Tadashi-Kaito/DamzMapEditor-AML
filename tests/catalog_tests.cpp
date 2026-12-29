@@ -52,7 +52,7 @@ int main() {
     ::close(fd);
     {
         std::ofstream csv(path);
-        csv << "vehicle,411,Infernus,Sports,sa_stock,land\n";
+        csv << "vehicle,400,Landstalker,Off Road,sa_stock,land\n";
         csv << "vehicle,452,Speeder,Boat,samp_local,boat\n";
         csv << "vehicle,593,Dodo,Plane,samp_local,plane\n";
         csv << "vehicle,487,Maverick,Heli,samp_local,heli\n";
