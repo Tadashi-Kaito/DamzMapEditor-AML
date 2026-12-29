@@ -77,6 +77,7 @@ struct MapEntity {
     Vec3 axisScale { 1.0f, 1.0f, 1.0f }; // local X/Y/Z stretch multipliers
     AnimMetadata anim {}; // used for Actors
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
+    uint64_t worldSpawnGeneration = 0; // invalidates stale queued preview spawns
 };
 
 struct TransformBackup {
