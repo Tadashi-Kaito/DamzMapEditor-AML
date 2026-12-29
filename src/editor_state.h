@@ -129,25 +129,6 @@ struct CatalogEntry {
     int32_t pedType = 4;     // GTA ePedType from PEDS.IDE (used when spawning stock actors)
 };
 
-inline bool IsSlotLoaded(const EditorState& state, int32_t slot) {
-    return std::find(state.loadedSlots.begin(), state.loadedSlots.end(), slot) !=
-           state.loadedSlots.end();
-}
-
-inline bool IsSlotDirty(const EditorState& state, int32_t slot) {
-    return std::find(state.dirtySlots.begin(), state.dirtySlots.end(), slot) !=
-           state.dirtySlots.end();
-}
-
-inline void SetSlotFlag(std::vector<int32_t>& slots, int32_t slot, bool enabled) {
-    const auto it = std::find(slots.begin(), slots.end(), slot);
-    if (enabled && it == slots.end()) {
-        slots.push_back(slot);
-    } else if (!enabled && it != slots.end()) {
-        slots.erase(std::remove(slots.begin(), slots.end(), slot), slots.end());
-    }
-}
-
 struct EditorState {
     // UI state machine
     UiMode uiMode = UiMode::Chip;
@@ -186,6 +167,25 @@ struct EditorState {
     std::string lastStatus = "Ready";
     uint64_t nextUid = 1;
 };
+
+inline bool IsSlotLoaded(const EditorState& state, int32_t slot) {
+    return std::find(state.loadedSlots.begin(), state.loadedSlots.end(), slot) !=
+           state.loadedSlots.end();
+}
+
+inline bool IsSlotDirty(const EditorState& state, int32_t slot) {
+    return std::find(state.dirtySlots.begin(), state.dirtySlots.end(), slot) !=
+           state.dirtySlots.end();
+}
+
+inline void SetSlotFlag(std::vector<int32_t>& slots, int32_t slot, bool enabled) {
+    const auto it = std::find(slots.begin(), slots.end(), slot);
+    if (enabled && it == slots.end()) {
+        slots.push_back(slot);
+    } else if (!enabled && it != slots.end()) {
+        slots.erase(std::remove(slots.begin(), slots.end(), slot), slots.end());
+    }
+}
 
 inline bool IsAllowedVehicleClass(VehicleClass cls) {
     (void)cls;
