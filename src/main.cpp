@@ -1034,7 +1034,9 @@ static void SetupCallbacks() {
         SetSlotFlag(g_state.loadedSlots, newSlot, true);
         SetSlotFlag(g_state.dirtySlots, newSlot, false);
         g_state.hasSelection = false;
+        g_state.transformControlsVisible = false;
         g_state.backup.valid = false;
+        g_state.transformControlsVisible = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Maps;
         g_state.lastStatus = "Mapping baru dibuat: " + mappingName + ".json";
@@ -1059,6 +1061,7 @@ static void SetupCallbacks() {
             }
             if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
                 g_state.hasSelection = false;
+                g_state.transformControlsVisible = false;
                 g_state.backup.valid = false;
             }
             ++g_state.entitiesRevision;
@@ -1116,7 +1119,9 @@ static void SetupCallbacks() {
         SetSlotFlag(g_state.dirtySlots, slot, false);
         if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
             g_state.hasSelection = false;
+            g_state.transformControlsVisible = false;
             g_state.backup.valid = false;
+            g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
         }
@@ -1165,6 +1170,7 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
+        g_state.transformControlsVisible = false; // choose the final model before editing its transform
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim,
                             ent.type, ent.modelId, ent.label, ent.source,
                             IsSlotDirty(g_state, ent.key.ownerSlot) };
@@ -1281,6 +1287,7 @@ static void SetupCallbacks() {
             SetSlotFlag(g_state.dirtySlots, target.ownerSlot, true);
             g_state.hasSelection = false;
             g_state.backup.valid = false;
+            g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
             g_state.lastStatus = "Entitas dihapus";
