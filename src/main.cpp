@@ -359,8 +359,11 @@ static void FlushWorldCommands() {
             // Remove existing instance if re-spawning same key
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end()) {
-                if (it->second && g_worldRemove) {
-                    g_worldRemove(it->second);
+                if (!DestroyGameEntity(it->second)) {
+                    WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = "Gagal mengganti entitas lama; penghapusan aman tidak tersedia.";
+                    continue;
                 }
                 g_liveEntities.erase(it);
             }
@@ -378,13 +381,15 @@ static void FlushWorldCommands() {
             // Never create a live game entity unless its transform and removal
             // lifecycle are available. This prevents invisible origin spawns,
             // leaked CObject instances, and entities that cannot be deleted.
-            const bool commonHooksReady = g_matrixSetRotate &&
-                                          g_worldRemove && g_updateRwFrame;
+            const bool commonHooksReady = g_matrixSetRotate && g_worldRemove &&
+                                          g_worldRemoveRefs && g_updateRwFrame;
             const bool typeHooksReady =
                 (c.type == EntityType::Object &&
-                    g_worldAdd && g_cobjectCreate) ||
-                (c.type == EntityType::Vehicle && g_createCarForScript) ||
-                (c.type == EntityType::Actor && g_populationAddPed);
+                    g_worldAdd && g_cobjectCreate && g_isObjectPointerValid) ||
+                (c.type == EntityType::Vehicle &&
+                    g_createCarForScript && g_isVehiclePointerValid) ||
+                (c.type == EntityType::Actor &&
+                    g_populationAddPed && g_isPedPointerValid);
             if (!commonHooksReady || !typeHooksReady) {
                 const char* reason = !commonHooksReady
                     ? "hook transform/penghapusan tidak tersedia"
@@ -414,13 +419,11 @@ static void FlushWorldCommands() {
                 if (gameEnt && g_worldAdd) {
                     ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, true);
                     g_worldAdd(gameEnt);
-                    if (g_updateRwFrame) g_updateRwFrame(gameEnt);
                     WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                              c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                 } else {
-                    WriteLog("WARN: Failed to add OBJECT id=%d (create=%p createSimple=%p worldAdd=%p)",
-                             c.modelId,
-                             reinterpret_cast<void*>(g_cobjectCreate),
+                    WriteLog("WARN: Failed to add OBJECT id=%d (create=%p worldAdd=%p)",
+                             c.modelId, reinterpret_cast<void*>(g_cobjectCreate),
                              reinterpret_cast<void*>(g_worldAdd));
                     gameEnt = nullptr;
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
@@ -458,7 +461,6 @@ static void FlushWorldCommands() {
                                                  spawnPos, false);
                     if (gameEnt) {
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
-                        if (g_updateRwFrame) g_updateRwFrame(gameEnt);
                         WriteLog("Spawned ACTOR id=%d pedType=%d createType=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, pedType, createPedType,
                                  spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
@@ -473,7 +475,7 @@ static void FlushWorldCommands() {
             }
 
             if (gameEnt) {
-                g_liveEntities[packed] = gameEnt;
+                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type };
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
@@ -492,14 +494,19 @@ static void FlushWorldCommands() {
             }
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end() && it->second) {
-                ApplyEntityTransform(it->second, c.pos, c.rot, c.scale, c.type == EntityType::Object);
+            if (it != g_liveEntities.end() && it->second.ptr) {
+                ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
+                                     c.type == EntityType::Object);
             }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end()) {
-                if (it->second && g_worldRemove) {
-                    g_worldRemove(it->second);
+                if (!DestroyGameEntity(it->second)) {
+                    WriteLog("WARN: safe entity destruction failed (S%d:#%llu).",
+                             c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
+                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    g_state.lastStatus = "Gagal menghapus entitas dengan aman.";
+                    continue;
                 }
                 g_liveEntities.erase(it);
                 WriteLog("Removed live entity (S%d:#%llu).",
