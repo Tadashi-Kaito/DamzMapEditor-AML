@@ -14824,3 +14824,6 @@ actor,299,Claude,Civilians,sa_stock,land,CLAUDE,CLAUDE;CLAUDE;CIVMALE;man;ped;sk
 vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
 vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
 vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
+actor,277,Lafd1,Emergency Services,sa_stock,land,lafd1,lafd1;lafd1;FIREMAN;swat;ped;skin;277,19
+actor,278,Lvfd1,Emergency Services,sa_stock,land,lvfd1,lvfd1;lvfd1;FIREMAN;swat;ped;skin;278,19
+actor,279,Sffd1,Emergency Services,sa_stock,land,sffd1,sffd1;sffd1;FIREMAN;swat;ped;skin;279,19
