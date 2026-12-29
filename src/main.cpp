@@ -1107,6 +1107,10 @@ static void FlushWorldCommands() {
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot,
                                              c.scale, c.axisScale, true);
                         g_worldAdd(gameEnt);
+                        // CWorld::Add may refresh entity render flags. Re-apply
+                        // the editor's two-sided visibility setting after insertion
+                        // so camera-angle changes cannot re-enable backface culling.
+                        entityPrefix->flags &= ~kEntityBackfaceCulledMask;
                         WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     }
