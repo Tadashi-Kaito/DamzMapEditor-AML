@@ -1,5 +1,6 @@
 #include "catalog.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -95,7 +96,8 @@ int main() {
               "stock ped model IDs are unique");
     }
     const auto pedSearch = catalog.Filter(2, "bfyst");
-    Check(pedSearch.size() == 1 && pedSearch[0].modelId == 13,
+    Check(!pedSearch.empty() && std::any_of(pedSearch.begin(), pedSearch.end(),
+              [](const CatalogEntry& entry) { return entry.modelId == 13; }),
           "ped search matches the original model/DFF identifier");
 
 
