@@ -310,6 +310,15 @@ static float GetEntityHeading(void* gameEnt) {
     return placeable->transform.heading;
 }
 
+static Vec3 GetEntityPosition(void* gameEnt) {
+    if (!gameEnt) return {};
+    const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
+    if (placeable->matrix) {
+        return { placeable->matrix->tx, placeable->matrix->ty, placeable->matrix->tz };
+    }
+    return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
+}
+
 static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
                                  float scale, bool isObject) {
     if (!gameEnt) return;
@@ -516,7 +525,10 @@ static void FlushWorldCommands() {
                 if (g_createCarForScript) {
                     gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
                     if (gameEnt) {
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
+                        // CreateCarForScript may adjust boats to their water/ground height.
+                        // Preserve its final placement and only apply the editor rotation.
+                        ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
+                                             c.scale, false);
                         WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     } else {
