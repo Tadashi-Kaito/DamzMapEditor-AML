@@ -4,6 +4,7 @@
 #if DAMZ_HAS_IMGUI
 #include "imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
