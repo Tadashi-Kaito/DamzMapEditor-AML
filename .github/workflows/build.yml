@@ -60,10 +60,31 @@ jobs:
           test -s catalog/gta_sa_objects.csv
           "${NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build/arm64-v8a/libDamzMapEditor64.so | grep -q AArch64
 
-      - name: Upload DamzMapEditor64 artifact
+      - name: Package plugin ZIP
+        run: |
+          mkdir -p dist/package/catalog
+          install -m 0644 build/arm64-v8a/libDamzMapEditor64.so dist/package/libDamzMapEditor64.so
+          install -m 0644 catalog/gta_sa_objects.csv dist/package/catalog/gta_sa_objects.csv
+          cat > dist/package/INSTALL.txt <<'EOF'
+          DamzMapEditor AML - Android ARM64
+
+          1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
+          2. Copy catalog/gta_sa_objects.csv to:
+             Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/catalog/
+          3. Launch GTA San Andreas Android 2.10 (64-bit).
+
+          The plugin creates its maps, catalog, and icons directories automatically.
+          This build targets arm64-v8a only.
+          EOF
+          (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
+          unzip -l dist/DamzMapEditor64.zip
+          unzip -t dist/DamzMapEditor64.zip
+          test -s dist/DamzMapEditor64.zip
+
+      - name: Upload ready-to-install plugin ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: DamzMapEditor64
-          path: |
-            build/arm64-v8a/libDamzMapEditor64.so
-            catalog/gta_sa_objects.csv
+          name: DamzMapEditor64-Plugin-ZIP
+          path: dist/DamzMapEditor64.zip
+          if-no-files-found: error
+          compression-level: 0
