@@ -344,6 +344,27 @@ static MapEntity* FindSelectedEntity() {
 }
 
 static void SetupCallbacks() {
+    g_callbacks.onNewSlot = []() {
+        const std::vector<int32_t> existing = DiscoverSlotFiles(g_state.dataRoot + "/maps");
+        int32_t newSlot = 0;
+        for (int32_t slot : existing) newSlot = std::max(newSlot, slot + 1);
+        const std::vector<MapEntity> emptyEntities;
+        std::string err;
+        if (!SaveSlotAtomic(g_state.dataRoot + "/maps", newSlot, emptyEntities, &err)) {
+            g_state.lastStatus = "Gagal membuat mapping: " + err;
+            WriteLog("Create mapping slot %d failed: %s", newSlot, err.c_str());
+            return;
+        }
+        g_state.activeSlot = newSlot;
+        g_state.hasSelection = false;
+        g_state.backup.valid = false;
+        g_state.uiMode = UiMode::Rail;
+        g_state.railTab = RailTab::Maps;
+        g_state.lastStatus = "Mapping baru dibuat: mapping_" + std::to_string(newSlot) + ".json";
+        WriteLog("Created new empty mapping slot %d.", newSlot);
+        RefreshSlotList();
+    };
+
     g_callbacks.onLoadSlot = [](int32_t slot) {
         std::vector<EntityKey> previousKeys;
         for (const MapEntity& entity : g_state.entities) {
