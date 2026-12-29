@@ -625,6 +625,9 @@ static void InitDataDirectories() {
     }
 
     g_state.dataRoot = root;
+    // Persist diagnostics in the same writable MapEditor directory. Each
+    // WriteLog call closes the file, so the last stage survives a native crash.
+    g_logPath = root + "/DamzMapEditor.log";
     g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/data/" +
         (androidContext.packageName.empty() ? std::string("com.rockstargames.gtasa") :
          androidContext.packageName) + "/files/DamzMods/MapEditor/maps";
@@ -876,7 +879,19 @@ static void FlushWorldCommands() {
             constexpr int kActorPriorityRequestFlag = 0x10;
             g_requestModel(c.modelId, c.type == EntityType::Actor
                 ? kActorPriorityRequestFlag : kStreamingRequestFlags);
+            if (c.type == EntityType::Actor) {
+                WriteLog("ACTOR_STAGE request model=%d attempt=%u flags=0x%x.",
+                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts),
+                         kActorPriorityRequestFlag);
+            }
             g_loadAllModels(false);
+            if (c.type == EntityType::Actor) {
+                WriteLog("ACTOR_STAGE load-requested model=%d streamStatus=%u loaded=%d.",
+                         c.modelId,
+                         g_streamingInfoArray
+                             ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u,
+                         IsStreamingModelLoaded(c.modelId) ? 1 : 0);
+            }
 
             if (c.type == EntityType::Actor && !IsStreamingModelLoaded(c.modelId)) {
                 constexpr uint16_t kActorModelLoadRetryLimit = 120;
@@ -979,13 +994,22 @@ static void FlushWorldCommands() {
                 }
                 const int createPedType = PedTypeForPopulationAddPed(pedType);
                 if (g_populationAddPed && createPedType >= 0) {
-                    // Unsupported player/BUM types and COP use civilian construction,
-                    // while the requested model ID remains unchanged for visual identity.
+                    // Keep explicit stage markers around native game calls. If
+                    // AddPed faults, the final persisted line identifies the call.
+                    WriteLog("ACTOR_STAGE before-AddPed model=%d pedType=%d createType=%d pos=(%.2f,%.2f,%.2f).",
+                             c.modelId, pedType, createPedType,
+                             spawnPos.x, spawnPos.y, spawnPos.z);
                     gameEnt = g_populationAddPed(createPedType, static_cast<uint32_t>(c.modelId),
                                                  spawnPos, false);
+                    WriteLog("ACTOR_STAGE after-AddPed model=%d result=%p.",
+                             c.modelId, gameEnt);
                     if (gameEnt) {
+                        WriteLog("ACTOR_STAGE before-transform model=%d entity=%p.",
+                                 c.modelId, gameEnt);
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot,
                                              c.scale, c.axisScale, false);
+                        WriteLog("ACTOR_STAGE after-transform model=%d entity=%p.",
+                                 c.modelId, gameEnt);
                         WriteLog("Spawned ACTOR id=%d pedType=%d createType=%d at (%.2f, %.2f, %.2f) ptr=%p",
                                  c.modelId, pedType, createPedType,
                                  spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
