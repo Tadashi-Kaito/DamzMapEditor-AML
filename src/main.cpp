@@ -1266,6 +1266,12 @@ static void FlushWorldCommands() {
                     if (e.key == c.key) {
                         e.gameEntity = gameEnt;
                         e.pos = actualPos;
+                        // A successful initial ground-snapped preview establishes
+                        // the true baseline for a later transform-cancel.
+                        if (c.snapToGround && g_state.backup.valid &&
+                            g_state.backup.key == c.key) {
+                            g_state.backup.pos = actualPos;
+                        }
                         break;
                     }
                 }
@@ -1619,7 +1625,9 @@ static void SetupCallbacks() {
         WorldCommand preview { WorldCmdType::Spawn, selected->key,
                                selected->type, selected->modelId,
                                selected->pos, selected->rot, selected->scale };
-        preview.snapToGround = false;
+        // If the first preview has not created a live entity yet, keep
+        // ground snapping enabled for the newest candidate in the queue.
+        preview.snapToGround = (selected->gameEntity == nullptr);
         preview.axisScale = selected->axisScale;
         preview.generation = selected->worldSpawnGeneration;
         EnqueueWorldCommand(preview);
@@ -1664,7 +1672,7 @@ static void SetupCallbacks() {
                 ++selected->worldSpawnGeneration;
                 if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
             }
-            preview.snapToGround = !g_state.modelWorldSpawned;
+            preview.snapToGround = (selected->gameEntity == nullptr);
             preview.axisScale = selected->axisScale;
             preview.generation = selected->worldSpawnGeneration;
             EnqueueWorldCommand(preview);
