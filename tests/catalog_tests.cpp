@@ -92,8 +92,9 @@ int main() {
 
     std::set<int32_t> uniqueObjectIds;
     for (const CatalogEntry& entry : allStockObjects) {
-        Check(entry.type == EntityType::Object && entry.source == "sa_stock",
-              "bundled object catalog contains only stock object entries");
+        Check(entry.type == EntityType::Object &&
+                  (entry.source == "sa_stock" || entry.source.rfind("gta_sa_ide_", 0) == 0),
+              "bundled object catalog contains only stock MTA/retail IDE entries");
         Check(!entry.category.empty() && !entry.modelName.empty(),
               "stock object entries include category and model identifier");
         Check(uniqueObjectIds.insert(entry.modelId).second,
