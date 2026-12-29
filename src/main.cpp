@@ -189,6 +189,7 @@ using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
+using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
@@ -239,6 +240,7 @@ static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
+static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
@@ -2030,9 +2032,16 @@ static void ApplyPendingActorAnimations() {
 
     for (const PendingAnimation& item : pending) {
         const auto applied = g_appliedActorAnimations.find(item.key);
-        if (applied != g_appliedActorAnimations.end() &&
-            applied->second.entity == item.entity &&
-            applied->second.revision == item.revision) continue;
+        const bool wasAlreadyApplied = applied != g_appliedActorAnimations.end() &&
+                                       applied->second.entity == item.entity &&
+                                       applied->second.revision == item.revision;
+
+        // The ped's default AI/task processing may replace an animation after
+        // the previous frame. Re-blend after CGame::Process so the chosen
+        // preview animation remains visible and can restart when it finishes.
+        const auto live = g_liveEntities.find(item.key);
+        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
+            live->second.type != EntityType::Actor) continue;
 
         int32_t groupId = -1;
         int32_t animationId = -1;
@@ -2049,14 +2058,67 @@ static void ApplyPendingActorAnimations() {
         void* association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
         if (association) {
             g_appliedActorAnimations[item.key] = {item.entity, item.revision};
-            WriteLog("Applied stock actor animation group=%d anim=%d (S%d:#%llu).",
-                     groupId, animationId, item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-        } else {
+            if (!wasAlreadyApplied) {
+                WriteLog("Applied/reasserted stock actor animation group=%d anim=%d (S%d:#%llu).",
+                         groupId, animationId, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+            }
+        } else if (!wasAlreadyApplied) {
             WriteLog("WARN: stock actor animation unavailable group=%d anim=%d (S%d:#%llu).",
                      groupId, animationId, item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
         }
+    }
+}
+
+static void ApplyPendingActorRotations() {
+    if (!g_matrixSetRotate) return;
+
+    struct PendingRotation {
+        EntityKey key {};
+        void* entity = nullptr;
+        Vec3 rotation {};
+    };
+    std::vector<PendingRotation> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        pending.reserve(g_state.entities.size());
+        for (const MapEntity& entity : g_state.entities) {
+            if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
+            if (std::fabs(entity.rot.x) < 0.001f &&
+                std::fabs(entity.rot.y) < 0.001f &&
+                std::fabs(entity.rot.z) < 0.001f) continue;
+            pending.push_back({entity.key, entity.gameEntity, entity.rot});
+        }
+    }
+
+    for (const PendingRotation& item : pending) {
+        const auto live = g_liveEntities.find(item.key);
+        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
+            live->second.type != EntityType::Actor) continue;
+
+        auto* placeable = static_cast<PlaceableLayout*>(item.entity);
+        // Peds can start with only CSimpleTransform (heading-only). Allocate
+        // a real CMatrix on the game thread so pitch, roll and yaw all work.
+        if (!placeable->matrix && g_allocatePlaceableMatrix) {
+            const Vec3 currentPosition = GetEntityPosition(item.entity);
+            g_allocatePlaceableMatrix(item.entity);
+            placeable = static_cast<PlaceableLayout*>(item.entity);
+            if (placeable->matrix) {
+                WriteLog("Allocated full transform matrix for actor (S%d:#%llu).",
+                         item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                ApplyEntityTransform(item.entity, currentPosition, item.rotation,
+                                     1.0f, Vec3{1.0f, 1.0f, 1.0f}, false);
+                continue;
+            }
+        }
+
+        // Preserve the live position: actor AI may still move a ped while
+        // the editor owns only its orientation.
+        const Vec3 currentPosition = GetEntityPosition(item.entity);
+        ApplyEntityTransform(item.entity, currentPosition, item.rotation,
+                             1.0f, Vec3{1.0f, 1.0f, 1.0f}, false);
     }
 }
 
@@ -2083,6 +2145,7 @@ static void HookedGameProcess() {
     if (hasPlayer) {
         FlushWorldCommands();
         ApplyPendingActorAnimations();
+        ApplyPendingActorRotations();
         UpdateSelectionMarker();
     }
 }
@@ -2431,6 +2494,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<const void*>(g_streamingInfoArrayBaseSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
+        g_allocatePlaceableMatrix = reinterpret_cast<AllocatePlaceableMatrixFn>(
+            aml->GetSym(gameLib, "_ZN10CPlaceable14AllocateMatrixEv"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
@@ -2439,7 +2504,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p allocateMatrix=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -2462,6 +2527,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_taskPoolGlobal),
                  reinterpret_cast<const void*>(g_streamingInfoArray),
                  reinterpret_cast<void*>(g_matrixSetRotate),
+                 reinterpret_cast<void*>(g_allocatePlaceableMatrix),
                  reinterpret_cast<void*>(g_updateRwFrame));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
