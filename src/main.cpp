@@ -163,6 +163,10 @@ static void InitDataDirectories() {
     EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
     EnsureDir(g_state.dataRoot);
     EnsureDir(g_state.dataRoot + "/maps");
+    EnsureDir(g_state.dataRoot + "/SA-MP");
+    EnsureDir(g_state.dataRoot + "/SA-MP/models");
+    EnsureDir(g_state.dataRoot + "/SA-MP/textures");
+    EnsureDir(g_state.dataRoot + "/SA-MP/collision");
 
     struct stat st {};
     if (stat((g_state.dataRoot + "/maps").c_str(), &st) != 0) {
@@ -170,6 +174,10 @@ static void InitDataDirectories() {
         EnsureDir("/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods");
         EnsureDir(g_state.dataRoot);
         EnsureDir(g_state.dataRoot + "/maps");
+        EnsureDir(g_state.dataRoot + "/SA-MP");
+        EnsureDir(g_state.dataRoot + "/SA-MP/models");
+        EnsureDir(g_state.dataRoot + "/SA-MP/textures");
+        EnsureDir(g_state.dataRoot + "/SA-MP/collision");
     }
 }
 
