@@ -74,6 +74,7 @@ using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
 using CObjectCreateSimpleFn = void* (*)(int);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
+using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
 using SetPosnFn             = void (*)(void*, float, float, float);
 using SetOrientationFn      = void (*)(void*, float, float, float);
@@ -105,6 +106,7 @@ static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CObjectCreateSimpleFn g_cobjectCreateSimple = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
+static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static SetPosnFn             g_setPosn = nullptr;
@@ -281,9 +283,32 @@ static void FlushWorldCommands() {
                 } else {
                     WriteLog("WARN: CreateCarForScript symbol unavailable for id=%d", c.modelId);
                 }
-            } else {
-                WriteLog("INFO: Actor id=%d queued at (%.2f, %.2f, %.2f) (ped spawning hook not bound yet)",
-                         c.modelId, spawnPos.x, spawnPos.y, spawnPos.z);
+            } else if (c.type == EntityType::Actor) {
+                int pedType = 4;
+                for (const CatalogEntry& item : g_catalog.All()) {
+                    if (item.type == EntityType::Actor && item.modelId == c.modelId &&
+                        item.source == "sa_stock") {
+                        pedType = item.pedType;
+                        break;
+                    }
+                }
+                if (g_populationAddPed && pedType >= 0 && pedType <= 31) {
+                    // CPopulation::AddPed creates the CPed and inserts it into CWorld.
+                    gameEnt = g_populationAddPed(pedType, static_cast<uint32_t>(c.modelId),
+                                                 spawnPos, false);
+                    if (gameEnt) {
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, false);
+                        if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+                        WriteLog("Spawned ACTOR id=%d pedType=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                                 c.modelId, pedType, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                    } else {
+                        WriteLog("WARN: CPopulation::AddPed returned null for id=%d pedType=%d",
+                                 c.modelId, pedType);
+                    }
+                } else {
+                    WriteLog("WARN: ped spawn hook unavailable or invalid pedType for id=%d type=%d",
+                             c.modelId, pedType);
+                }
             }
 
             if (gameEnt) {
@@ -299,7 +324,7 @@ static void FlushWorldCommands() {
                 g_state.lastStatus = "Objek berhasil dimunculkan: " + std::to_string(c.modelId);
             } else if (c.type == EntityType::Actor) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = "Spawn ped belum didukung; model actor belum dimunculkan";
+                g_state.lastStatus = "Ped gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
             } else if (c.type == EntityType::Vehicle) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
@@ -812,6 +837,7 @@ ON_MOD_LOAD() {
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_cobjectCreateSimple = reinterpret_cast<CObjectCreateSimpleFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEi"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
+        g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
         g_setPosn             = reinterpret_cast<SetPosnFn>(aml->GetSym(gameLib, "_ZN10CPlaceable7SetPosnEfff"));
@@ -825,7 +851,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p objS=%p car=%p add=%p rem=%p pos=%p ori=%p updF=%p updRW=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p objS=%p car=%p ped=%p add=%p rem=%p pos=%p ori=%p updF=%p updRW=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -834,6 +860,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_cobjectCreateSimple),
                  reinterpret_cast<void*>(g_createCarForScript),
+                 reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
                  reinterpret_cast<void*>(g_setPosn),
