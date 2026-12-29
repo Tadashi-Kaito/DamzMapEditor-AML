@@ -18,7 +18,7 @@ Data perangkat: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/
 - `SA-MP/textures/` — aset tekstur SA-MP (.txd).
 - `SA-MP/collision/` — aset collision SA-MP (.col).
 
-Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Salin seluruh aset SA-MP ke folder yang sesuai di dalam `MapEditor/SA-MP/`. Folder `MapEditor` tidak digunakan untuk menyimpan katalog atau ikon bawaan; katalog standar sudah ditanam ke dalam plugin. Catatan: pembuatan folder belum berarti semua DFF/TXD/COL sudah dapat dimuat langsung—integrasi loader aset custom harus selesai dan diverifikasi sebelum aset tersebut bisa di-spawn.
+Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Salin seluruh aset SA-MP ke folder yang sesuai di dalam `MapEditor/SA-MP/`. Folder `MapEditor` tidak digunakan untuk menyimpan katalog atau ikon bawaan; katalog standar sudah ditanam ke dalam plugin. Catatan: pembuatan folder belum berarti semua DFF/TXD/COL sudah dapat dimuat langsung. Loader aset custom SA-MP masih belum terintegrasi.
 
 Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjalankan tes host penyimpanan sebelum build arm64-v8a.
 
@@ -35,10 +35,13 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 ## Katalog stock
 
 - Object: 14.309 model unik dari browser objek MTA dan definisi IDE retail GTA SA.
-- Actor/Ped: 276 baris model dari retail `peds.ide` (ID 0–299, termasuk slot mission/special).
+- Actor/Ped: 299 definisi model unik dari retail `PEDS.IDE` (rentang ID 0–299; ID 74 memang tidak didefinisikan pada file sumber). Setiap baris menyimpan `ePedType` untuk pembuatan ped.
 - Vehicle: 212 baris model dari retail `vehicles.ide` (ID 400–611), termasuk tiga entri yang sebelumnya belum ada: Emperor (585), Wayfarer (586), dan Dodo (593).
-- Tes host memeriksa jumlah entri dan keunikan ID per tipe, selain pencarian model dan filter kategori.
+- Tes host memeriksa jumlah entri dan keunikan ID per tipe, validitas `ePedType`, tipe polisi/pemadam, pencarian model, dan filter kategori.
 
-## SA-MP custom assets
+## Status runtime yang perlu diuji
 
-Folder aset disiapkan di `DamzMods/MapEditor/SA-MP/{models,textures,collision}`. Loader runtime untuk mendaftarkan DFF/TXD/COL custom ke streaming dan RenderWare Android masih memerlukan integrasi ABI game 2.10 yang tervalidasi; keberadaan folder saja tidak berarti aset sudah dapat di-spawn. Jangan menaruh file mod custom di folder stock game.
+- Object stock: memakai hook streaming dan `CObject::Create`.
+- Vehicle stock: memakai `CCarCtrl::CreateCarForScript`.
+- Actor/Ped stock: kini memakai `CPopulation::AddPed` dengan `ePedType` dari `PEDS.IDE`; ketersediaan simbol dan perilaku spawn harus diverifikasi di GTA SA Android 2.10 arm64.
+- SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
