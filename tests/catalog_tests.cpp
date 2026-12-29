@@ -79,7 +79,24 @@ int main() {
           "custom boat, plane, and heli vehicles are included");
     Check(vehicleAfterCustom.size() == vehicles.size() + 4,
           "all custom vehicle classes are added to the vehicle filter");
-    Check(vehicles.size() >= 200, "full stock vehicle IDE list is present");
+    Check(vehicles.size() == 212, "all 212 stock vehicle IDE entries (IDs 400-611) are present");
+    std::set<int32_t> uniqueVehicleIds;
+    for (const CatalogEntry& entry : vehicles) {
+        Check(uniqueVehicleIds.insert(entry.modelId).second,
+              "stock vehicle model IDs are unique");
+    }
+
+    Check(actors.size() == 276, "all 276 stock ped IDE entries (IDs 0-299) are present");
+    std::set<int32_t> uniqueActorIds;
+    for (const CatalogEntry& entry : actors) {
+        Check(entry.type == EntityType::Actor && !entry.modelName.empty(),
+              "stock ped entries include a model identifier");
+        Check(uniqueActorIds.insert(entry.modelId).second,
+              "stock ped model IDs are unique");
+    }
+    const auto pedSearch = catalog.Filter(2, "bfyst");
+    Check(pedSearch.size() == 1 && pedSearch[0].modelId == 13,
+          "ped search matches the original model/DFF identifier");
 
 
     // Full stock GTA SA placeable-object catalog: one row per unique model ID.
