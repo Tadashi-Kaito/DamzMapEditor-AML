@@ -40,7 +40,7 @@ int main() {
 
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
-    object.label = "Barrel \"A\"\\Lane\nTab\tText";
+    object.label = "Barrel \"A\"\\Lane\nTab\tText\b\f";
     source.push_back(object);
     MapEntity actor = MakeEntity(1, (1ULL << 32) + 8ULL, EntityType::Actor, 280);
     actor.anim.dict = "cop";
@@ -137,7 +137,7 @@ int main() {
     UnloadSlotFromWorld(11, loaded);
     {
         std::ofstream unicodeMap(MakeSlotPath(mapsDir, 12), std::ios::binary | std::ios::trunc);
-        unicodeMap << R"json({"slot":12,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"label":"\\u0042andung","pos":[0,0,0],"rot":[0,0,0]}]})json";
+        unicodeMap << R"json({"slot":12,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"label":"\u0042andung","pos":[0,0,0],"rot":[0,0,0]}]})json";
     }
     Check(LoadSlotIntoWorld(mapsDir, 12, loaded, &nextUid, &error),
           "valid Unicode JSON escapes are accepted");
