@@ -330,7 +330,10 @@ static void RefreshSlotList() {
     for (int32_t s : found) {
         MapSlotInfo info;
         info.slot = s;
-        info.filename = MakeSlotPath("", s);
+        if (!GetSlotFileInfo(mapsDir, s, info.filename, info.mappingName)) {
+            info.filename = MakeSlotPath("", s);
+            info.mappingName = info.filename;
+        }
         for (const MapEntity& e : g_state.entities) {
             if (e.key.ownerSlot == s) {
                 info.loaded = true;
@@ -350,25 +353,39 @@ static MapEntity* FindSelectedEntity() {
 }
 
 static void SetupCallbacks() {
-    g_callbacks.onNewSlot = []() {
-        const std::vector<int32_t> existing = DiscoverSlotFiles(g_state.dataRoot + "/maps");
+    g_callbacks.onNewSlot = [](const char* requestedName) -> bool {
+        const std::string mapsDir = g_state.dataRoot + "/maps";
+        const std::string mappingName = SanitizeMappingName(requestedName ? requestedName : "");
+        if (mappingName.empty()) {
+            g_state.lastStatus = "Nama mapping tidak valid.";
+            return false;
+        }
+        // Re-check at commit time so a duplicate can never overwrite an existing map.
+        if (MappingNameExists(mapsDir, mappingName)) {
+            g_state.lastStatus = "Nama mapping sudah digunakan. Pilih nama otomatis atau nama lain.";
+            return false;
+        }
+
+        const std::vector<int32_t> existing = DiscoverSlotFiles(mapsDir);
         int32_t newSlot = 0;
         for (int32_t slot : existing) newSlot = std::max(newSlot, slot + 1);
         const std::vector<MapEntity> emptyEntities;
         std::string err;
-        if (!SaveSlotAtomic(g_state.dataRoot + "/maps", newSlot, emptyEntities, &err)) {
+        if (!SaveNamedSlotAtomic(mapsDir, newSlot, mappingName, emptyEntities, &err)) {
             g_state.lastStatus = "Gagal membuat mapping: " + err;
-            WriteLog("Create mapping slot %d failed: %s", newSlot, err.c_str());
-            return;
+            WriteLog("Create mapping '%s' (slot %d) failed: %s",
+                     mappingName.c_str(), newSlot, err.c_str());
+            return false;
         }
         g_state.activeSlot = newSlot;
         g_state.hasSelection = false;
         g_state.backup.valid = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Maps;
-        g_state.lastStatus = "Mapping baru dibuat: mapping_" + std::to_string(newSlot) + ".json";
-        WriteLog("Created new empty mapping slot %d.", newSlot);
+        g_state.lastStatus = "Mapping baru dibuat: " + mappingName + ".json";
+        WriteLog("Created new mapping '%s' at slot %d.", mappingName.c_str(), newSlot);
         RefreshSlotList();
+        return true;
     };
 
     g_callbacks.onLoadSlot = [](int32_t slot) {
