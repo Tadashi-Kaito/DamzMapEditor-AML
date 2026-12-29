@@ -552,6 +552,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (!g_getHeading) {
+            g_state.lastStatus = "Spawn dibatalkan: hook arah CJ tidak tersedia.";
+            return;
+        }
         if (g_state.nextUid == std::numeric_limits<uint64_t>::max()) {
             g_state.lastStatus = "Batas ID entitas tercapai; mapping tidak dapat menambah objek lagi.";
             return;
