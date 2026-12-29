@@ -44,7 +44,6 @@ namespace damz::mapedit {
 namespace {
 
 constexpr const char* kDataRootPrimary = "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
-constexpr const char* kDataRootFallback = "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
 
 constexpr int kTouchRelease = 1;
 constexpr int kTouchPush    = 2;
@@ -270,29 +269,23 @@ static bool IsDirectoryWritable(const std::string& path) {
 }
 
 static void InitDataDirectories() {
-    const auto prepareRoot = [](const std::string& root) {
-        EnsureDir(root);
-        EnsureDir(root + "/maps");
-        EnsureDir(root + "/SA-MP");
-        EnsureDir(root + "/SA-MP/models");
-        EnsureDir(root + "/SA-MP/textures");
-        EnsureDir(root + "/SA-MP/collision");
-        return IsDirectoryWritable(root + "/maps");
-    };
-
+    // MapEditor data is intentionally restricted to Android_unprotected.
+    // Never redirect map files to Android/data or another location.
     g_state.dataRoot = kDataRootPrimary;
-    if (!prepareRoot(g_state.dataRoot)) {
-        WriteLog("Primary map directory is not writable; trying Android/data fallback.");
-        g_state.dataRoot = kDataRootFallback;
-        if (!prepareRoot(g_state.dataRoot)) {
-            g_state.lastStatus =
-                "Penyimpanan MapEditor ditolak Android. Folder DamzMods/MapEditor/maps tidak bisa ditulis.";
-            WriteLog("ERROR: neither primary nor fallback MapEditor maps directory is writable.");
-        } else {
-            WriteLog("Using writable fallback map directory: %s", g_state.dataRoot.c_str());
-        }
+    EnsureDir(g_state.dataRoot);
+    EnsureDir(g_state.dataRoot + "/maps");
+    EnsureDir(g_state.dataRoot + "/SA-MP");
+    EnsureDir(g_state.dataRoot + "/SA-MP/models");
+    EnsureDir(g_state.dataRoot + "/SA-MP/textures");
+    EnsureDir(g_state.dataRoot + "/SA-MP/collision");
+
+    if (!IsDirectoryWritable(g_state.dataRoot + "/maps")) {
+        g_state.lastStatus =
+            "Folder Android_unprotected/DamzMods/MapEditor/maps tidak bisa ditulis. Periksa akses folder Android_unprotected.";
+        WriteLog("ERROR: Android_unprotected MapEditor maps directory is not writable: %s",
+                 g_state.dataRoot.c_str());
     } else {
-        WriteLog("Using writable primary map directory: %s", g_state.dataRoot.c_str());
+        WriteLog("Using Android_unprotected map directory: %s", g_state.dataRoot.c_str());
     }
 }
 
