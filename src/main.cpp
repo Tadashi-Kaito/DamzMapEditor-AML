@@ -49,7 +49,7 @@ constexpr int kTouchRelease = 1;
 constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
 constexpr float kDegToRad   = 0.01745329251994329577f;
-constexpr int kStreamingRequestFlags = 0;
+constexpr int kStreamingRequestFlags = 0x10; // PRIORITY_REQUEST: prioritize async map spawns without blocking the game thread.
 constexpr int kSpecialActorRequestFlags = 0x10; // PRIORITY_REQUEST; ped reference count keeps it resident
 constexpr int kSpecialModelIdBase = 290;
 constexpr int kSpecialActorSlotCount = 10;
@@ -1246,7 +1246,16 @@ static void RefreshSlotList() {
         info.loaded = IsSlotLoaded(g_state, s);
         info.dirty = IsSlotDirty(g_state, s);
         const auto countIt = entityCounts.find(s);
-        info.entityCount = countIt == entityCounts.end() ? 0 : countIt->second;
+        const size_t memoryCount = countIt == entityCounts.end() ? 0 : countIt->second;
+        if (info.loaded) {
+            // Loaded maps may contain unsaved changes; use their live in-memory count.
+            info.entityCount = memoryCount;
+        } else {
+            // Unloaded maps must be counted from JSON, not from the current in-memory world.
+            size_t fileCount = 0;
+            info.entityCount = GetSlotEntityCount(mapsDir, s, fileCount, nullptr)
+                ? fileCount : memoryCount;
+        }
         g_state.slots.push_back(info);
     }
 }
