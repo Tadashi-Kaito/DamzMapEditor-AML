@@ -657,7 +657,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const std::vector<size_t>& visible = nav.visible;
         const int current = nav.current;
         const float navGap = ImGui::GetStyle().ItemSpacing.x;
-        const float navW = (ImGui::GetContentRegionAvail().x - navGap * 2.0f) / 3.0f;
 
         // Stage 1: after spawning, show only model selection. The -/+ buttons
         // cycle through the filtered catalog; the full-width button confirms it.
@@ -766,14 +765,14 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
         if (ImGui::Button("SIMPAN", ImVec2(-1.0f, btnH)) && cb.onTransformOk) cb.onTransformOk();
         ImGui::PopStyleColor(2);
-        ImGui::SameLine();
+        ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.14f, 0.16f, 0.21f, 1.0f), btnAlpha));
         if (ImGui::Button("Batal", ImVec2(secondaryW, 34.0f * s)) && cb.onTransformCancel) cb.onTransformCancel();
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (ImGui::Button("Hapus", ImVec2(-1.0f, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
+        if (ImGui::Button("Hapus", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
         ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
         ImGui::EndDisabled();
