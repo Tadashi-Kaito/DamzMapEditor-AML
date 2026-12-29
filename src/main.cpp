@@ -1585,7 +1585,7 @@ static void SetupCallbacks() {
             g_state.modelWorldSpawned = true;
             g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
-            g_state.railTab = RailTab::Catalog;
+            g_state.railTab = g_state.mapDetailView ? RailTab::Maps : RailTab::Catalog;
             RefreshSlotList();
         } else {
             if (err.empty()) err = "Tidak ada entitas yang dipilih untuk disimpan";
@@ -1646,7 +1646,7 @@ static void SetupCallbacks() {
             g_state.modelWorldSpawned = false;
             g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
-            g_state.railTab = RailTab::Catalog;
+            g_state.railTab = g_state.mapDetailView ? RailTab::Maps : RailTab::Catalog;
             g_state.lastStatus = "Entitas dihapus";
             WriteLog("Deleted entity (S%d:#%llu).", target.ownerSlot,
                      static_cast<unsigned long long>(target.uid));
