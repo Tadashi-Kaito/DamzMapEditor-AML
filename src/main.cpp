@@ -37,8 +37,8 @@ MYMOD(net.damz.mapeditor64, DamzMapEditor, 0.1.0, DamzMods)
 namespace damz::mapedit {
 namespace {
 
-constexpr const char* kDataRootPrimary = "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
-constexpr const char* kDataRootFallback = "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
+constexpr const char* kDataRootPrimary = "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
+constexpr const char* kDataRootFallback = "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor";
 
 constexpr int kTouchRelease = 1;
 constexpr int kTouchPush    = 2;
@@ -165,7 +165,7 @@ static void EnsureDir(const std::string& path) {
 
 static void InitDataDirectories() {
     g_state.dataRoot = kDataRootPrimary;
-    EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
+    EnsureDir("/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods");
     EnsureDir(g_state.dataRoot);
     EnsureDir(g_state.dataRoot + "/maps");
     EnsureDir(g_state.dataRoot + "/SA-MP");
@@ -176,7 +176,7 @@ static void InitDataDirectories() {
     struct stat st {};
     if (stat((g_state.dataRoot + "/maps").c_str(), &st) != 0) {
         g_state.dataRoot = kDataRootFallback;
-        EnsureDir("/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods");
+        EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
         EnsureDir(g_state.dataRoot);
         EnsureDir(g_state.dataRoot + "/maps");
         EnsureDir(g_state.dataRoot + "/SA-MP");
