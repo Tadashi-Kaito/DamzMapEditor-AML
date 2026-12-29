@@ -53,6 +53,7 @@ constexpr int kStreamingRequestFlags = 0;
 constexpr int kSpecialActorRequestFlags = 0x10; // PRIORITY_REQUEST; ped reference count keeps it resident
 constexpr int kSpecialModelIdBase = 290;
 constexpr int kSpecialActorSlotCount = 10;
+constexpr uint16_t kModelStreamTimeoutFrames = 900;
 constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
 
 struct QueuedTouch {
@@ -178,6 +179,7 @@ using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
 using RequestSpecialCharFn   = void (*)(int, const char*, int);
 using LoadAllModelsFn       = void (*)(bool);
+using HasModelLoadedFn       = bool (*)(int);
 using CObjectCreateFn       = void* (*)(int, bool);
 using CreateRwObjectFn      = void (*)(void*);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
@@ -212,6 +214,7 @@ static FindGroundZFn         g_findGroundZ = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
 static RequestSpecialCharFn   g_requestSpecialChar = nullptr;
 static LoadAllModelsFn       g_loadAllModels = nullptr;
+static HasModelLoadedFn       g_hasModelLoaded = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
 static PopulationAddPedFn    g_populationAddPed = nullptr;
@@ -909,7 +912,7 @@ static void FlushWorldCommands() {
             // reserving their dedicated 290..299 slot.
             const bool streamingHooksReady = modelIdValid &&
                 (specialActor ? (g_requestSpecialChar && g_loadAllModels && g_streamingInfoArray)
-                              : (g_requestModel && g_loadAllModels));
+                              : (g_requestModel && g_loadAllModels && g_hasModelLoaded));
             const bool specialActorDataReady = !specialActor || !specialActorName.empty();
             // Creation functions own their pool allocation. Pointer validators and
             // pool globals are for safe cleanup/diagnostics, not first-time creation.
@@ -919,7 +922,7 @@ static void FlushWorldCommands() {
                 (c.type == EntityType::Actor && g_populationAddPed);
             if (!streamingHooksReady || !specialActorDataReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
-                    ? "hook RequestModel/LoadAllRequestedModels tidak tersedia atau model ID tidak valid"
+                    ? "hook RequestModel/LoadAllRequestedModels/HasModelLoaded tidak tersedia atau model ID tidak valid"
                     : (!specialActorDataReady ? "nama model special actor tidak tersedia"
                        : (c.type == EntityType::Object ? "hook CObject::Create/CWorld::Add tidak lengkap"
                           : (c.type == EntityType::Vehicle ? "hook CCarCtrl::CreateCarForScript tidak tersedia"
@@ -980,15 +983,49 @@ static void FlushWorldCommands() {
                          c.modelId, specialSlot, effectiveModelId,
                          static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status));
             } else {
-                // The older direct native path successfully spawned stock map
-                // objects on this same device. The extra MODEL_LOADED gate
-                // introduced later rejected all stock IDs (status=0, cdSize=0)
-                // and made every saved entity disappear. Ask GTA to stream the
-                // model, then invoke its own constructor on the game thread.
-                WriteLog("MODEL_STAGE request type=%d model=%d flags=0x%x.",
-                         static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
-                g_requestModel(c.modelId, kStreamingRequestFlags);
+                // Request once, then let the game's normal streaming pipeline
+                // process the model across game ticks. Calling the constructor
+                // in the same tick as RequestModel is too early for newly picked
+                // catalog entries on some Android 2.10 builds.
+                if (!c.modelRequestIssued) {
+                    WriteLog("MODEL_STAGE request type=%d model=%d flags=0x%x.",
+                             static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
+                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    c.modelRequestIssued = true;
+                }
+
+                // This native query is authoritative for readiness; the private
+                // CStreamingInfo status byte was observed staying zero on this
+                // device even for valid stock models, so do not use it as a gate.
                 g_loadAllModels(false);
+                if (!g_hasModelLoaded(c.modelId)) {
+                    ++c.modelLoadAttempts;
+                    if (c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
+                        WriteLog("MODEL_STAGE timeout type=%d model=%d attempts=%u.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(c.modelLoadAttempts));
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = false;
+                        g_state.lastStatus = "Model gagal dimuat oleh GTA; coba pilih model lain atau periksa file model.";
+                        continue;
+                    }
+
+                    if (c.modelLoadAttempts == 1 || c.modelLoadAttempts % 60 == 0) {
+                        WriteLog("MODEL_STAGE waiting type=%d model=%d attempts=%u.",
+                                 static_cast<int>(c.type), c.modelId,
+                                 static_cast<unsigned>(c.modelLoadAttempts));
+                    }
+                    // Requeue for the next game tick. CGame::Process will advance
+                    // streaming between retries while the rest of the game remains responsive.
+                    std::lock_guard<std::mutex> queueLock(g_worldCmdMutex);
+                    g_worldCmdQueue.push_back(c);
+                    continue;
+                }
+
+                WriteLog("MODEL_STAGE ready type=%d model=%d attempts=%u.",
+                         static_cast<int>(c.type), c.modelId,
+                         static_cast<unsigned>(c.modelLoadAttempts));
             }
 
             Vec3 spawnPos = c.pos;
@@ -2015,6 +2052,7 @@ ON_MOD_LOAD() {
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
+        g_hasModelLoaded       = reinterpret_cast<HasModelLoadedFn>(aml->GetSym(gameLib, "_ZN10CStreaming14HasModelLoadedEi"));
         g_requestSpecialChar  = reinterpret_cast<RequestSpecialCharFn>(
             aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
@@ -2038,13 +2076,14 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p hasLoaded=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
                  reinterpret_cast<void*>(g_requestSpecialChar),
                  reinterpret_cast<void*>(g_loadAllModels),
+                 reinterpret_cast<void*>(g_hasModelLoaded),
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
                  reinterpret_cast<void*>(g_populationAddPed),
