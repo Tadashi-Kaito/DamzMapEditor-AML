@@ -1292,6 +1292,8 @@ static void SetupCallbacks() {
             return false;
         }
         g_state.activeSlot = newSlot;
+        g_state.mapSelectionSlot = newSlot;
+        g_state.mapDetailView = true;
         SetSlotFlag(g_state.loadedSlots, newSlot, true);
         SetSlotFlag(g_state.dirtySlots, newSlot, false);
         g_state.hasSelection = false;
@@ -1312,6 +1314,9 @@ static void SetupCallbacks() {
         }
         std::string err;
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
+            g_state.activeSlot = slot;
+            g_state.mapSelectionSlot = slot;
+            g_state.mapDetailView = true;
             // Spawn commands replace live instances only after the new model
             // has loaded and the replacement entity has been created safely.
             if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
@@ -1358,13 +1363,23 @@ static void SetupCallbacks() {
 
     g_callbacks.onUnloadSlot = [](int32_t slot) {
         if (!IsSlotLoaded(g_state, slot)) {
-            g_state.lastStatus = "Slot ini belum dimuat.";
+            g_state.lastStatus = "Mapping ini belum dibuka.";
             return;
         }
-        if (IsSlotDirty(g_state, slot)) {
-            g_state.lastStatus = "Mapping belum disimpan. Simpan dulu sebelum Unload agar perubahan tidak hilang.";
+
+        // Unloading is also the "save and return to map picker" action.
+        // Persist first and abort the unload if the atomic save fails.
+        std::string saveError;
+        if (!SaveSlotAtomic(g_state.dataRoot + "/maps", slot,
+                            g_state.entities, &saveError)) {
+            g_state.lastStatus = "Mapping belum dapat dilepas karena gagal disimpan: " + saveError;
+            WriteLog("Auto-save before unload slot %d failed: %s",
+                     slot, saveError.c_str());
             return;
         }
+        SetSlotFlag(g_state.dirtySlots, slot, false);
+        WriteLog("Auto-saved slot %d before unload.", slot);
+
         for (const MapEntity& e : g_state.entities) {
             if (e.key.ownerSlot == slot) {
                 EnqueueWorldCommand({ WorldCmdType::Delete, e.key, e.type, e.modelId, {}, {}, 1.0f });
@@ -1377,11 +1392,15 @@ static void SetupCallbacks() {
         if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
             g_state.hasSelection = false;
             g_state.transformControlsVisible = false;
+            g_state.modelWorldSpawned = false;
             g_state.backup.valid = false;
             g_state.uiMode = UiMode::Rail;
-            g_state.railTab = RailTab::Catalog;
+            g_state.railTab = RailTab::Maps;
         }
-        g_state.lastStatus = "Mapping dilepas: Slot " + std::to_string(slot);
+        g_state.activeSlot = slot;
+        g_state.mapSelectionSlot = slot;
+        g_state.mapDetailView = false;
+        g_state.lastStatus = "Mapping disimpan dan dilepas. Pilih mapping lain atau buat mapping baru.";
         WriteLog("Unloaded slot %d.", slot);
         RefreshSlotList();
     };
