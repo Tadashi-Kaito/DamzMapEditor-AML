@@ -6,6 +6,13 @@
 
 namespace damz::mapedit {
 
+struct UiTouchRect {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+};
+
 struct EditorUiCallbacks {
     std::function<void(int32_t slot)> onLoadSlot;
     std::function<void(int32_t slot)> onSaveSlot;
@@ -25,6 +32,7 @@ void DrawMapEditorUi(EditorState& state,
                      const EditorUiCallbacks& callbacks,
                      float displayW,
                      float displayH,
-                     float dt);
+                     float dt,
+                     std::vector<UiTouchRect>* touchCaptureRects = nullptr);
 
 } // namespace damz::mapedit
