@@ -157,7 +157,9 @@ struct EditorState {
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
     bool searchKeyboardOpen = false;
-    int32_t selectedCatalogIndex = -1; // catalog choice; spawn only after pressing OKE
+    int32_t selectedCatalogIndex = -1; // catalog choice in the main catalog list
+    int32_t pendingCatalogIndex = -1;  // temporary model candidate in the dedicated picker
+    bool modelWorldSpawned = false;    // selected entity has been queued/created in the game world
 
     // Selection & transform focus mode
     bool hasSelection = false;
