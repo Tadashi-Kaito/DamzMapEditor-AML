@@ -78,6 +78,7 @@ struct MapEntity {
     AnimMetadata anim {}; // used for Actors
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
     uint64_t worldSpawnGeneration = 0; // invalidates stale queued preview spawns
+    bool pendingPlacement = false; // new catalog placement not yet accepted by transform OK
 };
 
 struct TransformBackup {
