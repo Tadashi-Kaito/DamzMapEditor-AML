@@ -32,8 +32,33 @@ int main() {
     const auto objects = catalog.Filter(1, "");
     const auto actors = catalog.Filter(2, "");
     const auto vehicles = catalog.Filter(3, "");
+    Check(objects.size() == 14309, "complete stock object catalog has 14,309 unique model IDs");
+    Check(actors.size() == 299, "complete stock PEDS.IDE catalog has 299 model IDs");
+    Check(vehicles.size() == 212, "complete stock vehicle catalog has 212 model IDs");
     Check(!objects.empty() && !actors.empty() && !vehicles.empty(),
-          "all three entity categories are present after loading the stock object data");
+          "all three entity categories are present after loading the stock data");
+
+    std::set<int32_t> actorIds;
+    for (const CatalogEntry& entry : actors) {
+        Check(entry.type == EntityType::Actor && entry.source == "sa_stock",
+              "stock ped catalog contains stock actor rows only");
+        Check(entry.pedType >= 0 && entry.pedType <= 31,
+              "ped type metadata is present and within GTA's ePedType range");
+        Check(actorIds.insert(entry.modelId).second, "stock ped model IDs are unique");
+    }
+    Check(actorIds.count(0) == 1 && actorIds.count(299) == 1,
+          "stock ped catalog includes CJ and Claude endpoints");
+
+    std::set<int32_t> vehicleIds;
+    for (const CatalogEntry& entry : vehicles) {
+        Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
+              "all stock vehicle classes are available");
+        Check(vehicleIds.insert(entry.modelId).second, "stock vehicle IDs are unique");
+        Check(entry.modelId >= 400 && entry.modelId <= 611,
+              "stock vehicle IDs remain in the GTA SA range 400-611");
+    }
+    Check(vehicleIds.size() == 212 && *vehicleIds.begin() == 400 && *vehicleIds.rbegin() == 611,
+          "all 212 stock vehicle IDs are represented");
 
     for (const CatalogEntry& entry : vehicles) {
         Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
