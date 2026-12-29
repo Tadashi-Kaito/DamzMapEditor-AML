@@ -11,12 +11,13 @@ struct EditorUiCallbacks {
     std::function<void(int32_t slot)> onSaveSlot;
     std::function<void(int32_t slot)> onUnloadSlot;
     std::function<void(const CatalogEntry& entry)> onSpawnEntity;
+    std::function<void(const MapEntity& entity)> onTransformChanged;
     std::function<void()> onTransformOk;
     std::function<void()> onTransformCancel;
     std::function<void()> onDeleteSelected;
 };
 
-void ApplyEditorTheme(float scale = 1.0f);
+void ApplyEditorTheme(float scale = 1.35f, float opacity = 0.72f);
 void DrawMapEditorUi(EditorState& state,
                      const EntityCatalog& catalog,
                      const EditorUiCallbacks& callbacks,

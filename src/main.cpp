@@ -7,6 +7,7 @@
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
@@ -15,6 +16,7 @@
 #include <GLES3/gl3.h>
 #include <mutex>
 #include <sys/stat.h>
+#include <unordered_map>
 #include <vector>
 
 #if DAMZ_HAS_AML
@@ -38,6 +40,8 @@ constexpr const char* kDataRootFallback = "/storage/emulated/0/Android_unprotect
 constexpr int kTouchRelease = 1;
 constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
+constexpr float kDegToRad   = 0.01745329251994329577f;
+constexpr int kStreamingKeepInMemory = 2;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -45,30 +49,83 @@ struct QueuedTouch {
     float y;
 };
 
-using FindPlayerPedFn = void* (*)(int);
+enum class WorldCmdType {
+    Spawn = 0,
+    UpdateTransform,
+    Delete
+};
+
+struct WorldCommand {
+    WorldCmdType cmd = WorldCmdType::Spawn;
+    EntityKey key {};
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    Vec3 pos {};
+    Vec3 rot {};
+    float scale = 1.0f;
+};
+
+using FindPlayerPedFn       = void* (*)(int);
+using FindPlayerCoorsFn     = Vec3 (*)(int);
+using FindGroundZFn         = float (*)(float, float);
+using RequestModelFn        = void (*)(int, int);
+using LoadAllModelsFn       = void (*)(bool);
+using CObjectCreateFn       = void* (*)(int, bool);
+using CObjectCreateSimpleFn = void* (*)(int);
+using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
+using CWorldAddRemoveFn     = void (*)(void*);
+using SetPosnFn             = void (*)(void*, float, float, float);
+using SetOrientationFn      = void (*)(void*, float, float, float);
+using UpdateEntityFn        = void (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
 static EditorUiCallbacks g_callbacks;
 static std::mutex g_stateMutex;
 static std::mutex g_touchMutex;
+static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
+static std::vector<WorldCommand> g_worldCmdQueue;
+static std::unordered_map<uint64_t, void*> g_liveEntities;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
 static void* g_origTouchEvent = nullptr;
-static FindPlayerPedFn g_findPlayerPed = nullptr;
-static volatile uint8_t* g_userPause = nullptr;
-static volatile uint8_t* g_codePause = nullptr;
+
+// Resolved GTA SA symbols
+static FindPlayerPedFn       g_findPlayerPed = nullptr;
+static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
+static FindGroundZFn         g_findGroundZ = nullptr;
+static RequestModelFn        g_requestModel = nullptr;
+static LoadAllModelsFn       g_loadAllModels = nullptr;
+static CObjectCreateFn       g_cobjectCreate = nullptr;
+static CObjectCreateSimpleFn g_cobjectCreateSimple = nullptr;
+static CreateCarForScriptFn  g_createCarForScript = nullptr;
+static CWorldAddRemoveFn     g_worldAdd = nullptr;
+static CWorldAddRemoveFn     g_worldRemove = nullptr;
+static SetPosnFn             g_setPosn = nullptr;
+static SetOrientationFn      g_setOrientation = nullptr;
+static UpdateEntityFn        g_updateRwFrame = nullptr;
+static UpdateEntityFn        g_updateRW = nullptr;
+static volatile uint8_t*     g_userPause = nullptr;
+static volatile uint8_t*     g_codePause = nullptr;
 
 static bool g_imguiReady = false;
 static std::atomic<int64_t> g_lastGameTickMs{0};
 static std::atomic<bool> g_hasPlayer{false};
 static std::atomic<bool> g_overlayVisible{false};
 static std::atomic<bool> g_wantCaptureMouse{false};
+static std::atomic<float> g_playerX{0.0f};
+static std::atomic<float> g_playerY{0.0f};
+static std::atomic<float> g_playerZ{0.0f};
 static bool g_lastLoggedVisible = false;
 static bool g_loggedFirstDraw = false;
+
+static uint64_t PackEntityKey(const EntityKey& k) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(k.ownerSlot)) << 32) |
+           (k.uid & 0xFFFFFFFFULL);
+}
 
 static void WriteLog(const char* fmt, ...) {
     char msg[512];
@@ -121,6 +178,128 @@ static void InitDataDirectories() {
     g_logPath = g_state.dataRoot + "/DamzMapEditor.log";
 }
 
+static void EnqueueWorldCommand(const WorldCommand& cmd) {
+    std::lock_guard<std::mutex> lock(g_worldCmdMutex);
+    g_worldCmdQueue.push_back(cmd);
+}
+
+static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot) {
+    if (!gameEnt) return;
+    if (g_setPosn) {
+        g_setPosn(gameEnt, pos.x, pos.y, pos.z);
+    }
+    if (g_setOrientation) {
+        g_setOrientation(gameEnt, rot.x * kDegToRad, rot.y * kDegToRad, rot.z * kDegToRad);
+    }
+    if (g_updateRwFrame) {
+        g_updateRwFrame(gameEnt);
+    }
+    if (g_updateRW) {
+        g_updateRW(gameEnt);
+    }
+}
+
+static void FlushWorldCommands() {
+    std::vector<WorldCommand> batch;
+    {
+        std::lock_guard<std::mutex> lock(g_worldCmdMutex);
+        if (g_worldCmdQueue.empty()) return;
+        batch.swap(g_worldCmdQueue);
+    }
+
+    for (const WorldCommand& c : batch) {
+        const uint64_t packed = PackEntityKey(c.key);
+        if (c.cmd == WorldCmdType::Spawn) {
+            // Remove existing instance if re-spawning same key
+            auto it = g_liveEntities.find(packed);
+            if (it != g_liveEntities.end()) {
+                if (it->second && g_worldRemove) {
+                    g_worldRemove(it->second);
+                }
+                g_liveEntities.erase(it);
+            }
+
+            if (g_requestModel && g_loadAllModels) {
+                g_requestModel(c.modelId, kStreamingKeepInMemory);
+                g_loadAllModels(false);
+            }
+
+            Vec3 spawnPos = c.pos;
+            if (g_findGroundZ) {
+                const float gz = g_findGroundZ(spawnPos.x, spawnPos.y);
+                if (gz > -90.0f && std::fabs(spawnPos.z - gz) < 1.5f) {
+                    spawnPos.z = gz + 0.35f;
+                }
+            }
+
+            void* gameEnt = nullptr;
+            if (c.type == EntityType::Object) {
+                if (g_cobjectCreate) {
+                    gameEnt = g_cobjectCreate(c.modelId, false);
+                } else if (g_cobjectCreateSimple) {
+                    gameEnt = g_cobjectCreateSimple(c.modelId);
+                }
+                if (gameEnt) {
+                    ApplyEntityTransform(gameEnt, spawnPos, c.rot);
+                    if (g_worldAdd) g_worldAdd(gameEnt);
+                    if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+                    WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                             c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                } else {
+                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p createSimple=%p worldAdd=%p)",
+                             c.modelId,
+                             reinterpret_cast<void*>(g_cobjectCreate),
+                             reinterpret_cast<void*>(g_cobjectCreateSimple),
+                             reinterpret_cast<void*>(g_worldAdd));
+                }
+            } else if (c.type == EntityType::Vehicle) {
+                if (g_createCarForScript) {
+                    gameEnt = g_createCarForScript(c.modelId, spawnPos, 1);
+                    if (gameEnt) {
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot);
+                        WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                    } else {
+                        WriteLog("WARN: CreateCarForScript returned null for id=%d", c.modelId);
+                    }
+                } else {
+                    WriteLog("WARN: CreateCarForScript symbol unavailable for id=%d", c.modelId);
+                }
+            } else {
+                WriteLog("INFO: Actor id=%d queued at (%.2f, %.2f, %.2f) (ped spawning hook not bound yet)",
+                         c.modelId, spawnPos.x, spawnPos.y, spawnPos.z);
+            }
+
+            if (gameEnt) {
+                g_liveEntities[packed] = gameEnt;
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                for (MapEntity& e : g_state.entities) {
+                    if (e.key == c.key) {
+                        e.gameEntity = gameEnt;
+                        e.pos = spawnPos;
+                        break;
+                    }
+                }
+            }
+        } else if (c.cmd == WorldCmdType::UpdateTransform) {
+            auto it = g_liveEntities.find(packed);
+            if (it != g_liveEntities.end() && it->second) {
+                ApplyEntityTransform(it->second, c.pos, c.rot);
+            }
+        } else if (c.cmd == WorldCmdType::Delete) {
+            auto it = g_liveEntities.find(packed);
+            if (it != g_liveEntities.end()) {
+                if (it->second && g_worldRemove) {
+                    g_worldRemove(it->second);
+                }
+                g_liveEntities.erase(it);
+                WriteLog("Removed live entity (S%d:#%llu).",
+                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
+            }
+        }
+    }
+}
+
 static void RefreshSlotList() {
     const std::string mapsDir = g_state.dataRoot + "/maps";
     const auto found = DiscoverSlotFiles(mapsDir);
@@ -153,6 +332,11 @@ static void SetupCallbacks() {
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
             g_state.lastStatus = "Loaded slot " + std::to_string(slot);
             WriteLog("Loaded slot %d (total world entities=%zu).", slot, g_state.entities.size());
+            for (const MapEntity& e : g_state.entities) {
+                if (e.key.ownerSlot == slot) {
+                    EnqueueWorldCommand({ WorldCmdType::Spawn, e.key, e.type, e.modelId, e.pos, e.rot, e.scale });
+                }
+            }
         } else {
             g_state.lastStatus = err;
             WriteLog("Load slot %d failed: %s", slot, err.c_str());
@@ -173,6 +357,11 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onUnloadSlot = [](int32_t slot) {
+        for (const MapEntity& e : g_state.entities) {
+            if (e.key.ownerSlot == slot) {
+                EnqueueWorldCommand({ WorldCmdType::Delete, e.key, e.type, e.modelId, {}, {}, 1.0f });
+            }
+        }
         UnloadSlotFromWorld(slot, g_state.entities);
         if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
             g_state.hasSelection = false;
@@ -186,12 +375,20 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        const Vec3 spawnPos {
+            g_playerX.load(std::memory_order_relaxed) + 4.0f,
+            g_playerY.load(std::memory_order_relaxed) + 4.0f,
+            g_playerZ.load(std::memory_order_relaxed)
+        };
+
         MapEntity ent;
         ent.key = { g_state.activeSlot, g_state.nextUid++ };
         ent.type = entry.type;
         ent.modelId = entry.modelId;
         ent.label = entry.name;
         ent.source = entry.source;
+        ent.pos = spawnPos;
+        ent.rot = {};
         ent.scale = 1.0f;
         g_state.entities.push_back(ent);
 
@@ -199,11 +396,18 @@ static void SetupCallbacks() {
         g_state.selectedKey = ent.key;
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
-        g_state.lastStatus = "Editing " + ent.label;
-        WriteLog("Spawned %s [%d] as (S%d:#%llu).",
+        g_state.lastStatus = "Spawned " + ent.label;
+
+        EnqueueWorldCommand({ WorldCmdType::Spawn, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
+        WriteLog("Queued spawn %s [%d] as (S%d:#%llu) near (%.1f, %.1f, %.1f).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
-                 static_cast<unsigned long long>(ent.key.uid));
+                 static_cast<unsigned long long>(ent.key.uid),
+                 spawnPos.x, spawnPos.y, spawnPos.z);
         RefreshSlotList();
+    };
+
+    g_callbacks.onTransformChanged = [](const MapEntity& ent) {
+        EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent.key, ent.type, ent.modelId, ent.pos, ent.rot, ent.scale });
     };
 
     g_callbacks.onTransformOk = []() {
@@ -227,6 +431,7 @@ static void SetupCallbacks() {
                 ent->pos = g_state.backup.pos;
                 ent->rot = g_state.backup.rot;
                 ent->scale = g_state.backup.scale;
+                EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent->key, ent->type, ent->modelId, ent->pos, ent->rot, ent->scale });
             }
         }
         g_state.backup.valid = false;
@@ -239,6 +444,7 @@ static void SetupCallbacks() {
     g_callbacks.onDeleteSelected = []() {
         if (g_state.hasSelection) {
             const EntityKey target = g_state.selectedKey;
+            EnqueueWorldCommand({ WorldCmdType::Delete, target, EntityType::Object, 0, {}, {}, 1.0f });
             g_state.entities.erase(
                 std::remove_if(g_state.entities.begin(), g_state.entities.end(),
                                [&](const MapEntity& e) { return e.key == target; }),
@@ -256,6 +462,34 @@ static void SetupCallbacks() {
 }
 
 #if DAMZ_HAS_IMGUI
+static bool LoadCrispSystemFont(ImGuiIO& io) {
+    static const char* kFontCandidates[] = {
+        "/system/fonts/Roboto-Medium.ttf",
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/DroidSans.ttf"
+    };
+
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = true;
+
+    for (const char* path : kFontCandidates) {
+        struct stat st {};
+        if (stat(path, &st) == 0 && st.st_size > 1024) {
+            ImFont* font = io.Fonts->AddFontFromFileTTF(path, 24.0f, &cfg);
+            if (font) {
+                WriteLog("Loaded system font: %s (24px)", path);
+                return true;
+            }
+        }
+    }
+
+    io.Fonts->AddFontDefault();
+    WriteLog("Fallback to ImGui default font.");
+    return false;
+}
+
 static void FlushTouchQueue() {
     std::vector<QueuedTouch> batch;
     {
@@ -279,8 +513,18 @@ static void HookedGameProcess() {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
     g_lastGameTickMs.store(NowMs(), std::memory_order_relaxed);
-    if (g_findPlayerPed) {
-        g_hasPlayer.store(g_findPlayerPed(-1) != nullptr, std::memory_order_relaxed);
+    const bool hasPlayer = g_findPlayerPed && (g_findPlayerPed(-1) != nullptr);
+    g_hasPlayer.store(hasPlayer, std::memory_order_relaxed);
+
+    if (hasPlayer && g_findPlayerCoors) {
+        const Vec3 p = g_findPlayerCoors(-1);
+        g_playerX.store(p.x, std::memory_order_relaxed);
+        g_playerY.store(p.y, std::memory_order_relaxed);
+        g_playerZ.store(p.z, std::memory_order_relaxed);
+    }
+
+    if (hasPlayer) {
+        FlushWorldCommands();
     }
 }
 
@@ -317,7 +561,6 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         eglQuerySurface(display, surface, EGL_WIDTH, &w) == EGL_TRUE &&
         eglQuerySurface(display, surface, EGL_HEIGHT, &h) == EGL_TRUE &&
         w > 0 && h > 0) {
-        // Save critical GL state that GTA SA Android may leave dirty in-game
         GLint prevFbo = 0;
         GLboolean prevColorMask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
         GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
@@ -340,14 +583,13 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             io.IniFilename = nullptr;
             io.LogFilename = nullptr;
             io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
-            io.FontGlobalScale = 1.55f;
-            ApplyEditorTheme(1.0f);
+            g_state.usingTtfFont = LoadCrispSystemFont(io);
+            ApplyEditorTheme(g_state.uiScale, g_state.uiOpacity);
             ImGui_ImplOpenGL3_Init("#version 300 es");
             g_imguiReady = true;
-            WriteLog("Dear ImGui initialized (%dx%d).", w, h);
+            WriteLog("Dear ImGui initialized (%dx%d, ttf=%d).", w, h, g_state.usingTtfFont ? 1 : 0);
         }
 
-        // Force clean default-framebuffer rendering so HUD draws above 3D world
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDisable(GL_DEPTH_TEST);
@@ -372,7 +614,6 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         g_wantCaptureMouse.store(io.WantCaptureMouse, std::memory_order_relaxed);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
-        // Restore GTA SA GL state
         glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
         glColorMask(prevColorMask[0], prevColorMask[1], prevColorMask[2], prevColorMask[3]);
         if (prevDepthTest) glEnable(GL_DEPTH_TEST);
@@ -440,13 +681,41 @@ ON_MOD_LOAD() {
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
-        g_findPlayerPed = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
-        g_userPause = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
-        g_codePause = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
-        WriteLog("Symbols: findPlayer=%p userPause=%p codePause=%p",
+        g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
+        g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
+        g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
+        g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
+        g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
+        g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
+        g_cobjectCreateSimple = reinterpret_cast<CObjectCreateSimpleFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEi"));
+        g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
+        g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
+        g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
+        g_setPosn             = reinterpret_cast<SetPosnFn>(aml->GetSym(gameLib, "_ZN10CPlaceable7SetPosnEfff"));
+        if (!g_setPosn) {
+            g_setPosn = reinterpret_cast<SetPosnFn>(aml->GetSym(gameLib, "_ZN7CEntity7SetPosnEfff"));
+        }
+        g_setOrientation      = reinterpret_cast<SetOrientationFn>(aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
+        g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
+        g_updateRW            = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity8UpdateRWEv"));
+        g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
+        g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
+
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p objS=%p car=%p add=%p rem=%p pos=%p ori=%p updF=%p updRW=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
-                 const_cast<const uint8_t*>(g_userPause),
-                 const_cast<const uint8_t*>(g_codePause));
+                 reinterpret_cast<void*>(g_findPlayerCoors),
+                 reinterpret_cast<void*>(g_findGroundZ),
+                 reinterpret_cast<void*>(g_requestModel),
+                 reinterpret_cast<void*>(g_loadAllModels),
+                 reinterpret_cast<void*>(g_cobjectCreate),
+                 reinterpret_cast<void*>(g_cobjectCreateSimple),
+                 reinterpret_cast<void*>(g_createCarForScript),
+                 reinterpret_cast<void*>(g_worldAdd),
+                 reinterpret_cast<void*>(g_worldRemove),
+                 reinterpret_cast<void*>(g_setPosn),
+                 reinterpret_cast<void*>(g_setOrientation),
+                 reinterpret_cast<void*>(g_updateRwFrame),
+                 reinterpret_cast<void*>(g_updateRW));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {

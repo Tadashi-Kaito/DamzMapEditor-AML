@@ -63,6 +63,7 @@ struct MapEntity {
     Vec3 rot {};   // degrees: rx, ry, rz
     float scale = 1.0f;
     AnimMetadata anim {}; // used for Actors
+    void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
 };
 
 struct TransformBackup {
@@ -96,6 +97,9 @@ struct EditorState {
     UiMode uiMode = UiMode::Chip;
     RailTab railTab = RailTab::Catalog;
     float railSlideProgress = 0.0f; // 0.0 = hidden off right edge, 1.0 = open
+    float uiScale = 1.35f;          // 0.85x - 2.20x (scalable mobile UI)
+    float uiOpacity = 0.72f;        // 0.25 - 1.00 (panel transparency)
+    bool usingTtfFont = false;      // true if Android system Roboto TTF loaded
     float gizmoSpeed = 1.0f;        // 0.1x - 5.0x
     int32_t activeSlot = 0;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
