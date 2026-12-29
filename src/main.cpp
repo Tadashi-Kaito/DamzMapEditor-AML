@@ -4,6 +4,7 @@
 #include "map_storage.h"
 
 #include <algorithm>
+#include <array>
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <ctime>
 #include <dlfcn.h>
+#include <deque>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <mutex>
@@ -88,7 +90,7 @@ static std::mutex g_stateMutex;
 static std::mutex g_touchMutex;
 static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
-static std::vector<WorldCommand> g_worldCmdQueue;
+static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, void*, EntityKeyHash> g_liveEntities;
 static std::string g_logPath;
 
@@ -206,14 +208,22 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
 }
 
 static void FlushWorldCommands() {
-    std::vector<WorldCommand> batch;
+    // Limit entity work per game tick. Loading a large mapping must not run
+    // hundreds of model requests/creations in one frame on low-end devices.
+    constexpr size_t kMaxWorldCommandsPerFrame = 2;
+    std::array<WorldCommand, kMaxWorldCommandsPerFrame> batch {};
+    size_t batchSize = 0;
     {
         std::lock_guard<std::mutex> lock(g_worldCmdMutex);
-        if (g_worldCmdQueue.empty()) return;
-        batch.swap(g_worldCmdQueue);
+        while (batchSize < batch.size() && !g_worldCmdQueue.empty()) {
+            batch[batchSize++] = std::move(g_worldCmdQueue.front());
+            g_worldCmdQueue.pop_front();
+        }
     }
+    if (batchSize == 0) return;
 
-    for (const WorldCommand& c : batch) {
+    for (size_t commandIndex = 0; commandIndex < batchSize; ++commandIndex) {
+        const WorldCommand& c = batch[commandIndex];
         const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn) {
             // Remove existing instance if re-spawning same key
