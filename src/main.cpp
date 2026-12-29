@@ -57,6 +57,18 @@ struct QueuedTouch {
     float y;
 };
 
+struct TouchFingerState {
+    enum class Route : uint8_t {
+        Game = 0,
+        Editor,
+        GameHandoff
+    };
+
+    Route route = Route::Game;
+    int startX = 0;
+    int startY = 0;
+};
+
 enum class WorldCmdType {
     Spawn = 0,
     UpdateTransform,
@@ -194,7 +206,7 @@ static std::atomic<bool> g_overlayVisible{false};
 static std::mutex g_touchCaptureRectsMutex;
 static std::vector<UiTouchRect> g_touchCaptureRects;
 static std::mutex g_touchFingerMutex;
-static std::unordered_map<int, bool> g_capturedTouchFingers;
+static std::unordered_map<int, TouchFingerState> g_touchFingerStates;
 static int g_editorPointerFinger = -1;
 static std::atomic<float> g_playerX{0.0f};
 static std::atomic<float> g_playerY{0.0f};
@@ -1488,9 +1500,26 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
             std::lock_guard<std::mutex> touchLock(g_touchCaptureRectsMutex);
             g_touchCaptureRects.clear();
         }
-        std::lock_guard<std::mutex> fingerLock(g_touchFingerMutex);
-        g_capturedTouchFingers.clear();
-        g_editorPointerFinger = -1;
+        {
+            std::lock_guard<std::mutex> fingerLock(g_touchFingerMutex);
+            // If gameplay becomes hidden while a finger is owned by ImGui,
+            // hand that active gesture back to GTA on its next event. This
+            // prevents orphaned DOWN/UP states in the native camera controls.
+            bool pendingEditorRelease = false;
+            for (auto& item : g_touchFingerStates) {
+                if (item.second.route == TouchFingerState::Route::Editor) {
+                    item.second.route = TouchFingerState::Route::GameHandoff;
+                    pendingEditorRelease = true;
+                }
+            }
+            g_editorPointerFinger = -1;
+            if (pendingEditorRelease) {
+                std::lock_guard<std::mutex> touchLock(g_touchMutex);
+                if (g_touchQueue.size() < 64) {
+                    g_touchQueue.push_back(QueuedTouch{1, -10000.0f, -10000.0f});
+                }
+            }
+        }
     }
 #endif
 
@@ -1513,56 +1542,120 @@ static bool IsTouchInsideEditorControl(int x, int y) {
     return false;
 }
 
-static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
-    if (g_overlayVisible.load(std::memory_order_relaxed)) {
-        bool captured = false;
-        bool sendToImGui = false;
-        {
-            std::lock_guard<std::mutex> lock(g_touchFingerMutex);
-            if (type == kTouchPush) {
-                captured = IsTouchInsideEditorControl(x, y);
-                g_capturedTouchFingers[fingerId] = captured;
-                if (captured && g_editorPointerFinger < 0) {
-                    g_editorPointerFinger = fingerId;
-                }
-            } else {
-                const auto it = g_capturedTouchFingers.find(fingerId);
-                captured = (it != g_capturedTouchFingers.end()) && it->second;
-            }
-
-            sendToImGui = captured && (g_editorPointerFinger == fingerId);
-            if (type == kTouchRelease) {
-                g_capturedTouchFingers.erase(fingerId);
-                if (g_editorPointerFinger == fingerId) g_editorPointerFinger = -1;
-            }
-        }
-
-        if (captured) {
-            // The editor can use a second finger while another finger holds
-            // the GTA joystick/camera outside the editor controls.
-            if (sendToImGui) {
-                int action = -1;
-                if (type == kTouchPush) action = 0;
-                else if (type == kTouchRelease) action = 1;
-                else if (type == kTouchMove) action = 2;
-                if (action >= 0) {
-                    std::lock_guard<std::mutex> lock(g_touchMutex);
-                    if (g_touchQueue.size() < 64) {
-                        g_touchQueue.push_back(QueuedTouch{
-                            action, static_cast<float>(x), static_cast<float>(y)
-                        });
-                    }
-                }
-            }
-            return;
-        }
+static void QueueImGuiTouch(int action, float x, float y) {
+    std::lock_guard<std::mutex> lock(g_touchMutex);
+    if (g_touchQueue.size() < 64) {
+        g_touchQueue.push_back(QueuedTouch{action, x, y});
     }
+}
 
-    // A finger that starts outside an editor control remains a GTA touch for
-    // its entire lifetime, even when it crosses the overlay later.
+static void ForwardTouchToGame(int type, int fingerId, int x, int y) {
     if (g_origTouchEvent) {
-        reinterpret_cast<void (*)(int, int, int, int)>(g_origTouchEvent)(type, fingerId, x, y);
+        reinterpret_cast<void (*)(int, int, int, int)>(g_origTouchEvent)(
+            type, fingerId, x, y);
     }
+}
+
+static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
+    const bool overlayVisible = g_overlayVisible.load(std::memory_order_relaxed);
+    bool sendToImGui = false;
+    bool forwardToGame = false;
+    bool replayGameDown = false;
+    bool cancelEditorGesture = false;
+    int startX = x;
+    int startY = y;
+
+    {
+        std::lock_guard<std::mutex> lock(g_touchFingerMutex);
+        auto it = g_touchFingerStates.find(fingerId);
+
+        if (type == kTouchPush) {
+            TouchFingerState state;
+            state.startX = x;
+            state.startY = y;
+
+            // ImGui has one mouse pointer. Only the first finger that starts
+            // on an editor control owns it; any additional finger is passed
+            // straight through to GTA, even if it starts over the panel.
+            const bool wantsEditor = overlayVisible &&
+                IsTouchInsideEditorControl(x, y) && g_editorPointerFinger < 0;
+            if (wantsEditor) {
+                state.route = TouchFingerState::Route::Editor;
+                g_editorPointerFinger = fingerId;
+                sendToImGui = true;
+            } else {
+                state.route = TouchFingerState::Route::Game;
+                forwardToGame = true;
+            }
+            g_touchFingerStates[fingerId] = state;
+        } else if (it == g_touchFingerStates.end()) {
+            // Unknown/missed DOWN events must not be swallowed; let GTA
+            // recover its native touch state.
+            forwardToGame = true;
+        } else {
+            TouchFingerState& state = it->second;
+            if (state.route == TouchFingerState::Route::Editor &&
+                (!overlayVisible ||
+                 (type == kTouchMove &&
+                  std::abs(x - state.startX) >= 18 &&
+                  std::abs(x - state.startX) >=
+                      std::abs(y - state.startY) * 1.20f))) {
+                // A horizontal drag is the game's camera-look gesture. Cancel
+                // the pending ImGui press outside the viewport, then replay
+                // the original DOWN to GTA before forwarding the current move.
+                // Vertical gestures remain available for the editor's swipe
+                // scrolling and button interactions.
+                state.route = TouchFingerState::Route::GameHandoff;
+                cancelEditorGesture = true;
+                startX = state.startX;
+                startY = state.startY;
+            }
+
+            if (state.route == TouchFingerState::Route::Editor) {
+                sendToImGui = true;
+            } else {
+                forwardToGame = true;
+                if (state.route == TouchFingerState::Route::GameHandoff) {
+                    replayGameDown = true;
+                    state.route = TouchFingerState::Route::Game;
+                }
+            }
+
+            if (type == kTouchRelease) {
+                if (g_editorPointerFinger == fingerId) g_editorPointerFinger = -1;
+                g_touchFingerStates.erase(it);
+            }
+        }
+    }
+
+    if (cancelEditorGesture) {
+        // Releasing outside the viewport prevents a swipe from accidentally
+        // activating the button where the finger originally landed.
+        QueueImGuiTouch(0, -10000.0f, -10000.0f);
+        QueueImGuiTouch(1, -10000.0f, -10000.0f);
+    }
+
+    if (sendToImGui) {
+        int action = -1;
+        if (type == kTouchPush) action = 0;
+        else if (type == kTouchRelease) action = 1;
+        else if (type == kTouchMove) action = 2;
+        if (action >= 0) {
+            QueueImGuiTouch(action, static_cast<float>(x), static_cast<float>(y));
+        }
+        return;
+    }
+
+    if (forwardToGame) {
+        if (replayGameDown) {
+            ForwardTouchToGame(kTouchPush, fingerId, startX, startY);
+        }
+        ForwardTouchToGame(type, fingerId, x, y);
+        return;
+    }
+
+    // Preserve native GTA touch behavior for any event that was not consumed.
+    ForwardTouchToGame(type, fingerId, x, y);
 }
 
 } // namespace
