@@ -421,115 +421,218 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         ImGui::EndPopup();
     }
 
-    ImGui::Spacing();
-    ImGui::TextColored(kAccent, "SLOT AKTIF");
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputInt("##slot_in", &state.activeSlot);
-    if (state.activeSlot < 0) state.activeSlot = 0;
+    if (!state.mapDetailView) {
+        // Map picker: only create and choose files here. No slot number input
+        // or active-slot controls are exposed on this first screen.
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "PILIH MAPPING");
+        ImGui::TextDisabled("Pilih mapping yang ingin dibuka.");
 
-    const float actionGap = ImGui::GetStyle().ItemSpacing.x;
-    const float actionW = (ImGui::GetContentRegionAvail().x - actionGap) * 0.5f;
-    if (TouchButton("Muat", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
-    ImGui::SameLine(0.0f, actionGap);
-    ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
-    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
-    ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-    if (TouchButton("Simpan", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
-    ImGui::PopStyleColor(2);
-    ImGui::EndDisabled();
-
-    ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
-    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
-    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    if (TouchButton("Lepas slot aktif", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
-    ImGui::PopStyleColor(2);
-    ImGui::EndDisabled();
-    if (IsSlotDirty(state, state.activeSlot)) {
-        ImGui::TextColored(kDanger, "Perubahan belum disimpan. Simpan sebelum Unload atau Load ulang.");
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextColored(kAccent, "DAFTAR SLOT  ·  %zu", state.slots.size());
-    static TouchScrollState mapsTouchScroll;
-    TouchBeginChild("##maps_scroll", ImVec2(0, 0), false,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const bool mapsSwipeActive = ApplyTouchDragScroll(mapsTouchScroll);
-    ImGui::BeginDisabled(mapsSwipeActive);
-    for (const MapSlotInfo& info : state.slots) {
-        char buf[96];
-        if (info.loaded) {
-            std::snprintf(buf, sizeof(buf), "%s (%zu) [L]%s",
-                          info.filename.c_str(), info.entityCount,
-                          info.dirty ? " *" : "");
+        static TouchScrollState mapPickerTouchScroll;
+        TouchBeginChild("##map_picker_scroll",
+                        ImVec2(0.0f, -(btnH + 54.0f * s)), false,
+                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const bool pickerSwipeActive = ApplyTouchDragScroll(mapPickerTouchScroll);
+        ImGui::BeginDisabled(pickerSwipeActive);
+        if (state.slots.empty()) {
+            ImGui::TextColored(kMuted, "Belum ada mapping. Buat mapping baru untuk memulai.");
         } else {
-            std::snprintf(buf, sizeof(buf), "%s (belum dimuat)",
-                          info.filename.c_str());
-        }
-        if (TouchSelectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
-            state.activeSlot = info.slot;
-        }
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextColored(kMuted, "Entitas pada Slot %d", state.activeSlot);
-    struct SlotEntityIndexCache {
-        const EditorState* state = nullptr;
-        const MapEntity* data = nullptr;
-        size_t size = 0;
-        uint64_t revision = 0;
-        int32_t slot = -1;
-        std::vector<size_t> indices;
-    };
-    static SlotEntityIndexCache entityCache;
-    if (entityCache.state != &state || entityCache.data != state.entities.data() ||
-        entityCache.size != state.entities.size() ||
-        entityCache.revision != state.entitiesRevision ||
-        entityCache.slot != state.activeSlot) {
-        entityCache.indices.clear();
-        entityCache.indices.reserve(state.entities.size());
-        for (size_t i = 0; i < state.entities.size(); ++i) {
-            if (state.entities[i].key.ownerSlot == state.activeSlot)
-                entityCache.indices.push_back(i);
-        }
-        entityCache.state = &state;
-        entityCache.data = state.entities.data();
-        entityCache.size = state.entities.size();
-        entityCache.revision = state.entitiesRevision;
-        entityCache.slot = state.activeSlot;
-    }
-
-    if (entityCache.indices.empty()) {
-        ImGui::TextColored(kMuted, "  (kosong)");
-    } else {
-        // Clip the active slot's entity list too; large mappings should not
-        // create a button for every saved entity on every UI frame.
-        ImGuiListClipper entityClipper;
-        entityClipper.Begin(static_cast<int>(entityCache.indices.size()), itemH);
-        while (entityClipper.Step()) {
-            for (int row = entityClipper.DisplayStart; row < entityClipper.DisplayEnd; ++row) {
-                MapEntity& e = state.entities[entityCache.indices[static_cast<size_t>(row)]];
-                char label[128];
-                std::snprintf(label, sizeof(label), "#%llu [%d] %s##ent_%llu",
-                              static_cast<unsigned long long>(e.key.uid),
-                              e.modelId,
-                              e.label.c_str(),
-                              static_cast<unsigned long long>(e.key.uid));
-                if (TouchButton(label, ImVec2(-1.0f, itemH))) {
-                    state.hasSelection = true;
-                    state.selectedKey = e.key;
-                    state.transformControlsVisible = true; // existing entities open directly in transform mode
-                    state.backup = { true, e.key, e.pos, e.rot, e.scale, e.axisScale, e.anim,
-                                     e.type, e.modelId, e.label, e.source, IsSlotDirty(state, e.key.ownerSlot) };
-                    state.uiMode = UiMode::Gizmo;
-                    state.lastStatus = "Editing " + e.label;
+            for (const MapSlotInfo& info : state.slots) {
+                std::string displayName = info.mappingName.empty()
+                    ? info.filename : info.mappingName;
+                if (displayName.size() > 5 &&
+                    displayName.compare(displayName.size() - 5, 5, ".json") == 0) {
+                    displayName.resize(displayName.size() - 5);
+                }
+                char row[256];
+                std::snprintf(row, sizeof(row), "%s%s##map_%d",
+                              displayName.c_str(),
+                              info.loaded ? "  ·  TERBUKA" : "",
+                              info.slot);
+                const bool selected = state.mapSelectionSlot == info.slot;
+                if (TouchSelectable(row, selected, 0, ImVec2(0.0f, itemH))) {
+                    state.mapSelectionSlot = info.slot;
+                    state.lastStatus = "Mapping dipilih: " + displayName;
                 }
             }
         }
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+
+        const MapSlotInfo* selectedMap = nullptr;
+        for (const MapSlotInfo& info : state.slots) {
+            if (info.slot == state.mapSelectionSlot) {
+                selectedMap = &info;
+                break;
+            }
+        }
+
+        if (selectedMap) {
+            std::string displayName = selectedMap->mappingName.empty()
+                ? selectedMap->filename : selectedMap->mappingName;
+            if (displayName.size() > 5 &&
+                displayName.compare(displayName.size() - 5, 5, ".json") == 0) {
+                displayName.resize(displayName.size() - 5);
+            }
+            ImGui::TextColored(kSuccess, "Terpilih: %s", displayName.c_str());
+            ImGui::BeginDisabled(selectedMap->loaded);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
+            if (TouchButton("Muat Mapping", ImVec2(-1.0f, btnH)) && cb.onLoadSlot) {
+                cb.onLoadSlot(selectedMap->slot);
+            }
+            ImGui::PopStyleColor();
+            ImGui::EndDisabled();
+            if (selectedMap->loaded) {
+                ImGui::TextDisabled("Mapping ini sudah terbuka.");
+                if (TouchButton("Buka Isi Mapping", ImVec2(-1.0f, btnH))) {
+                    state.activeSlot = selectedMap->slot;
+                    state.mapDetailView = true;
+                }
+            }
+        } else if (state.slots.empty()) {
+            ImGui::TextDisabled("Daftar mapping akan muncul di sini.");
+        } else {
+            ImGui::TextDisabled("Ketuk nama mapping untuk memilihnya.");
+        }
+    } else {
+        // Mapping detail: save/unload actions and the exact list of entities
+        // belonging to the currently active mapping.
+        const MapSlotInfo* activeMap = nullptr;
+        for (const MapSlotInfo& info : state.slots) {
+            if (info.slot == state.activeSlot) {
+                activeMap = &info;
+                break;
+            }
+        }
+        std::string activeName = activeMap
+            ? (activeMap->mappingName.empty() ? activeMap->filename : activeMap->mappingName)
+            : ("Mapping " + std::to_string(state.activeSlot));
+        if (activeName.size() > 5 &&
+            activeName.compare(activeName.size() - 5, 5, ".json") == 0) {
+            activeName.resize(activeName.size() - 5);
+        }
+
+        ImGui::Spacing();
+        ImGui::TextColored(kAccent, "%s", activeName.c_str());
+        ImGui::TextDisabled("Isi mapping  ·  objek yang tersimpan di dalamnya");
+        ImGui::Spacing();
+
+        const bool mappingLoaded = IsSlotLoaded(state, state.activeSlot);
+        ImGui::BeginDisabled(!mappingLoaded);
+        ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
+        ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
+        if (TouchButton("Simpan", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) {
+            cb.onSaveSlot(state.activeSlot);
+        }
+        ImGui::PopStyleColor(2);
+        ImGui::PushStyleColor(ImGuiCol_Button,
+            WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f),
+                      std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
+        ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+        if (TouchButton("Lepas Slot Aktif", ImVec2(-1.0f, btnH)) && cb.onUnloadSlot) {
+            cb.onUnloadSlot(state.activeSlot);
+        }
+        ImGui::PopStyleColor(2);
+        ImGui::EndDisabled();
+
+        if (IsSlotDirty(state, state.activeSlot)) {
+            ImGui::TextColored(kDanger,
+                "Ada perubahan belum disimpan. Lepas Slot Aktif akan menyimpan otomatis dahulu.");
+        } else {
+            ImGui::TextColored(kMuted,
+                "Lepas Slot Aktif akan menyimpan kondisi mapping lalu kembali ke daftar mapping.");
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        size_t activeEntityCount = 0;
+        for (const MapEntity& entity : state.entities) {
+            if (entity.key.ownerSlot == state.activeSlot) ++activeEntityCount;
+        }
+        ImGui::TextColored(kAccent, "DAFTAR OBJEK  ·  %zu", activeEntityCount);
+
+        struct SlotEntityIndexCache {
+            const EditorState* state = nullptr;
+            const MapEntity* data = nullptr;
+            size_t size = 0;
+            uint64_t revision = 0;
+            int32_t slot = -1;
+            std::vector<size_t> indices;
+        };
+        static SlotEntityIndexCache entityCache;
+        if (entityCache.state != &state || entityCache.data != state.entities.data() ||
+            entityCache.size != state.entities.size() ||
+            entityCache.revision != state.entitiesRevision ||
+            entityCache.slot != state.activeSlot) {
+            entityCache.indices.clear();
+            entityCache.indices.reserve(state.entities.size());
+            for (size_t i = 0; i < state.entities.size(); ++i) {
+                if (state.entities[i].key.ownerSlot == state.activeSlot) {
+                    entityCache.indices.push_back(i);
+                }
+            }
+            entityCache.state = &state;
+            entityCache.data = state.entities.data();
+            entityCache.size = state.entities.size();
+            entityCache.revision = state.entitiesRevision;
+            entityCache.slot = state.activeSlot;
+        }
+
+        static TouchScrollState mappingEntitiesTouchScroll;
+        TouchBeginChild("##mapping_entities_scroll", ImVec2(0.0f, 0.0f), false,
+                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        const bool entitySwipeActive = ApplyTouchDragScroll(mappingEntitiesTouchScroll);
+        ImGui::BeginDisabled(entitySwipeActive);
+        if (entityCache.indices.empty()) {
+            ImGui::TextColored(kMuted, "Mapping ini belum memiliki objek.");
+        } else {
+            ImGuiListClipper entityClipper;
+            entityClipper.Begin(static_cast<int>(entityCache.indices.size()), itemH);
+            while (entityClipper.Step()) {
+                for (int rowIndex = entityClipper.DisplayStart;
+                     rowIndex < entityClipper.DisplayEnd; ++rowIndex) {
+                    MapEntity& entity = state.entities[
+                        entityCache.indices[static_cast<size_t>(rowIndex)]];
+                    const bool isEditing = state.hasSelection &&
+                                           state.selectedKey == entity.key;
+                    char row[192];
+                    if (isEditing) {
+                        std::snprintf(row, sizeof(row), "[SEDANG DIEDIT] #%llu  [%d]  %s##ent_%llu",
+                                      static_cast<unsigned long long>(entity.key.uid),
+                                      entity.modelId, entity.label.c_str(),
+                                      static_cast<unsigned long long>(entity.key.uid));
+                    } else {
+                        std::snprintf(row, sizeof(row), "#%llu  [%d]  %s##ent_%llu",
+                                      static_cast<unsigned long long>(entity.key.uid),
+                                      entity.modelId, entity.label.c_str(),
+                                      static_cast<unsigned long long>(entity.key.uid));
+                    }
+
+                    if (isEditing) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, 0.82f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(kAccent, 0.96f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(kAccent, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, kText);
+                    }
+                    if (TouchButton(row, ImVec2(-1.0f, itemH))) {
+                        state.hasSelection = true;
+                        state.selectedKey = entity.key;
+                        state.transformControlsVisible = true;
+                        state.backup = { true, entity.key, entity.pos, entity.rot,
+                                         entity.scale, entity.axisScale, entity.anim,
+                                         entity.type, entity.modelId, entity.label,
+                                         entity.source, IsSlotDirty(state, entity.key.ownerSlot) };
+                        state.uiMode = UiMode::Gizmo;
+                        state.lastStatus = "Sedang mengedit: " + entity.label;
+                    }
+                    if (isEditing) ImGui::PopStyleColor(4);
+                }
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::EndChild();
     }
-    ImGui::EndDisabled();
-    ImGui::EndChild();
 }
 
 static void AppendSearchCharacter(EditorState& state, char value) {
