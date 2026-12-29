@@ -50,6 +50,10 @@ constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
 constexpr float kDegToRad   = 0.01745329251994329577f;
 constexpr int kStreamingRequestFlags = 0;
+constexpr int kSpecialActorRequestFlags = 0x12; // GAME_REQUIRED | PRIORITY_REQUEST
+constexpr int kSpecialModelIdBase = 290;
+constexpr int kSpecialActorSlotCount = 10;
+constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -78,8 +82,14 @@ enum class WorldCmdType {
 struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
-    int32_t modelId = 0;
+    int32_t modelId = 0; // effective game model ID (special actors use 290..299)
     uint16_t randomSeed = 0;
+    int8_t specialSlot = -1;
+};
+
+struct SpecialActorSlotState {
+    int32_t sourceModelId = -1;
+    uint32_t referenceCount = 0;
 };
 
 struct WorldCommand {
@@ -93,6 +103,8 @@ struct WorldCommand {
     bool snapToGround = false; // only for newly spawned catalog entries
     Vec3 axisScale { 1.0f, 1.0f, 1.0f };
     uint16_t modelLoadAttempts = 0; // actor spawn waits for its streamed model
+    int8_t specialSlot = -1;        // reserved special-character slot, if any
+    bool specialRequestIssued = false;
 };
 
 /*
@@ -163,6 +175,7 @@ using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
 using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
+using RequestSpecialCharFn   = void (*)(int, const char*, int);
 using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
 using CreateRwObjectFn      = void (*)(void*);
@@ -183,6 +196,8 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
+static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
+static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
@@ -194,6 +209,7 @@ static FindPlayerPedFn       g_findPlayerPed = nullptr;
 static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
 static FindGroundZFn         g_findGroundZ = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
+static RequestSpecialCharFn   g_requestSpecialChar = nullptr;
 static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
@@ -252,6 +268,40 @@ static void WriteLog(const char* fmt, ...) {
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
     std::fprintf(f, "[%s] %s\n", ts, msg);
     std::fclose(f);
+}
+
+static bool IsSpecialActorModelId(int32_t modelId) {
+    // Truth and Maccer are PED_TYPE_SPC characters stored in the extra objects
+    // directory; they must be assigned to CStreaming's dedicated 290..299 slots.
+    return modelId == 1 || modelId == 2;
+}
+
+static int ReserveSpecialActorSlot(int32_t sourceModelId) {
+    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
+    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
+        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
+        if (state.sourceModelId == sourceModelId) {
+            ++state.referenceCount;
+            return slot;
+        }
+    }
+    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
+        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
+        if (state.referenceCount == 0) {
+            state.sourceModelId = sourceModelId;
+            state.referenceCount = 1;
+            return slot;
+        }
+    }
+    return -1;
+}
+
+static void ReleaseSpecialActorSlot(int slot) {
+    if (slot < 0 || slot >= kSpecialActorSlotCount) return;
+    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
+    auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
+    if (state.referenceCount > 0) --state.referenceCount;
+    if (state.referenceCount == 0) state.sourceModelId = -1;
 }
 
 static int64_t NowMs() {
@@ -670,6 +720,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             if (it->cmd == WorldCmdType::UpdateTransform) {
                 it = g_worldCmdQueue.erase(it);
             } else if (it->cmd == WorldCmdType::Spawn) {
+                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
                 it = g_worldCmdQueue.erase(it);
                 removedPendingSpawn = true;
             } else {
@@ -762,7 +813,13 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
 }
 
 static bool DestroyGameEntity(const LiveEntity& live) {
-    if (!live.ptr) return true;
+    const auto releaseSpecialSlot = [&live]() {
+        if (live.specialSlot >= 0) ReleaseSpecialActorSlot(live.specialSlot);
+    };
+    if (!live.ptr) {
+        releaseSpecialSlot();
+        return true;
+    }
 
     EntityPointerValidFn isValid = nullptr;
     switch (live.type) {
@@ -773,14 +830,20 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // Pool validity is checked before dereferencing the entity or its vtable:
     // the game may have removed a ped/vehicle externally (death/destruction).
     if (!isValid) return false;
-    if (!isValid(live.ptr)) return true;
+    if (!isValid(live.ptr)) {
+        releaseSpecialSlot();
+        return true;
+    }
 
     // Pool slots can be reused after the game removes an entity externally.
     // Match the model ID and stable per-entity random seed before touching the
     // pointer, so a reused pool slot is not deleted by this editor.
     const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
     if (entityPrefix->modelIndex != live.modelId ||
-        entityPrefix->randomSeed != live.randomSeed) return true;
+        entityPrefix->randomSeed != live.randomSeed) {
+        releaseSpecialSlot();
+        return true;
+    }
 
     if (!g_worldRemove || !g_worldRemoveRefs) return false;
     void** vtable = *reinterpret_cast<void***>(live.ptr);
@@ -791,6 +854,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
     // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
+    releaseSpecialSlot();
     return true;
 }
 
@@ -810,7 +874,7 @@ static void FlushWorldCommands() {
     if (batchSize == 0) return;
 
     for (size_t commandIndex = 0; commandIndex < batchSize; ++commandIndex) {
-        const WorldCommand& c = batch[commandIndex];
+        WorldCommand c = batch[commandIndex];
         const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn) {
             // Remove existing instance if re-spawning same key
@@ -827,7 +891,22 @@ static void FlushWorldCommands() {
 
             // Verify every lifecycle hook before requesting a model. A failed
             // preflight must not pin models in the streaming system.
-            const bool streamingHooksReady = g_requestModel && g_loadAllModels;
+            const bool specialActor = c.type == EntityType::Actor &&
+                                      IsSpecialActorModelId(c.modelId);
+            std::string specialActorName;
+            if (specialActor) {
+                for (const CatalogEntry& item : g_catalog.All()) {
+                    if (item.type == EntityType::Actor && item.modelId == c.modelId &&
+                        item.source == "sa_stock") {
+                        specialActorName = item.modelName;
+                        break;
+                    }
+                }
+            }
+            const bool streamingHooksReady = specialActor
+                ? (g_requestSpecialChar != nullptr)
+                : (g_requestModel && g_loadAllModels);
+            const bool specialActorDataReady = !specialActor || !specialActorName.empty();
             const bool commonHooksReady = g_matrixSetRotate && g_worldRemove &&
                                           g_worldRemoveRefs && g_updateRwFrame;
             const bool typeHooksReady =
@@ -841,13 +920,15 @@ static void FlushWorldCommands() {
                 (c.type == EntityType::Actor &&
                     g_populationAddPed && g_isPedPointerValid &&
                     g_streamingInfoArray);
-            if (!streamingHooksReady || !commonHooksReady || !typeHooksReady) {
+            if (!streamingHooksReady || !specialActorDataReady ||
+                !commonHooksReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
-                    ? "hook streaming model tidak lengkap"
-                    : (!commonHooksReady ? "hook transform/penghapusan tidak tersedia"
-                       : (c.type == EntityType::Object ? "hook objek tidak lengkap"
-                          : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
-                                                           : "hook ped tidak tersedia")));
+                    ? "hook streaming/special actor tidak lengkap"
+                    : (!specialActorDataReady ? "nama model special actor tidak tersedia"
+                       : (!commonHooksReady ? "hook transform/penghapusan tidak tersedia"
+                          : (c.type == EntityType::Object ? "hook objek tidak lengkap"
+                             : (c.type == EntityType::Vehicle ? "hook kendaraan tidak tersedia"
+                                                              : "hook ped tidak tersedia"))));
                 WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = std::string("Spawn dibatalkan: ") + reason;
@@ -879,27 +960,64 @@ static void FlushWorldCommands() {
                 }
             }
 
-            // IMPORTANT SAFETY GATE:
-            // The Android 2.10 CStreaming::RequestModel call is crashing for ped
-            // model IDs on this device (last log ends inside RequestModel for Maccer).
-            // Until the correct ped streaming entry point is verified, never call
-            // that native function for actors. AddPed is allowed only when the
-            // requested ped model is already fully resident in streaming memory.
-            if (c.type == EntityType::Actor) {
-                const unsigned status = g_streamingInfoArray
-                    ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u;
-                const unsigned cdSize = g_streamingInfoArray
-                    ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize) : 0u;
-                const bool loaded = IsStreamingModelLoaded(c.modelId);
-                WriteLog("ACTOR_STAGE resident-check model=%d status=%u cdSize=%u loaded=%d.",
-                         c.modelId, status, cdSize, loaded ? 1 : 0);
+            int effectiveModelId = c.modelId;
+            int specialSlot = -1;
+            if (c.type == EntityType::Actor && specialActor) {
+                if (c.specialSlot < 0) {
+                    c.specialSlot = static_cast<int8_t>(ReserveSpecialActorSlot(c.modelId));
+                    if (c.specialSlot < 0) {
+                        WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
+                                 c.modelId);
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        g_state.lastStatus = "Slot special actor penuh (maksimal 10 karakter khusus sekaligus).";
+                        continue;
+                    }
+                }
+                specialSlot = c.specialSlot;
+                effectiveModelId = kSpecialModelIdBase + specialSlot;
+
+                if (!c.specialRequestIssued) {
+                    WriteLog("ACTOR_STAGE before-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d name=%s flags=0x%x.",
+                             c.modelId, specialSlot, effectiveModelId,
+                             specialActorName.c_str(), kSpecialActorRequestFlags);
+                    g_requestSpecialChar(specialSlot, specialActorName.c_str(),
+                                         kSpecialActorRequestFlags);
+                    c.specialRequestIssued = true;
+                    WriteLog("ACTOR_STAGE after-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d.",
+                             c.modelId, specialSlot, effectiveModelId);
+                }
+
+                const unsigned status = static_cast<unsigned>(
+                    g_streamingInfoArray[effectiveModelId].status);
+                const unsigned cdSize = static_cast<unsigned>(
+                    g_streamingInfoArray[effectiveModelId].cdSize);
+                const bool loaded = IsStreamingModelLoaded(effectiveModelId);
+                WriteLog("ACTOR_STAGE special-resident-check sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u loaded=%d attempt=%u.",
+                         c.modelId, specialActorName.c_str(), specialSlot,
+                         effectiveModelId, status, cdSize, loaded ? 1 : 0,
+                         static_cast<unsigned>(c.modelLoadAttempts));
                 if (!loaded) {
-                    WriteLog("ACTOR_STAGE safe-cancel model=%d reason=ped-model-not-resident; native RequestModel skipped.",
-                             c.modelId);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Model aktor belum dimuat game; spawn dibatalkan agar tidak FC.";
+                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
+                        WriteLog("ACTOR_STAGE special-stream-timeout sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u.",
+                                 c.modelId, specialActorName.c_str(), specialSlot,
+                                 effectiveModelId, status, cdSize);
+                        ReleaseSpecialActorSlot(specialSlot);
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        g_state.lastStatus = "Model special actor gagal dimuat; periksa aset/streaming game.";
+                    } else {
+                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
+                            WriteLog("ACTOR_STAGE waiting-special-model sourceModel=%d name=%s slot=%d frame=%u status=%u cdSize=%u.",
+                                     c.modelId, specialActorName.c_str(), specialSlot,
+                                     static_cast<unsigned>(c.modelLoadAttempts), status, cdSize);
+                        }
+                        EnqueueWorldCommand(c);
+                    }
                     continue;
                 }
+            } else if (c.type == EntityType::Actor) {
+                // Ordinary PEDS.IDE entries use their normal model ID.
+                g_requestModel(c.modelId, kStreamingRequestFlags);
+                g_loadAllModels(false);
             } else {
                 g_requestModel(c.modelId, kStreamingRequestFlags);
                 g_loadAllModels(false);
@@ -970,50 +1088,55 @@ static void FlushWorldCommands() {
                     WriteLog("WARN: CreateCarForScript symbol unavailable for id=%d", c.modelId);
                 }
             } else if (c.type == EntityType::Actor) {
-                int pedType = 4;
+                int pedType = specialActor ? 23 : 4; // PEDTYPE_SPECIAL for Truth/Maccer
                 for (const CatalogEntry& item : g_catalog.All()) {
-                    if (item.type == EntityType::Actor && item.modelId == c.modelId &&
-                        item.source == "sa_stock") {
+                    if (!specialActor && item.type == EntityType::Actor &&
+                        item.modelId == c.modelId && item.source == "sa_stock") {
                         pedType = item.pedType;
                         break;
                     }
                 }
                 const int createPedType = PedTypeForPopulationAddPed(pedType);
                 if (g_populationAddPed && createPedType >= 0) {
-                    // Keep explicit stage markers around native game calls. If
-                    // AddPed faults, the final persisted line identifies the call.
-                    WriteLog("ACTOR_STAGE before-AddPed model=%d pedType=%d createType=%d pos=(%.2f,%.2f,%.2f).",
-                             c.modelId, pedType, createPedType,
+                    WriteLog("ACTOR_STAGE before-AddPed sourceModel=%d effectiveModel=%d specialSlot=%d pedType=%d createType=%d pos=(%.2f,%.2f,%.2f).",
+                             c.modelId, effectiveModelId, specialSlot,
+                             pedType, createPedType,
                              spawnPos.x, spawnPos.y, spawnPos.z);
-                    gameEnt = g_populationAddPed(createPedType, static_cast<uint32_t>(c.modelId),
+                    gameEnt = g_populationAddPed(createPedType,
+                                                 static_cast<uint32_t>(effectiveModelId),
                                                  spawnPos, false);
-                    WriteLog("ACTOR_STAGE after-AddPed model=%d result=%p.",
-                             c.modelId, gameEnt);
+                    WriteLog("ACTOR_STAGE after-AddPed sourceModel=%d effectiveModel=%d result=%p.",
+                             c.modelId, effectiveModelId, gameEnt);
                     if (gameEnt) {
-                        WriteLog("ACTOR_STAGE before-transform model=%d entity=%p.",
+                        WriteLog("ACTOR_STAGE before-transform sourceModel=%d entity=%p.",
                                  c.modelId, gameEnt);
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot,
                                              c.scale, c.axisScale, false);
-                        WriteLog("ACTOR_STAGE after-transform model=%d entity=%p.",
+                        WriteLog("ACTOR_STAGE after-transform sourceModel=%d entity=%p.",
                                  c.modelId, gameEnt);
-                        WriteLog("Spawned ACTOR id=%d pedType=%d createType=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, pedType, createPedType,
-                                 spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
+                        WriteLog("Spawned ACTOR sourceModel=%d effectiveModel=%d pedType=%d createType=%d specialSlot=%d at (%.2f, %.2f, %.2f) ptr=%p",
+                                 c.modelId, effectiveModelId, pedType, createPedType,
+                                 specialSlot, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     } else {
-                        WriteLog("WARN: CPopulation::AddPed returned null for id=%d pedType=%d",
-                                 c.modelId, createPedType);
+                        WriteLog("WARN: CPopulation::AddPed returned null for sourceModel=%d effectiveModel=%d pedType=%d",
+                                 c.modelId, effectiveModelId, createPedType);
                     }
                 } else {
                     WriteLog("WARN: ped spawn hook unavailable or invalid pedType for id=%d type=%d",
                              c.modelId, pedType);
+                }
+                if (!gameEnt && specialSlot >= 0) {
+                    ReleaseSpecialActorSlot(specialSlot);
+                    specialSlot = -1;
                 }
             }
 
             if (gameEnt) {
                 const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
                 const Vec3 actualPos = GetEntityPosition(gameEnt);
-                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, c.modelId,
-                                                     entityPrefix->randomSeed };
+                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, effectiveModelId,
+                                                     entityPrefix->randomSeed,
+                                                     static_cast<int8_t>(specialSlot) };
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
@@ -1790,6 +1913,8 @@ ON_MOD_LOAD() {
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
+        g_requestSpecialChar  = reinterpret_cast<RequestSpecialCharFn>(
+            aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
@@ -1811,11 +1936,12 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
+                 reinterpret_cast<void*>(g_requestSpecialChar),
                  reinterpret_cast<void*>(g_loadAllModels),
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
