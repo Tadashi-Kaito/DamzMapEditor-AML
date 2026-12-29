@@ -163,8 +163,6 @@ static void InitDataDirectories() {
     EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
     EnsureDir(g_state.dataRoot);
     EnsureDir(g_state.dataRoot + "/maps");
-    EnsureDir(g_state.dataRoot + "/catalog");
-    EnsureDir(g_state.dataRoot + "/icons");
 
     struct stat st {};
     if (stat((g_state.dataRoot + "/maps").c_str(), &st) != 0) {
@@ -172,10 +170,7 @@ static void InitDataDirectories() {
         EnsureDir("/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods");
         EnsureDir(g_state.dataRoot);
         EnsureDir(g_state.dataRoot + "/maps");
-        EnsureDir(g_state.dataRoot + "/catalog");
-        EnsureDir(g_state.dataRoot + "/icons");
     }
-    g_logPath = g_state.dataRoot + "/DamzMapEditor.log";
 }
 
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
@@ -431,10 +426,10 @@ static void SetupCallbacks() {
         // GTA SA heading 0 faces +Y. Compute a forward vector from CJ's
         // current heading so every catalog spawn lands in front of the player.
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
-        constexpr float kSpawnDistance = 3.0f;
+        const float spawnDistance = std::clamp(g_state.spawnDistance, 1.0f, 12.0f);
         Vec3 spawnPos {
-            g_playerX.load(std::memory_order_relaxed) - std::sin(heading) * kSpawnDistance,
-            g_playerY.load(std::memory_order_relaxed) + std::cos(heading) * kSpawnDistance,
+            g_playerX.load(std::memory_order_relaxed) - std::sin(heading) * spawnDistance,
+            g_playerY.load(std::memory_order_relaxed) + std::cos(heading) * spawnDistance,
             g_playerZ.load(std::memory_order_relaxed)
         };
         if (g_findGroundZ) {
@@ -765,14 +760,14 @@ ON_MOD_LOAD() {
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    const bool loadedExternalCatalog = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/gta_sa_objects.csv");
-    const bool loadedCustom = g_catalog.LoadCustomCatalogFile(g_state.dataRoot + "/catalog/custom.csv");
+    // Stock catalog data is embedded into the plugin at build time. No catalog files are needed on the device.
+    const bool loadedCustom = false;
     SetupCallbacks();
     RefreshSlotList();
 
     WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             (loadedCustom || loadedExternalCatalog) ? 1 : 0, g_catalog.All().size());
+             loadedCustom ? 1 : 0, g_catalog.All().size());
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
