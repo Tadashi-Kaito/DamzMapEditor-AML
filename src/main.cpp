@@ -879,55 +879,30 @@ static void FlushWorldCommands() {
                 }
             }
 
-            // Ped constructors dereference their model info/RW clump immediately.
-            // Use the same default request flags as the working object path until
-            // the actor-specific priority path has been verified on Android 2.10.
-            // Stage markers are intentionally placed on both sides of each native
-            // streaming call so a fatal engine fault is localized in the log.
+            // IMPORTANT SAFETY GATE:
+            // The Android 2.10 CStreaming::RequestModel call is crashing for ped
+            // model IDs on this device (last log ends inside RequestModel for Maccer).
+            // Until the correct ped streaming entry point is verified, never call
+            // that native function for actors. AddPed is allowed only when the
+            // requested ped model is already fully resident in streaming memory.
             if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE before-request model=%d attempt=%u flags=0x%x.",
-                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts),
-                         kStreamingRequestFlags);
-            }
-            g_requestModel(c.modelId, kStreamingRequestFlags);
-            if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE after-request model=%d attempt=%u.",
-                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts));
-                WriteLog("ACTOR_STAGE before-load-all model=%d.", c.modelId);
-            }
-            g_loadAllModels(false);
-            if (c.type == EntityType::Actor) {
-                WriteLog("ACTOR_STAGE after-load-all model=%d streamStatus=%u loaded=%d.",
-                         c.modelId,
-                         g_streamingInfoArray
-                             ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u,
-                         IsStreamingModelLoaded(c.modelId) ? 1 : 0);
-            }
-
-            if (c.type == EntityType::Actor && !IsStreamingModelLoaded(c.modelId)) {
-                constexpr uint16_t kActorModelLoadRetryLimit = 120;
-                if (c.modelLoadAttempts < kActorModelLoadRetryLimit) {
-                    WorldCommand retry = c;
-                    ++retry.modelLoadAttempts;
-                    {
-                        std::lock_guard<std::mutex> queueLock(g_worldCmdMutex);
-                        g_worldCmdQueue.push_back(retry);
-                    }
-                    if (retry.modelLoadAttempts == 1 || retry.modelLoadAttempts % 30 == 0) {
-                        WriteLog("Actor model %d not loaded yet (stream status=%u, attempt=%u); spawn deferred.",
-                                 c.modelId, g_streamingInfoArray ?
-                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u,
-                                 static_cast<unsigned>(retry.modelLoadAttempts));
-                    }
+                const unsigned status = g_streamingInfoArray
+                    ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].status) : 255u;
+                const unsigned cdSize = g_streamingInfoArray
+                    ? static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize) : 0u;
+                const bool loaded = IsStreamingModelLoaded(c.modelId);
+                WriteLog("ACTOR_STAGE resident-check model=%d status=%u cdSize=%u loaded=%d.",
+                         c.modelId, status, cdSize, loaded ? 1 : 0);
+                if (!loaded) {
+                    WriteLog("ACTOR_STAGE safe-cancel model=%d reason=ped-model-not-resident; native RequestModel skipped.",
+                             c.modelId);
                     std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Memuat model aktor " + std::to_string(c.modelId) + "...";
+                    g_state.lastStatus = "Model aktor belum dimuat game; spawn dibatalkan agar tidak FC.";
                     continue;
                 }
-                WriteLog("ERROR: actor model %d did not reach STRINFO_LOADED after %u attempts; spawn canceled.",
-                         c.modelId, static_cast<unsigned>(c.modelLoadAttempts));
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                g_state.lastStatus = "Model aktor gagal dimuat; spawn dibatalkan demi keamanan.";
-                continue;
+            } else {
+                g_requestModel(c.modelId, kStreamingRequestFlags);
+                g_loadAllModels(false);
             }
 
             Vec3 spawnPos = c.pos;
