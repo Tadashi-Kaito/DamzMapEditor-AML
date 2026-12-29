@@ -943,6 +943,8 @@ static void FlushWorldCommands() {
             // zero capacity and block every spawn on a device build.
             int effectiveModelId = c.modelId;
             int specialSlot = -1;
+            int effectiveModelId = c.modelId;
+            int specialSlot = -1;
             if (c.type == EntityType::Actor && specialActor) {
                 if (c.specialSlot < 0) {
                     c.specialSlot = static_cast<int8_t>(
@@ -970,66 +972,25 @@ static void FlushWorldCommands() {
                     WriteLog("ACTOR_STAGE after-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d.",
                              c.modelId, specialSlot, effectiveModelId);
                 }
-
-                // Keep servicing the priority request while the special model
-                // is pending. The CD read is asynchronous on Android 2.10.
+                // Android 2.10's exposed CStreamingInfo status did not transition
+                // from zero for valid special peds in the supplied runtime log.
+                // Keep the native special-char request path and let AddPed use
+                // the game's own model/reference handling instead of deadlocking
+                // the editor queue on that private status byte.
                 g_loadAllModels(true);
-                const unsigned status = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].status);
-                const unsigned cdSize = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].cdSize);
-                const bool loaded = IsStreamingModelLoaded(effectiveModelId);
-                WriteLog("ACTOR_STAGE special-resident-check sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u loaded=%d attempt=%u.",
-                         c.modelId, specialActorName.c_str(), specialSlot,
-                         effectiveModelId, status, cdSize, loaded ? 1 : 0,
-                         static_cast<unsigned>(c.modelLoadAttempts));
-                if (!loaded) {
-                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                        WriteLog("ACTOR_STAGE special-stream-timeout sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u.",
-                                 c.modelId, specialActorName.c_str(), specialSlot,
-                                 effectiveModelId, status, cdSize);
-                        ReleaseSpecialActorSlot(specialSlot);
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Model special actor gagal dimuat; periksa aset/streaming game.";
-                    } else {
-                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                            WriteLog("ACTOR_STAGE waiting-special-model sourceModel=%d name=%s slot=%d frame=%u status=%u cdSize=%u.",
-                                     c.modelId, specialActorName.c_str(), specialSlot,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status, cdSize);
-                        }
-                        EnqueueWorldCommand(c);
-                    }
-                    continue;
-                }
+                WriteLog("ACTOR_STAGE special-request-serviced sourceModel=%d slot=%d effectiveModel=%d status=%u.",
+                         c.modelId, specialSlot, effectiveModelId,
+                         static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status));
             } else {
-                // Use GTA's native streaming request path without trusting the
-                // private CStreamingInfo status byte as a hard gate. On this
-                // Android 2.10 build that byte remained zero for valid stock
-                // models even after the native request, so the old gate caused
-                // every saved object to time out and never reach its constructor.
-                if (!c.modelRequestIssued) {
-                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d flags=0x%x.",
-                             static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
-                    c.modelRequestIssued = true;
-                }
-                // Streaming is asynchronous. Continue servicing the queue on
-                // each game tick, then let the native entity constructor decide
-                // whether its model resources are available.
+                // The older direct native path successfully spawned stock map
+                // objects on this same device. The extra MODEL_LOADED gate
+                // introduced later rejected all stock IDs (status=0, cdSize=0)
+                // and made every saved entity disappear. Ask GTA to stream the
+                // model, then invoke its own constructor on the game thread.
+                WriteLog("MODEL_STAGE request type=%d model=%d flags=0x%x.",
+                         static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
+                g_requestModel(c.modelId, kStreamingRequestFlags);
                 g_loadAllModels(false);
-                if (g_streamingInfoArray &&
-                    (c.modelLoadAttempts == 0 || (c.modelLoadAttempts % 120) == 0)) {
-                    WriteLog("MODEL_STAGE request-serviced type=%d model=%d status=%u cdSize=%u attempt=%u.",
-                             static_cast<int>(c.type), c.modelId,
-                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize),
-                             static_cast<unsigned>(c.modelLoadAttempts));
-                }
-                if (c.modelLoadAttempts < std::numeric_limits<uint16_t>::max()) {
-                    ++c.modelLoadAttempts;
-                }
             }
 
             Vec3 spawnPos = c.pos;
