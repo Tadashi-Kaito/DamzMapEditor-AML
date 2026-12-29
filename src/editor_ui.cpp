@@ -677,8 +677,25 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         selectedEntry = &catalog.All()[static_cast<size_t>(state.selectedCatalogIndex)];
     }
     ImGui::Separator();
+    const char* selectedKind = "ITEM";
+    const char* confirmLabel = "OKE - PASANG ITEM";
     if (selectedEntry) {
-        ImGui::TextColored(kAccent, "OBJEK DIPILIH");
+        switch (selectedEntry->type) {
+            case EntityType::Actor:
+                selectedKind = "AKTOR";
+                confirmLabel = "OKE - PASANG AKTOR";
+                break;
+            case EntityType::Vehicle:
+                selectedKind = "KENDARAAN";
+                confirmLabel = "OKE - PASANG KENDARAAN";
+                break;
+            case EntityType::Object:
+            default:
+                selectedKind = "OBJEK";
+                confirmLabel = "OKE - PASANG OBJEK";
+                break;
+        }
+        ImGui::TextColored(kAccent, "%s DIPILIH", selectedKind);
         ImGui::TextDisabled("[%s %d] %s",
                             selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
                             selectedEntry->modelId, selectedEntry->name.c_str());
@@ -686,7 +703,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         ImGui::TextDisabled("Pilih item dari daftar di bawah.");
     }
     ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
-    if (TouchButton("OKE - PASANG OBJEK", ImVec2(-1.0f, 38.0f * s))) {
+    if (TouchButton(confirmLabel, ImVec2(-1.0f, 38.0f * s))) {
         cb.onSpawnEntity(*selectedEntry);
         state.selectedCatalogIndex = -1;
     }
