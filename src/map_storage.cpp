@@ -453,16 +453,44 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
     }
 
     if (failIfExists) {
-        // link() is an atomic no-replace operation on the same filesystem.
-        if (::link(tmpPath.c_str(), targetPath.c_str()) != 0) {
-            const int error = errno;
+        // link() is atomic and prevents replacement on filesystems that support hard links.
+        if (::link(tmpPath.c_str(), targetPath.c_str()) == 0) {
             std::remove(tmpPath.c_str());
-            if (outError) *outError = (error == EEXIST)
-                ? "Mapping name already exists"
-                : "Atomic create failed: " + std::string(std::strerror(error));
-            return false;
+        } else {
+            const int linkError = errno;
+            if (linkError == EEXIST) {
+                std::remove(tmpPath.c_str());
+                if (outError) *outError = "Mapping name already exists";
+                return false;
+            }
+
+            // Android shared/emulated storage may reject hard links. Reserve the
+            // destination with O_EXCL, then atomically replace only our own marker.
+            if (linkError == EPERM || linkError == EOPNOTSUPP ||
+                linkError == ENOTSUP || linkError == ENOSYS || linkError == EINVAL) {
+                const int markerFd = ::open(targetPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
+                if (markerFd < 0) {
+                    const int reserveError = errno;
+                    std::remove(tmpPath.c_str());
+                    if (outError) *outError = (reserveError == EEXIST)
+                        ? "Mapping name already exists"
+                        : "Could not reserve mapping filename: " + std::string(std::strerror(reserveError));
+                    return false;
+                }
+                ::close(markerFd);
+                if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
+                    const int renameError = errno;
+                    std::remove(targetPath.c_str());
+                    std::remove(tmpPath.c_str());
+                    if (outError) *outError = "Atomic create failed: " + std::string(std::strerror(renameError));
+                    return false;
+                }
+            } else {
+                std::remove(tmpPath.c_str());
+                if (outError) *outError = "Atomic create failed: " + std::string(std::strerror(linkError));
+                return false;
+            }
         }
-        std::remove(tmpPath.c_str());
     } else if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
         const int error = errno;
         std::remove(tmpPath.c_str());
