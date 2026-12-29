@@ -187,6 +187,31 @@ static void InitDataDirectories() {
 
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
+    if (cmd.cmd == WorldCmdType::UpdateTransform) {
+        // Keep only the newest transform for a key while its command is pending.
+        // If its Spawn is still queued, fold the transform into that Spawn.
+        for (auto it = g_worldCmdQueue.rbegin(); it != g_worldCmdQueue.rend(); ++it) {
+            if (!(it->key == cmd.key)) continue;
+            if (it->cmd == WorldCmdType::Delete) return;
+            if (it->cmd == WorldCmdType::Spawn) {
+                it->pos = cmd.pos;
+                it->rot = cmd.rot;
+                it->scale = cmd.scale;
+                return;
+            }
+            if (it->cmd == WorldCmdType::UpdateTransform) {
+                *it = cmd;
+                return;
+            }
+        }
+    } else if (cmd.cmd == WorldCmdType::Delete) {
+        g_worldCmdQueue.erase(
+            std::remove_if(g_worldCmdQueue.begin(), g_worldCmdQueue.end(),
+                [&](const WorldCommand& queued) {
+                    return queued.key == cmd.key && queued.cmd == WorldCmdType::UpdateTransform;
+                }),
+            g_worldCmdQueue.end());
+    }
     g_worldCmdQueue.push_back(cmd);
 }
 
