@@ -123,6 +123,51 @@ static bool TouchButton(const char* label, const ImVec2& size) {
     return pressed;
 }
 
+// Translation controls support press-and-hold. A short initial delay prevents
+// accidental jumps; subsequent repeats are frame-rate independent.
+static bool TouchRepeatButton(const char* label, const ImVec2& size) {
+    bool pressed = ImGui::Button(label, size);
+    const ImGuiID id = ImGui::GetItemID();
+    const bool active = ImGui::IsItemActive();
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    static ImGuiID repeatId = 0;
+    static float heldSeconds = 0.0f;
+    static float repeatAccumulator = 0.0f;
+    static bool repeated = false;
+
+    if (active && down) {
+        if (repeatId != id) {
+            repeatId = id;
+            heldSeconds = 0.0f;
+            repeatAccumulator = 0.0f;
+            repeated = false;
+        } else {
+            const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.05f);
+            heldSeconds += dt;
+            if (heldSeconds >= 0.30f) {
+                repeatAccumulator += dt;
+                if (repeatAccumulator >= 0.085f) {
+                    repeatAccumulator -= 0.085f;
+                    pressed = true;
+                    repeated = true;
+                }
+            }
+        }
+    }
+
+    // ImGui's normal Button activates on release. Suppress that extra release
+    // activation if the held gesture already generated repeat movements.
+    if (ImGui::IsItemDeactivated() && repeatId == id) {
+        if (repeated) pressed = false;
+        repeatId = 0;
+        heldSeconds = 0.0f;
+        repeatAccumulator = 0.0f;
+        repeated = false;
+    }
+    CaptureLastItemForTouch();
+    return pressed;
+}
+
 static bool TouchSelectable(const char* label, bool selected,
                             ImGuiSelectableFlags flags = 0,
                             const ImVec2& size = ImVec2(0.0f, 0.0f)) {
@@ -836,12 +881,12 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         ImGui::TextColored(kAccent, "GERAKAN");
         ImGui::TextDisabled("Geser objek pada sumbu X, Y, dan Z.");
-        if (TouchButton("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchButton("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
+        if (TouchRepeatButton("X -", smallButton)) { ent->pos.x -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("X +", smallButton)) { ent->pos.x += moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Y -", smallButton)) { ent->pos.y -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Y +", smallButton)) { ent->pos.y += moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Z -", smallButton)) { ent->pos.z -= moveStep; changed = true; }
+        ImGui::SameLine(); if (TouchRepeatButton("Z +", smallButton)) { ent->pos.z += moveStep; changed = true; }
 
         ImGui::Spacing();
         ImGui::TextColored(kAccent, "ROTASI");
