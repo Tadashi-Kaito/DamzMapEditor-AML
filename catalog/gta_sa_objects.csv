@@ -14523,287 +14523,8 @@ vehicle,609,Boxburg,Cars & Road Vehicles,gta_sa_vehicles_ide,land,boxburg,vehicl
 vehicle,610,Farmtr 1,Trailers,gta_sa_vehicles_ide,land,farmtr1,vehicle;farmtr1;610
 vehicle,611,Utiltr 1,Trailers,gta_sa_vehicles_ide,land,utiltr1,vehicle;utiltr1;611
 # Full retail GTA SA 2.01 ped IDE entries (IDs 0-299, including mission/special slots).
-actor,0,CJ (Player),Player,sa_stock,land,null,null;generic;PLAYER1;PED_TYPE_PLAYER
-actor,7,MALE01 (ID 7),Civilian,sa_stock,land,male01,male01;male01;CIVMALE;PED_TYPE_GEN
-actor,9,BFORI (ID 9),Civilian,sa_stock,land,bfori,BFORI;BFORI;CIVFEMALE;PED_TYPE_GEN
-actor,10,BFOST (ID 10),Civilian,sa_stock,land,bfost,BFOST;BFOST;CIVFEMALE;PED_TYPE_GEN
-actor,11,VBFYCRP (ID 11),Civilian,sa_stock,land,vbfycrp,VBFYCRP;VBFYCRP;CIVFEMALE;PED_TYPE_GEN
-actor,12,BFYRI (ID 12),Civilian,sa_stock,land,bfyri,BFYRI;BFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,13,BFYST (ID 13),Civilian,sa_stock,land,bfyst,BFYST;BFYST;CIVFEMALE;PED_TYPE_GEN
-actor,14,BMORI (ID 14),Civilian,sa_stock,land,bmori,BMORI;bmori;CIVMALE;PED_TYPE_GEN
-actor,15,BMOST (ID 15),Civilian,sa_stock,land,bmost,BMOST;bmost;CIVMALE;PED_TYPE_GEN
-actor,16,BMYAP (ID 16),Civilian,sa_stock,land,bmyap,BMYAP;BMYAP;CIVMALE;PED_TYPE_GEN
-actor,17,BMYBU (ID 17),Civilian,sa_stock,land,bmybu,BMYBU;BMYBU;CIVMALE;PED_TYPE_GEN
-actor,18,BMYBE (ID 18),Civilian,sa_stock,land,bmybe,BMYBE;BMYBE;CIVMALE;PED_TYPE_GEN
-actor,19,BMYDJ (ID 19),Civilian,sa_stock,land,bmydj,BMYDJ;BMYDJ;CIVMALE;PED_TYPE_GEN
-actor,20,BMYRI (ID 20),Civilian,sa_stock,land,bmyri,BMYRI;BMYRI;CIVMALE;PED_TYPE_GEN
-actor,21,BMYCR (ID 21),Civilian,sa_stock,land,bmycr,BMYCR;BMYCR;CRIMINAL;PED_TYPE_GEN
-actor,22,BMYST (ID 22),Civilian,sa_stock,land,bmyst,BMYST;BMYST;CIVMALE;PED_TYPE_GEN
-actor,23,WMYBMX (ID 23),Civilian,sa_stock,land,wmybmx,WMYBMX;WMYBMX;CIVMALE;PED_TYPE_GEN
-actor,24,WBDYG1 (ID 24),Civilian,sa_stock,land,wbdyg1,WBDYG1;WBDYG1;CIVMALE;PED_TYPE_GEN
-actor,25,WBDYG2 (ID 25),Civilian,sa_stock,land,wbdyg2,WBDYG2;WBDYG2;CIVMALE;PED_TYPE_GEN
-actor,26,WMYBP (ID 26),Civilian,sa_stock,land,wmybp,WMYBP;WMYBP;CIVMALE;PED_TYPE_GEN
-actor,27,WMYCON (ID 27),Civilian,sa_stock,land,wmycon,WMYCON;WMYCON;CIVMALE;PED_TYPE_GEN
-actor,28,BMYDRUG (ID 28),Civilian,sa_stock,land,bmydrug,BMYDRUG;BMYdrug;CRIMINAL;PED_TYPE_GEN
-actor,29,WMYDRUG (ID 29),Civilian,sa_stock,land,wmydrug,WMYDRUG;WMYdrug;CRIMINAL;PED_TYPE_GEN
-actor,30,HMYDRUG (ID 30),Civilian,sa_stock,land,hmydrug,HMYDRUG;HMYdrug;CRIMINAL;PED_TYPE_GEN
-actor,31,DWFOLC (ID 31),Civilian,sa_stock,land,dwfolc,DWFOLC;dwfolc;CIVFEMALE;PED_TYPE_GEN
-actor,32,DWMOLC1 (ID 32),Civilian,sa_stock,land,dwmolc1,DWMOLC1;dwmolc1;CIVMALE;PED_TYPE_GEN
-actor,33,DWMOLC2 (ID 33),Civilian,sa_stock,land,dwmolc2,DWMOLC2;dwmolc2;CIVMALE;PED_TYPE_GEN
-actor,34,DWMYLC1 (ID 34),Civilian,sa_stock,land,dwmylc1,DWMYLC1;dwmylc1;CIVMALE;PED_TYPE_GEN
-actor,35,HMOGAR (ID 35),Civilian,sa_stock,land,hmogar,HMOGAR;HMOgar;CIVMALE;PED_TYPE_GEN
-actor,36,WMYGOL1 (ID 36),Civilian,sa_stock,land,wmygol1,WMYGOL1;WMYgol1;CIVMALE;PED_TYPE_GEN
-actor,37,WMYGOL2 (ID 37),Civilian,sa_stock,land,wmygol2,WMYGOL2;WMYgol2;CIVMALE;PED_TYPE_GEN
-actor,38,HFORI (ID 38),Civilian,sa_stock,land,hfori,HFORI;hfori;CIVFEMALE;PED_TYPE_GEN
-actor,39,HFOST (ID 39),Civilian,sa_stock,land,hfost,HFOST;hfost;CIVFEMALE;PED_TYPE_GEN
-actor,40,HFYRI (ID 40),Civilian,sa_stock,land,hfyri,HFYRI;HFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,41,HFYST (ID 41),Civilian,sa_stock,land,hfyst,HFYST;HFYST;CIVFEMALE;PED_TYPE_GEN
-actor,43,HMORI (ID 43),Civilian,sa_stock,land,hmori,HMORI;HMORI;CIVMALE;PED_TYPE_GEN
-actor,44,HMOST (ID 44),Civilian,sa_stock,land,hmost,HMOST;HMOST;CIVMALE;PED_TYPE_GEN
-actor,45,HMYBE (ID 45),Civilian,sa_stock,land,hmybe,HMYBE;HMYBE;CIVMALE;PED_TYPE_GEN
-actor,46,HMYRI (ID 46),Civilian,sa_stock,land,hmyri,HMYRI;HMYRI;CIVMALE;PED_TYPE_GEN
-actor,47,HMYCR (ID 47),Civilian,sa_stock,land,hmycr,HMYCR;HMYCR;CRIMINAL;PED_TYPE_GEN
-actor,48,HMYST (ID 48),Civilian,sa_stock,land,hmyst,HMYST;HMYST;CIVMALE;PED_TYPE_GEN
-actor,49,OMOKUNG (ID 49),Civilian,sa_stock,land,omokung,OMOKUNG;OMOkung;CIVMALE;PED_TYPE_GEN
-actor,50,WMYMECH (ID 50),Civilian,sa_stock,land,wmymech,WMYMECH;WMYMECH;CIVMALE;PED_TYPE_GEN
-actor,51,BMYMOUN (ID 51),Civilian,sa_stock,land,bmymoun,BMYMOUN;BMYMOUN;CIVMALE;VOICE_GEN_BMYMOUN
-actor,52,WMYMOUN (ID 52),Civilian,sa_stock,land,wmymoun,WMYMOUN;WMYMOUN;CIVMALE;PED_TYPE_GEN
-actor,53,OFORI (ID 53),Civilian,sa_stock,land,ofori,OFORI;OFORI;CIVFEMALE;PED_TYPE_GEN
-actor,54,OFOST (ID 54),Civilian,sa_stock,land,ofost,OFOST;OFOST;CIVFEMALE;PED_TYPE_GEN
-actor,55,OFYRI (ID 55),Civilian,sa_stock,land,ofyri,OFYRI;OFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,56,OFYST (ID 56),Civilian,sa_stock,land,ofyst,OFYST;OFYST;CIVFEMALE;PED_TYPE_GEN
-actor,57,OMORI (ID 57),Civilian,sa_stock,land,omori,OMORI;OMORI;CIVMALE;PED_TYPE_GEN
-actor,58,OMOST (ID 58),Civilian,sa_stock,land,omost,OMOST;OMOST;CIVMALE;PED_TYPE_GEN
-actor,59,OMYRI (ID 59),Civilian,sa_stock,land,omyri,OMYRI;OMYRI;CIVMALE;PED_TYPE_GEN
-actor,60,OMYST (ID 60),Civilian,sa_stock,land,omyst,OMYST;OMYST;CIVMALE;PED_TYPE_GEN
-actor,61,WMYPLT (ID 61),Civilian,sa_stock,land,wmyplt,WMYPLT;WMYPLT;CIVMALE;PED_TYPE_GEN
-actor,62,WMOPJ (ID 62),Civilian,sa_stock,land,wmopj,WMOPJ;WMOpj;CIVMALE;PED_TYPE_GEN
-actor,63,BFYPRO (ID 63),Civilian,sa_stock,land,bfypro,BFYPRO;BFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,64,HFYPRO (ID 64),Civilian,sa_stock,land,hfypro,HFYPRO;HFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,66,BMYPOL1 (ID 66),Civilian,sa_stock,land,bmypol1,BMYPOL1;BMYpol1;CIVMALE;PED_TYPE_GEN
-actor,67,BMYPOL2 (ID 67),Civilian,sa_stock,land,bmypol2,BMYPOL2;BMYpol2;CIVMALE;PED_TYPE_GEN
-actor,68,WMOPREA (ID 68),Civilian,sa_stock,land,wmoprea,WMOPREA;WMOprea;CIVMALE;PED_TYPE_GEN
-actor,69,SBFYST (ID 69),Civilian,sa_stock,land,sbfyst,SBFYST;sbfyst;CIVFEMALE;PED_TYPE_GEN
-actor,70,WMOSCI (ID 70),Civilian,sa_stock,land,wmosci,WMOSCI;WMOsci;CIVMALE;PED_TYPE_GEN
-actor,71,WMYSGRD (ID 71),Civilian,sa_stock,land,wmysgrd,WMYSGRD;WMYSGRD;CIVMALE;PED_TYPE_GEN
-actor,72,SWMYHP1 (ID 72),Civilian,sa_stock,land,swmyhp1,SWMYHP1;SWMYhp1;CIVMALE;PED_TYPE_GEN
-actor,73,SWMYHP2 (ID 73),Civilian,sa_stock,land,swmyhp2,SWMYHP2;SWMYhp2;CIVMALE;PED_TYPE_GEN
-actor,75,SWFOPRO (ID 75),Civilian,sa_stock,land,swfopro,SWFOPRO;sWFOpro;PROSTITUTE;PED_TYPE_GEN
-actor,76,WFYSTEW (ID 76),Civilian,sa_stock,land,wfystew,WFYSTEW;WFYSTEW;CIVFEMALE;PED_TYPE_GEN
-actor,77,SWMOTR1 (ID 77),Civilian,sa_stock,land,swmotr1,SWMOTR1;sWMOtr1;CIVMALE;PED_TYPE_GEN
-actor,78,WMOTR1 (ID 78),Civilian,sa_stock,land,wmotr1,WMOTR1;WMOTR1;CIVMALE;PED_TYPE_GEN
-actor,79,BMOTR1 (ID 79),Civilian,sa_stock,land,bmotr1,BMOTR1;BMOTR1;CIVMALE;PED_TYPE_GEN
-actor,80,VBMYBOX (ID 80),Civilian,sa_stock,land,vbmybox,VBMYBOX;VBMYbox;CIVMALE;PED_TYPE_GEN
-actor,81,VWMYBOX (ID 81),Civilian,sa_stock,land,vwmybox,VWMYBOX;VWMYbox;CIVMALE;PED_TYPE_GEN
-actor,82,VHMYELV (ID 82),Civilian,sa_stock,land,vhmyelv,VHMYELV;VHMYELV;CIVMALE;PED_TYPE_GEN
-actor,83,VBMYELV (ID 83),Civilian,sa_stock,land,vbmyelv,VBMYELV;VBMYELV;CIVMALE;PED_TYPE_GEN
-actor,84,VIMYELV (ID 84),Civilian,sa_stock,land,vimyelv,VIMYELV;VIMYELV;CIVMALE;PED_TYPE_GEN
-actor,85,VWFYPRO (ID 85),Civilian,sa_stock,land,vwfypro,VWFYPRO;VWFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,87,VWFYST1 (ID 87),Civilian,sa_stock,land,vwfyst1,VWFYST1;VWFYST1;CIVFEMALE;PED_TYPE_GEN
-actor,88,WFORI (ID 88),Civilian,sa_stock,land,wfori,WFORI;WFORI;CIVFEMALE;PED_TYPE_GEN
-actor,89,WFOST (ID 89),Civilian,sa_stock,land,wfost,WFOST;WFOST;CIVFEMALE;PED_TYPE_GEN
-actor,90,WFYJG (ID 90),Civilian,sa_stock,land,wfyjg,WFYJG;WFYJG;CIVFEMALE;PED_TYPE_GEN
-actor,91,WFYRI (ID 91),Civilian,sa_stock,land,wfyri,WFYRI;WFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,92,WFYRO (ID 92),Civilian,sa_stock,land,wfyro,WFYRO;WFYRO;CIVFEMALE;PED_TYPE_GEN
-actor,93,WFYST (ID 93),Civilian,sa_stock,land,wfyst,WFYST;WFYST;CIVFEMALE;PED_TYPE_GEN
-actor,94,WMORI (ID 94),Civilian,sa_stock,land,wmori,WMORI;WMORI;CIVMALE;PED_TYPE_GEN
-actor,95,WMOST (ID 95),Civilian,sa_stock,land,wmost,WMOST;WMOST;CIVMALE;PED_TYPE_GEN
-actor,96,WMYJG (ID 96),Civilian,sa_stock,land,wmyjg,WMYJG;WMYJG;CIVMALE;PED_TYPE_GEN
-actor,97,WMYLG (ID 97),Civilian,sa_stock,land,wmylg,WMYLG;WMYlG;CIVMALE;PED_TYPE_GEN
-actor,98,WMYRI (ID 98),Civilian,sa_stock,land,wmyri,WMYRI;WMYRI;CIVMALE;PED_TYPE_GEN
-actor,99,WMYRO (ID 99),Civilian,sa_stock,land,wmyro,WMYRO;WMYRO;CIVMALE;PED_TYPE_GEN
-actor,100,WMYCR (ID 100),Civilian,sa_stock,land,wmycr,WMYCR;WMYCR;CRIMINAL;PED_TYPE_GEN
-actor,101,WMYST (ID 101),Civilian,sa_stock,land,wmyst,WMYST;WMYST;CIVMALE;PED_TYPE_GEN
-actor,102,BALLAS1 (ID 102),Gang,sa_stock,land,ballas1,BALLAS1;BALLAS1;GANG1;PED_TYPE_GANG
-actor,103,BALLAS2 (ID 103),Gang,sa_stock,land,ballas2,BALLAS2;BALLAS2;GANG1;PED_TYPE_GANG
-actor,104,BALLAS3 (ID 104),Gang,sa_stock,land,ballas3,BALLAS3;BALLAS3;GANG1;PED_TYPE_GANG
-actor,105,FAM1 (ID 105),Gang,sa_stock,land,fam1,FAM1;FAM1;GANG2;PED_TYPE_GANG
-actor,106,FAM2 (ID 106),Gang,sa_stock,land,fam2,FAM2;FAM2;GANG2;PED_TYPE_GANG
-actor,107,FAM3 (ID 107),Gang,sa_stock,land,fam3,FAM3;FAM3;GANG2;PED_TYPE_GANG
-actor,108,LSV1 (ID 108),Gang,sa_stock,land,lsv1,LSV1;LSV1;GANG3;PED_TYPE_GANG
-actor,109,LSV2 (ID 109),Gang,sa_stock,land,lsv2,LSV2;LSV2;GANG3;PED_TYPE_GANG
-actor,110,LSV3 (ID 110),Gang,sa_stock,land,lsv3,LSV3;LSV3;GANG3;PED_TYPE_GANG
-actor,111,MAFFA (ID 111),Civilian,sa_stock,land,maffa,MAFFA;MAFFA;CRIMINAL;PED_TYPE_GEN
-actor,112,MAFFB (ID 112),Civilian,sa_stock,land,maffb,MAFFB;MAFFB;CRIMINAL;PED_TYPE_GEN
-actor,113,MAFBOSS (ID 113),Gang,sa_stock,land,mafboss,MAFBOSS;MAFBOSS;CRIMINAL;PED_TYPE_GANG
-actor,114,VLA1 (ID 114),Gang,sa_stock,land,vla1,VLA1;VLA1;GANG8;PED_TYPE_GANG
-actor,115,VLA2 (ID 115),Gang,sa_stock,land,vla2,VLA2;VLA2;GANG8;PED_TYPE_GANG
-actor,116,VLA3 (ID 116),Gang,sa_stock,land,vla3,VLA3;VLA3;GANG8;PED_TYPE_GANG
-actor,117,TRIADA (ID 117),Gang,sa_stock,land,triada,TRIADA;TRIADA;GANG7;PED_TYPE_GANG
-actor,118,TRIADB (ID 118),Gang,sa_stock,land,triadb,TRIADB;TRIADB;GANG7;PED_TYPE_GANG
-actor,120,TRIBOSS (ID 120),Gang,sa_stock,land,triboss,TRIBOSS;TRIBOSS;GANG7;PED_TYPE_GANG
-actor,121,DNB1 (ID 121),Gang,sa_stock,land,dnb1,DNB1;DNB1;GANG5;PED_TYPE_GANG
-actor,122,DNB2 (ID 122),Gang,sa_stock,land,dnb2,DNB2;DNB2;GANG5;PED_TYPE_GANG
-actor,123,DNB3 (ID 123),Gang,sa_stock,land,dnb3,DNB3;DNB3;GANG5;PED_TYPE_GANG
-actor,124,VMAFF1 (ID 124),Gang,sa_stock,land,vmaff1,VMAFF1;VMAFF1;GANG6;PED_TYPE_GANG
-actor,125,VMAFF2 (ID 125),Gang,sa_stock,land,vmaff2,VMAFF2;VMAFF2;GANG6;PED_TYPE_GANG
-actor,126,VMAFF3 (ID 126),Gang,sa_stock,land,vmaff3,VMAFF3;VMAFF3;GANG6;PED_TYPE_GANG
-actor,127,VMAFF4 (ID 127),Gang,sa_stock,land,vmaff4,VMAFF4;VMAFF4;GANG6;PED_TYPE_GANG
-actor,128,DNMYLC (ID 128),Civilian,sa_stock,land,dnmylc,DNMYLC;DNMYLC;CIVMALE;PED_TYPE_GEN
-actor,129,DNFOLC1 (ID 129),Civilian,sa_stock,land,dnfolc1,DNFOLC1;DNFOLC1;CIVFEMALE;PED_TYPE_GEN
-actor,130,DNFOLC2 (ID 130),Civilian,sa_stock,land,dnfolc2,DNFOLC2;DNFOLC2;CIVFEMALE;PED_TYPE_GEN
-actor,131,DNFYLC (ID 131),Civilian,sa_stock,land,dnfylc,DNFYLC;DNFYLC;CIVFEMALE;PED_TYPE_GEN
-actor,132,DNMOLC1 (ID 132),Civilian,sa_stock,land,dnmolc1,DNMOLC1;DNMOLC1;CIVMALE;PED_TYPE_GEN
-actor,133,DNMOLC2 (ID 133),Civilian,sa_stock,land,dnmolc2,DNMOLC2;DNMOLC2;CIVMALE;PED_TYPE_GEN
-actor,134,SBMOTR2 (ID 134),Civilian,sa_stock,land,sbmotr2,SBMOTR2;SBMOTR2;CIVMALE;PED_TYPE_GEN
-actor,135,SWMOTR2 (ID 135),Civilian,sa_stock,land,swmotr2,SWMOTR2;SWMOTR2;CIVMALE;PED_TYPE_GEN
-actor,136,SBMYTR3 (ID 136),Civilian,sa_stock,land,sbmytr3,SBMYTR3;SBMYTR3;CIVMALE;PED_TYPE_GEN
-actor,137,SWMOTR3 (ID 137),Civilian,sa_stock,land,swmotr3,SWMOTR3;SWMOTR3;CIVMALE;PED_TYPE_GEN
-actor,138,WFYBE (ID 138),Civilian,sa_stock,land,wfybe,WFYBE;WFYBE;CIVFEMALE;PED_TYPE_GEN
-actor,139,BFYBE (ID 139),Civilian,sa_stock,land,bfybe,BFYBE;BFYBE;CIVFEMALE;PED_TYPE_GEN
-actor,140,HFYBE (ID 140),Civilian,sa_stock,land,hfybe,HFYBE;HFYBE;CIVFEMALE;PED_TYPE_GEN
-actor,141,SOFYBU (ID 141),Civilian,sa_stock,land,sofybu,SOFYBU;SOFYBU;CIVFEMALE;PED_TYPE_GEN
-actor,142,SBMYST (ID 142),Civilian,sa_stock,land,sbmyst,SBMYST;SBMYST;CIVMALE;PED_TYPE_GEN
-actor,143,SBMYCR (ID 143),Civilian,sa_stock,land,sbmycr,SBMYCR;SBMYCR;CRIMINAL;PED_TYPE_GEN
-actor,144,BMYCG (ID 144),Civilian,sa_stock,land,bmycg,BMYCG;bmycg;CRIMINAL;PED_TYPE_GEN
-actor,145,WFYCRK (ID 145),Civilian,sa_stock,land,wfycrk,WFYCRK;Wfycrk;CIVFEMALE;PED_TYPE_GEN
-actor,146,HMYCM (ID 146),Civilian,sa_stock,land,hmycm,HMYCM;hmycm;CRIMINAL;PED_TYPE_GEN
-actor,147,WMYBU (ID 147),Civilian,sa_stock,land,wmybu,WMYBU;wmybu;CIVMALE;PED_TYPE_GEN
-actor,148,BFYBU (ID 148),Civilian,sa_stock,land,bfybu,BFYBU;bfybu;CIVFEMALE;PED_TYPE_GEN
-actor,150,WFYBU (ID 150),Civilian,sa_stock,land,wfybu,WFYBU;wfybu;CIVFEMALE;PED_TYPE_GEN
-actor,151,DWFYLC1 (ID 151),Civilian,sa_stock,land,dwfylc1,DWFYLC1;Dwfylc1;CIVFEMALE;PED_TYPE_GEN
-actor,152,WFYPRO (ID 152),Civilian,sa_stock,land,wfypro,WFYPRO;WFYpro;PROSTITUTE;PED_TYPE_GEN
-actor,153,WMYCONB (ID 153),Civilian,sa_stock,land,wmyconb,WMYCONB;wmyconb;CIVMALE;PED_TYPE_GEN
-actor,154,WMYBE (ID 154),Civilian,sa_stock,land,wmybe,WMYBE;wmybe;CIVMALE;PED_TYPE_GEN
-actor,155,WMYPIZZ (ID 155),Civilian,sa_stock,land,wmypizz,WMYPIZZ;wmypizz;CIVMALE;PED_TYPE_GFD
-actor,156,BMOBAR (ID 156),Civilian,sa_stock,land,bmobar,BMOBAR;bmobar;CIVMALE;PED_TYPE_GFD
-actor,157,CWFYHB (ID 157),Civilian,sa_stock,land,cwfyhb,CWFYHB;cwfyhb;CIVFEMALE;PED_TYPE_GEN
-actor,158,CWMOFR (ID 158),Civilian,sa_stock,land,cwmofr,CWMOFR;cwmofr;CIVMALE;PED_TYPE_GEN
-actor,159,CWMOHB1 (ID 159),Civilian,sa_stock,land,cwmohb1,CWMOHB1;cwmohb1;CIVMALE;PED_TYPE_GEN
-actor,160,CWMOHB2 (ID 160),Civilian,sa_stock,land,cwmohb2,CWMOHB2;cwmohb2;CIVMALE;PED_TYPE_GEN
-actor,161,CWMYFR (ID 161),Civilian,sa_stock,land,cwmyfr,CWMYFR;cwmyfr;CIVMALE;PED_TYPE_GEN
-actor,162,CWMYHB1 (ID 162),Civilian,sa_stock,land,cwmyhb1,CWMYHB1;cwmyhb1;CIVMALE;PED_TYPE_GEN
-actor,163,BMYBOUN (ID 163),Civilian,sa_stock,land,bmyboun,BMYBOUN;bmyboun;CIVMALE;PED_TYPE_GEN
-actor,164,WMYBOUN (ID 164),Civilian,sa_stock,land,wmyboun,WMYBOUN;wmyboun;CIVMALE;PED_TYPE_GEN
-actor,165,WMOMIB (ID 165),Civilian,sa_stock,land,wmomib,WMOMIB;wmomib;CIVMALE;PED_TYPE_GEN
-actor,166,BMYMIB (ID 166),Civilian,sa_stock,land,bmymib,BMYMIB;bmymib;CIVMALE;PED_TYPE_GEN
-actor,167,WMYBELL (ID 167),Civilian,sa_stock,land,wmybell,WMYBELL;wmybell;CIVMALE;PED_TYPE_GFD
-actor,168,BMOCHIL (ID 168),Civilian,sa_stock,land,bmochil,BMOCHIL;bmochil;CIVMALE;PED_TYPE_GEN
-actor,169,SOFYRI (ID 169),Civilian,sa_stock,land,sofyri,SOFYRI;sofyri;CIVFEMALE;PED_TYPE_GEN
-actor,170,SOMYST (ID 170),Civilian,sa_stock,land,somyst,SOMYST;somyst;CIVMALE;PED_TYPE_GEN
-actor,171,VWMYBJD (ID 171),Civilian,sa_stock,land,vwmybjd,VWMYBJD;vwmybjd;CIVMALE;PED_TYPE_GEN
-actor,172,VWFYCRP (ID 172),Civilian,sa_stock,land,vwfycrp,VWFYCRP;vwfycrp;CIVFEMALE;PED_TYPE_GEN
-actor,173,SFR1 (ID 173),Gang,sa_stock,land,sfr1,SFR1;SFR1;GANG4;PED_TYPE_GANG
-actor,174,SFR2 (ID 174),Gang,sa_stock,land,sfr2,SFR2;SFR2;GANG4;PED_TYPE_GANG
-actor,175,SFR3 (ID 175),Gang,sa_stock,land,sfr3,SFR3;SFR3;GANG4;PED_TYPE_GANG
-actor,176,BMYBAR (ID 176),Civilian,sa_stock,land,bmybar,BMYBAR;BMYBAR;CIVMALE;PED_TYPE_GFD
-actor,177,WMYBAR (ID 177),Civilian,sa_stock,land,wmybar,WMYBAR;WMYBAR;CIVMALE;PED_TYPE_GFD
-actor,178,WFYSEX (ID 178),Civilian,sa_stock,land,wfysex,WFYSEX;WFYSEX;CIVFEMALE;PED_TYPE_GEN
-actor,179,WMYAMMO (ID 179),Civilian,sa_stock,land,wmyammo,WMYAMMO;WMYAMMO;CIVMALE;PED_TYPE_GFD
-actor,180,BMYTATT (ID 180),Civilian,sa_stock,land,bmytatt,BMYTATT;BMYTATT;CIVMALE;PED_TYPE_GFD
-actor,181,VWMYCR (ID 181),Civilian,sa_stock,land,vwmycr,VWMYCR;VWMYCR;CRIMINAL;PED_TYPE_GEN
-actor,182,VBMOCD (ID 182),Civilian,sa_stock,land,vbmocd,VBMOCD;VBMOCD;CIVMALE;PED_TYPE_GEN
-actor,183,VBMYCR (ID 183),Civilian,sa_stock,land,vbmycr,VBMYCR;VBMYCR;CRIMINAL;PED_TYPE_GEN
-actor,184,VHMYCR (ID 184),Civilian,sa_stock,land,vhmycr,VHMYCR;VHMYCR;CRIMINAL;PED_TYPE_GEN
-actor,185,SBMYRI (ID 185),Civilian,sa_stock,land,sbmyri,SBMYRI;SBMYRI;CIVMALE;PED_TYPE_GEN
-actor,186,SOMYRI (ID 186),Civilian,sa_stock,land,somyri,SOMYRI;SOMYRI;CIVMALE;PED_TYPE_GEN
-actor,187,SOMYBU (ID 187),Civilian,sa_stock,land,somybu,SOMYBU;SOMYBU;CIVMALE;PED_TYPE_GEN
-actor,188,SWMYST (ID 188),Civilian,sa_stock,land,swmyst,SWMYST;SWMYST;CIVMALE;PED_TYPE_GEN
-actor,189,WMYVA (ID 189),Civilian,sa_stock,land,wmyva,WMYVA;WMYVA;CIVMALE;PED_TYPE_GEN
-actor,190,COPGRL3 (ID 190),Civilian,sa_stock,land,copgrl3,COPGRL3;COPGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,191,GUNGRL3 (ID 191),Civilian,sa_stock,land,gungrl3,GUNGRL3;GUNGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,192,MECGRL3 (ID 192),Civilian,sa_stock,land,mecgrl3,MECGRL3;MECGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,193,NURGRL3 (ID 193),Civilian,sa_stock,land,nurgrl3,NURGRL3;NURGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,194,CROGRL3 (ID 194),Civilian,sa_stock,land,crogrl3,CROGRL3;CROGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,195,GANGRL3 (ID 195),Civilian,sa_stock,land,gangrl3,GANGRL3;GANGRL3;CIVFEMALE;PED_TYPE_GFD
-actor,196,CWFOFR (ID 196),Civilian,sa_stock,land,cwfofr,CWFOFR;CWFOFR;CIVFEMALE;PED_TYPE_GEN
-actor,197,CWFOHB (ID 197),Civilian,sa_stock,land,cwfohb,CWFOHB;CWFOHB;CIVFEMALE;PED_TYPE_GEN
-actor,198,CWFYFR1 (ID 198),Civilian,sa_stock,land,cwfyfr1,CWFYFR1;CWFYFR1;CIVFEMALE;PED_TYPE_GEN
-actor,199,CWFYFR2 (ID 199),Civilian,sa_stock,land,cwfyfr2,CWFYFR2;CWFYFR2;CIVFEMALE;PED_TYPE_GEN
-actor,200,CWMYHB2 (ID 200),Civilian,sa_stock,land,cwmyhb2,CWMYHB2;CWMYHB2;CIVMALE;PED_TYPE_GEN
-actor,201,DWFYLC2 (ID 201),Civilian,sa_stock,land,dwfylc2,DWFYLC2;DWFYLC2;CIVFEMALE;PED_TYPE_GEN
-actor,202,DWMYLC2 (ID 202),Civilian,sa_stock,land,dwmylc2,DWMYLC2;DWMYLC2;CIVMALE;PED_TYPE_GEN
-actor,203,OMYKARA (ID 203),Civilian,sa_stock,land,omykara,OMYKARA;OMYKARA;CIVMALE;PED_TYPE_GEN
-actor,204,WMYKARA (ID 204),Civilian,sa_stock,land,wmykara,WMYKARA;WMYKARA;CIVMALE;PED_TYPE_GEN
-actor,205,WFYBURG (ID 205),Civilian,sa_stock,land,wfyburg,WFYBURG;WFYBURG;CIVFEMALE;PED_TYPE_GFD
-actor,206,VWMYCD (ID 206),Civilian,sa_stock,land,vwmycd,VWMYCD;VWMYCD;CIVMALE;PED_TYPE_GEN
-actor,207,VHFYPRO (ID 207),Civilian,sa_stock,land,vhfypro,VHFYPRO;VHFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,209,OMONOOD (ID 209),Civilian,sa_stock,land,omonood,OMONOOD;OMONOOD;CIVMALE;PED_TYPE_GEN
-actor,210,OMOBOAT (ID 210),Civilian,sa_stock,land,omoboat,OMOBOAT;OMOBOAT;CIVMALE;PED_TYPE_GEN
-actor,211,WFYCLOT (ID 211),Civilian,sa_stock,land,wfyclot,WFYCLOT;WFYCLOT;CIVFEMALE;PED_TYPE_GFD
-actor,212,VWMOTR1 (ID 212),Civilian,sa_stock,land,vwmotr1,VWMOTR1;VWMOTR1;CIVMALE;PED_TYPE_GEN
-actor,213,VWMOTR2 (ID 213),Civilian,sa_stock,land,vwmotr2,VWMOTR2;VWMOTR2;CIVMALE;PED_TYPE_GEN
-actor,214,VWFYWAI (ID 214),Civilian,sa_stock,land,vwfywai,VWFYWAI;VWFYWAI;CIVFEMALE;PED_TYPE_GEN
-actor,215,SBFORI (ID 215),Civilian,sa_stock,land,sbfori,SBFORI;SBFORI;CIVFEMALE;PED_TYPE_GEN
-actor,216,SWFYRI (ID 216),Civilian,sa_stock,land,swfyri,SWFYRI;SWFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,217,WMYCLOT (ID 217),Civilian,sa_stock,land,wmyclot,WMYCLOT;WMYCLOT;CIVMALE;PED_TYPE_GFD
-actor,218,SBFOST (ID 218),Civilian,sa_stock,land,sbfost,SBFOST;SBFOST;CIVFEMALE;PED_TYPE_GEN
-actor,219,SBFYRI (ID 219),Civilian,sa_stock,land,sbfyri,SBFYRI;SBFYRI;CIVFEMALE;PED_TYPE_GEN
-actor,220,SBMOCD (ID 220),Civilian,sa_stock,land,sbmocd,SBMOCD;SBMOCD;CIVMALE;PED_TYPE_GEN
-actor,221,SBMORI (ID 221),Civilian,sa_stock,land,sbmori,SBMORI;SBMORI;CIVMALE;PED_TYPE_GEN
-actor,222,SBMOST (ID 222),Civilian,sa_stock,land,sbmost,SBMOST;SBMOST;CIVMALE;PED_TYPE_GEN
-actor,223,SHMYCR (ID 223),Civilian,sa_stock,land,shmycr,SHMYCR;SHMYCR;CRIMINAL;PED_TYPE_GEN
-actor,224,SOFORI (ID 224),Civilian,sa_stock,land,sofori,SOFORI;SOFORI;CIVFEMALE;PED_TYPE_GEN
-actor,225,SOFOST (ID 225),Civilian,sa_stock,land,sofost,SOFOST;SOFOST;CIVFEMALE;PED_TYPE_GEN
-actor,226,SOFYST (ID 226),Civilian,sa_stock,land,sofyst,SOFYST;SOFYST;CIVFEMALE;PED_TYPE_GEN
-actor,227,SOMOBU (ID 227),Civilian,sa_stock,land,somobu,SOMOBU;SOMOBU;CIVMALE;PED_TYPE_GEN
-actor,228,SOMORI (ID 228),Civilian,sa_stock,land,somori,SOMORI;SOMORI;CIVMALE;PED_TYPE_GEN
-actor,229,SOMOST (ID 229),Civilian,sa_stock,land,somost,SOMOST;SOMOST;CIVMALE;PED_TYPE_GEN
-actor,230,SWMOTR5 (ID 230),Civilian,sa_stock,land,swmotr5,SWMOTR5;SWMOTR5;CIVMALE;PED_TYPE_GEN
-actor,231,SWFORI (ID 231),Civilian,sa_stock,land,swfori,SWFORI;SWFORI;CIVFEMALE;PED_TYPE_GEN
-actor,232,SWFOST (ID 232),Civilian,sa_stock,land,swfost,SWFOST;SWFOST;CIVFEMALE;PED_TYPE_GEN
-actor,233,SWFYST (ID 233),Civilian,sa_stock,land,swfyst,SWFYST;SWFYST;CIVFEMALE;PED_TYPE_GEN
-actor,234,SWMOCD (ID 234),Civilian,sa_stock,land,swmocd,SWMOCD;SWMOCD;CIVMALE;PED_TYPE_GEN
-actor,235,SWMORI (ID 235),Civilian,sa_stock,land,swmori,SWMORI;SWMORI;CIVMALE;PED_TYPE_GEN
-actor,236,SWMOST (ID 236),Civilian,sa_stock,land,swmost,SWMOST;SWMOST;CIVMALE;PED_TYPE_GEN
-actor,237,SHFYPRO (ID 237),Civilian,sa_stock,land,shfypro,SHFYPRO;SHFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,238,SBFYPRO (ID 238),Civilian,sa_stock,land,sbfypro,SBFYPRO;SBFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,239,SWMOTR4 (ID 239),Civilian,sa_stock,land,swmotr4,SWMOTR4;SWMOTR4;CIVMALE;PED_TYPE_GEN
-actor,240,SWMYRI (ID 240),Civilian,sa_stock,land,swmyri,SWMYRI;SWMYRI;CIVMALE;PED_TYPE_GEN
-actor,241,SMYST (ID 241),Civilian,sa_stock,land,smyst,SMYST;SMYST;CIVMALE;PED_TYPE_GEN
-actor,242,SMYST2 (ID 242),Civilian,sa_stock,land,smyst2,SMYST2;SMYST2;CIVMALE;PED_TYPE_GEN
-actor,243,SFYPRO (ID 243),Civilian,sa_stock,land,sfypro,SFYPRO;SFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,244,VBFYST2 (ID 244),Civilian,sa_stock,land,vbfyst2,VBFYST2;VBFYST2;CIVFEMALE;PED_TYPE_GEN
-actor,245,VBFYPRO (ID 245),Civilian,sa_stock,land,vbfypro,VBFYPRO;VBFYPRO;PROSTITUTE;PED_TYPE_GEN
-actor,246,VHFYST3 (ID 246),Civilian,sa_stock,land,vhfyst3,VHFYST3;VHFYST3;CIVFEMALE;PED_TYPE_GEN
-actor,247,BIKERA (ID 247),Civilian,sa_stock,land,bikera,BIKERA;BIKERA;CIVMALE;PED_TYPE_GEN
-actor,248,BIKERB (ID 248),Civilian,sa_stock,land,bikerb,BIKERB;BIKERB;CIVMALE;PED_TYPE_GEN
-actor,249,BMYPIMP (ID 249),Civilian,sa_stock,land,bmypimp,BMYPIMP;BMYPIMP;CIVMALE;PED_TYPE_GEN
-actor,250,SWMYCR (ID 250),Civilian,sa_stock,land,swmycr,SWMYCR;SWMYCR;CRIMINAL;PED_TYPE_GEN
-actor,251,WFYLG (ID 251),Civilian,sa_stock,land,wfylg,WFYLG;WFYLG;CIVFEMALE;PED_TYPE_GEN
-actor,252,WMYVA2 (ID 252),Civilian,sa_stock,land,wmyva2,WMYVA2;WMYVA2;CIVMALE;PED_TYPE_GEN
-actor,253,BMOSEC (ID 253),Civilian,sa_stock,land,bmosec,BMOSEC;BMOSEC;CIVMALE;PED_TYPE_GEN
-actor,254,BIKDRUG (ID 254),Civilian,sa_stock,land,bikdrug,BIKDRUG;BIKDRUG;CIVMALE;PED_TYPE_GEN
-actor,255,WMYCH (ID 255),Civilian,sa_stock,land,wmych,WMYCH;WMYCH;CIVMALE;PED_TYPE_GEN
-actor,256,SBFYSTR (ID 256),Civilian,sa_stock,land,sbfystr,SBFYSTR;SBFYSTR;CIVFEMALE;PED_TYPE_GEN
-actor,257,SWFYSTR (ID 257),Civilian,sa_stock,land,swfystr,SWFYSTR;SWFYSTR;CIVFEMALE;PED_TYPE_GEN
-actor,258,HECK1 (ID 258),Civilian,sa_stock,land,heck1,HECK1;HECK1;CIVMALE;PED_TYPE_GEN
-actor,259,HECK2 (ID 259),Civilian,sa_stock,land,heck2,HECK2;HECK2;CIVMALE;PED_TYPE_GEN
-actor,260,BMYCON (ID 260),Civilian,sa_stock,land,bmycon,BMYCON;BMYCON;CIVMALE;PED_TYPE_GEN
-actor,261,WMYCD1 (ID 261),Civilian,sa_stock,land,wmycd1,WMYCD1;WMYCD1;CIVMALE;PED_TYPE_GEN
-actor,262,BMOCD (ID 262),Civilian,sa_stock,land,bmocd,BMOCD;BMOCD;CIVMALE;PED_TYPE_GEN
-actor,263,VWFYWA2 (ID 263),Civilian,sa_stock,land,vwfywa2,VWFYWA2;VWFYWA2;CIVFEMALE;PED_TYPE_GEN
-actor,264,WMOICE (ID 264),Civilian,sa_stock,land,wmoice,WMOICE;WMOICE;CIVMALE;PED_TYPE_GEN
-actor,274,LAEMT1 (ID 274),Emergency,sa_stock,land,laemt1,laemt1;laemt1;MEDIC;PED_TYPE_EMG
-actor,275,LVEMT1 (ID 275),Emergency,sa_stock,land,lvemt1,lvemt1;lvemt1;MEDIC;PED_TYPE_EMG
-actor,276,SFEMT1 (ID 276),Emergency,sa_stock,land,sfemt1,sfemt1;sfemt1;MEDIC;PED_TYPE_EMG
-actor,277,LAFD1 (ID 277),Civilian,sa_stock,land,lafd1,lafd1;lafd1;FIREMAN;PED_TYPE_GEN
-actor,278,LVFD1 (ID 278),Civilian,sa_stock,land,lvfd1,lvfd1;lvfd1;FIREMAN;PED_TYPE_GEN
-actor,279,SFFD1 (ID 279),Civilian,sa_stock,land,sffd1,sffd1;sffd1;FIREMAN;PED_TYPE_GEN
-actor,280,LAPD1 (ID 280),Emergency,sa_stock,land,lapd1,lapd1;lapd1;COP;PED_TYPE_EMG
-actor,281,SFPD1 (ID 281),Emergency,sa_stock,land,sfpd1,sfpd1;sfpd1;COP;PED_TYPE_EMG
-actor,282,LVPD1 (ID 282),Emergency,sa_stock,land,lvpd1,lvpd1;lvpd1;COP;PED_TYPE_EMG
-actor,283,CSHER (ID 283),Emergency,sa_stock,land,csher,csher;csher;COP;PED_TYPE_EMG
-actor,284,LAPDM1 (ID 284),Emergency,sa_stock,land,lapdm1,lapdm1;lapdm1;COP;PED_TYPE_EMG
-actor,285,SWAT (ID 285),Emergency,sa_stock,land,swat,swat;swat;COP;PED_TYPE_EMG
-actor,286,FBI (ID 286),Emergency,sa_stock,land,fbi,fbi;fbi;COP;PED_TYPE_EMG
-actor,287,ARMY (ID 287),Emergency,sa_stock,land,army,army;army;COP;PED_TYPE_EMG
-actor,288,DSHER (ID 288),Emergency,sa_stock,land,dsher,dsher;dsher;COP;PED_TYPE_EMG
-actor,290,SPECIAL01 (ID 290),Special,sa_stock,land,special01,special01;generic;CIVMALE;PED_TYPE_SPC
-actor,291,SPECIAL02 (ID 291),Special,sa_stock,land,special02,special02;generic;CIVMALE;PED_TYPE_SPC
-actor,292,SPECIAL03 (ID 292),Special,sa_stock,land,special03,special03;generic;CIVMALE;PED_TYPE_SPC
-actor,293,SPECIAL04 (ID 293),Special,sa_stock,land,special04,special04;generic;CIVMALE;PED_TYPE_SPC
-actor,294,SPECIAL05 (ID 294),Special,sa_stock,land,special05,special05;generic;CIVMALE;PED_TYPE_SPC
-actor,295,SPECIAL06 (ID 295),Special,sa_stock,land,special06,special06;generic;CIVMALE;PED_TYPE_SPC
-actor,296,SPECIAL07 (ID 296),Special,sa_stock,land,special07,special07;generic;CIVMALE;PED_TYPE_SPC
-actor,297,SPECIAL08 (ID 297),Special,sa_stock,land,special08,special08;generic;CIVMALE;PED_TYPE_SPC
-actor,298,SPECIAL09 (ID 298),Special,sa_stock,land,special09,special09;generic;CIVMALE;PED_TYPE_SPC
-actor,299,SPECIAL10 (ID 299),Special,sa_stock,land,special10,special10;generic;CIVMALE;PED_TYPE_SPC
-# Missing stock vehicle IDE rows restored from retail GTA SA 2.01.
-vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
-vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
-vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
-# Stock actor/ped definitions from GTA SA PEDS.IDE (model IDs 0-299; unique retail rows).
+# Stock GTA SA actor/ped catalog from the retail PEDS.IDE (unique model IDs 0-299; 299 definitions).
+actor,0,CJ (Player),Player / Special,sa_stock,land,player,null;generic;PLAYER1;player;ped;skin;0;cj,0
 actor,1,Truth,Civilians,sa_stock,land,TRUTH,TRUTH;TRUTH;CIVMALE;man;ped;skin;1,4
 actor,2,Maccer,Civilians,sa_stock,land,MACCER,MACCER;MACCER;CIVMALE;man;ped;skin;2,4
 actor,3,Andre,Civilians,sa_stock,land,ANDRE,ANDRE;ANDRE;CIVMALE;man;ped;skin;3,4
@@ -14819,6 +14540,256 @@ actor,149,Smokev,Civilians,sa_stock,land,SMOKEV,SMOKEV;SMOKEV;CIVMALE;man;ped;sk
 actor,208,Suzie,Civilians,sa_stock,land,SUZIE,SUZIE;SUZIE;CIVMALE;man;ped;skin;208,4
 actor,273,Tbone,Civilians,sa_stock,land,TBONE,TBONE;TBONE;CIVMALE;man;ped;skin;273,4
 actor,289,Zero,Civilians,sa_stock,land,ZERO,ZERO;ZERO;CIVMALE;man;ped;skin;289,4
+actor,7,Male01,Civilians,sa_stock,land,male01,male01;male01;CIVMALE;man;ped;skin;7,4
+actor,9,Bfori,Civilians,sa_stock,land,BFORI,BFORI;BFORI;CIVFEMALE;woman;ped;skin;9,5
+actor,10,Bfost,Civilians,sa_stock,land,BFOST,BFOST;BFOST;CIVFEMALE;oldfatwoman;ped;skin;10,5
+actor,11,Vbfycrp,Civilians,sa_stock,land,VBFYCRP,VBFYCRP;VBFYCRP;CIVFEMALE;woman;ped;skin;11,5
+actor,12,Bfyri,Civilians,sa_stock,land,BFYRI,BFYRI;BFYRI;CIVFEMALE;sexywoman;ped;skin;12,5
+actor,13,Bfyst,Civilians,sa_stock,land,BFYST,BFYST;BFYST;CIVFEMALE;woman;ped;skin;13,5
+actor,14,Bmori,Civilians,sa_stock,land,BMORI,BMORI;bmori;CIVMALE;man;ped;skin;14,4
+actor,15,Bmost,Civilians,sa_stock,land,BMOST,BMOST;bmost;CIVMALE;man;ped;skin;15,4
+actor,16,Bmyap,Civilians,sa_stock,land,BMYAP,BMYAP;BMYAP;CIVMALE;man;ped;skin;16,4
+actor,17,Bmybu,Civilians,sa_stock,land,BMYBU,BMYBU;BMYBU;CIVMALE;man;ped;skin;17,4
+actor,18,Bmybe,Civilians,sa_stock,land,BMYBE,BMYBE;BMYBE;CIVMALE;man;ped;skin;18,4
+actor,19,Bmydj,Civilians,sa_stock,land,BMYDJ,BMYDJ;BMYDJ;CIVMALE;gang1;ped;skin;19,4
+actor,20,Bmyri,Civilians,sa_stock,land,BMYRI,BMYRI;BMYRI;CIVMALE;man;ped;skin;20,4
+actor,21,Bmycr,Criminals,sa_stock,land,BMYCR,BMYCR;BMYCR;CRIMINAL;gang1;ped;skin;21,20
+actor,22,Bmyst,Civilians,sa_stock,land,BMYST,BMYST;BMYST;CIVMALE;gang2;ped;skin;22,4
+actor,23,Wmybmx,Civilians,sa_stock,land,WMYBMX,WMYBMX;WMYBMX;CIVMALE;man;ped;skin;23,4
+actor,24,Wbdyg1,Civilians,sa_stock,land,WBDYG1,WBDYG1;WBDYG1;CIVMALE;man;ped;skin;24,4
+actor,25,Wbdyg2,Civilians,sa_stock,land,WBDYG2,WBDYG2;WBDYG2;CIVMALE;man;ped;skin;25,4
+actor,26,Wmybp,Civilians,sa_stock,land,WMYBP,WMYBP;WMYBP;CIVMALE;man;ped;skin;26,4
+actor,27,Wmycon,Civilians,sa_stock,land,WMYCON,WMYCON;WMYCON;CIVMALE;man;ped;skin;27,4
+actor,28,Bmydrug,Criminals,sa_stock,land,BMYDRUG,BMYDRUG;BMYdrug;CRIMINAL;gang2;ped;skin;28,20
+actor,29,Wmydrug,Criminals,sa_stock,land,WMYDRUG,WMYDRUG;WMYdrug;CRIMINAL;man;ped;skin;29,20
+actor,30,Hmydrug,Criminals,sa_stock,land,HMYDRUG,HMYDRUG;HMYdrug;CRIMINAL;man;ped;skin;30,20
+actor,31,Dwfolc,Civilians,sa_stock,land,DWFOLC,DWFOLC;dwfolc;CIVFEMALE;oldfatwoman;ped;skin;31,5
+actor,32,Dwmolc1,Civilians,sa_stock,land,DWMOLC1,DWMOLC1;dwmolc1;CIVMALE;man;ped;skin;32,4
+actor,33,Dwmolc2,Civilians,sa_stock,land,DWMOLC2,DWMOLC2;dwmolc2;CIVMALE;man;ped;skin;33,4
+actor,34,Dwmylc1,Civilians,sa_stock,land,DWMYLC1,DWMYLC1;dwmylc1;CIVMALE;man;ped;skin;34,4
+actor,35,Hmogar,Civilians,sa_stock,land,HMOGAR,HMOGAR;HMOgar;CIVMALE;man;ped;skin;35,4
+actor,36,Wmygol1,Civilians,sa_stock,land,WMYGOL1,WMYGOL1;WMYgol1;CIVMALE;man;ped;skin;36,4
+actor,37,Wmygol2,Civilians,sa_stock,land,WMYGOL2,WMYGOL2;WMYgol2;CIVMALE;man;ped;skin;37,4
+actor,38,Hfori,Civilians,sa_stock,land,HFORI,HFORI;hfori;CIVFEMALE;woman;ped;skin;38,5
+actor,39,Hfost,Civilians,sa_stock,land,HFOST,HFOST;hfost;CIVFEMALE;oldfatwoman;ped;skin;39,5
+actor,40,Hfyri,Civilians,sa_stock,land,HFYRI,HFYRI;HFYRI;CIVFEMALE;sexywoman;ped;skin;40,5
+actor,41,Hfyst,Civilians,sa_stock,land,HFYST,HFYST;HFYST;CIVFEMALE;woman;ped;skin;41,5
+actor,43,Hmori,Civilians,sa_stock,land,HMORI,HMORI;HMORI;CIVMALE;man;ped;skin;43,4
+actor,44,Hmost,Civilians,sa_stock,land,HMOST,HMOST;HMOST;CIVMALE;man;ped;skin;44,4
+actor,45,Hmybe,Civilians,sa_stock,land,HMYBE,HMYBE;HMYBE;CIVMALE;man;ped;skin;45,4
+actor,46,Hmyri,Civilians,sa_stock,land,HMYRI,HMYRI;HMYRI;CIVMALE;man;ped;skin;46,4
+actor,47,Hmycr,Criminals,sa_stock,land,HMYCR,HMYCR;HMYCR;CRIMINAL;man;ped;skin;47,20
+actor,48,Hmyst,Civilians,sa_stock,land,HMYST,HMYST;HMYST;CIVMALE;man;ped;skin;48,4
+actor,49,Omokung,Civilians,sa_stock,land,OMOKUNG,OMOKUNG;OMOkung;CIVMALE;oldman;ped;skin;49,4
+actor,50,Wmymech,Civilians,sa_stock,land,WMYMECH,WMYMECH;WMYMECH;CIVMALE;man;ped;skin;50,4
+actor,51,Bmymoun,Civilians,sa_stock,land,BMYMOUN,BMYMOUN;BMYMOUN;CIVMALE;man;ped;skin;51,4
+actor,52,Wmymoun,Civilians,sa_stock,land,WMYMOUN,WMYMOUN;WMYMOUN;CIVMALE;man;ped;skin;52,4
+actor,53,Ofori,Civilians,sa_stock,land,OFORI,OFORI;OFORI;CIVFEMALE;oldwoman;ped;skin;53,5
+actor,54,Ofost,Civilians,sa_stock,land,OFOST,OFOST;OFOST;CIVFEMALE;oldwoman;ped;skin;54,5
+actor,55,Ofyri,Civilians,sa_stock,land,OFYRI,OFYRI;OFYRI;CIVFEMALE;woman;ped;skin;55,5
+actor,56,Ofyst,Civilians,sa_stock,land,OFYST,OFYST;OFYST;CIVFEMALE;woman;ped;skin;56,5
+actor,57,Omori,Civilians,sa_stock,land,OMORI,OMORI;OMORI;CIVMALE;man;ped;skin;57,4
+actor,58,Omost,Civilians,sa_stock,land,OMOST,OMOST;OMOST;CIVMALE;man;ped;skin;58,4
+actor,59,Omyri,Civilians,sa_stock,land,OMYRI,OMYRI;OMYRI;CIVMALE;man;ped;skin;59,4
+actor,60,Omyst,Civilians,sa_stock,land,OMYST,OMYST;OMYST;CIVMALE;man;ped;skin;60,4
+actor,61,Wmyplt,Civilians,sa_stock,land,WMYPLT,WMYPLT;WMYPLT;CIVMALE;man;ped;skin;61,4
+actor,62,Wmopj,Civilians,sa_stock,land,WMOPJ,WMOPJ;WMOpj;CIVMALE;oldman;ped;skin;62,4
+actor,63,Bfypro,Prostitutes,sa_stock,land,BFYPRO,BFYPRO;BFYPRO;PROSTITUTE;pro;ped;skin;63,22
+actor,64,Hfypro,Prostitutes,sa_stock,land,HFYPRO,HFYPRO;HFYPRO;PROSTITUTE;pro;ped;skin;64,22
+actor,66,Bmypol1,Civilians,sa_stock,land,BMYPOL1,BMYPOL1;BMYpol1;CIVMALE;man;ped;skin;66,4
+actor,67,Bmypol2,Civilians,sa_stock,land,BMYPOL2,BMYPOL2;BMYpol2;CIVMALE;man;ped;skin;67,4
+actor,68,Wmoprea,Civilians,sa_stock,land,WMOPREA,WMOPREA;WMOprea;CIVMALE;man;ped;skin;68,4
+actor,69,Sbfyst,Civilians,sa_stock,land,SBFYST,SBFYST;sbfyst;CIVFEMALE;woman;ped;skin;69,5
+actor,70,Wmosci,Civilians,sa_stock,land,WMOSCI,WMOSCI;WMOsci;CIVMALE;man;ped;skin;70,4
+actor,71,Wmysgrd,Civilians,sa_stock,land,WMYSGRD,WMYSGRD;WMYSGRD;CIVMALE;man;ped;skin;71,4
+actor,72,Swmyhp1,Civilians,sa_stock,land,SWMYHP1,SWMYHP1;SWMYhp1;CIVMALE;man;ped;skin;72,4
+actor,73,Swmyhp2,Civilians,sa_stock,land,SWMYHP2,SWMYHP2;SWMYhp2;CIVMALE;man;ped;skin;73,4
+actor,75,Swfopro,Prostitutes,sa_stock,land,SWFOPRO,SWFOPRO;sWFOpro;PROSTITUTE;pro;ped;skin;75,22
+actor,76,Wfystew,Civilians,sa_stock,land,WFYSTEW,WFYSTEW;WFYSTEW;CIVFEMALE;sexywoman;ped;skin;76,5
+actor,77,Swmotr1,Civilians,sa_stock,land,SWMOTR1,SWMOTR1;sWMOtr1;CIVMALE;man;ped;skin;77,4
+actor,78,Wmotr1,Civilians,sa_stock,land,WMOTR1,WMOTR1;WMOTR1;CIVMALE;man;ped;skin;78,4
+actor,79,Bmotr1,Civilians,sa_stock,land,BMOTR1,BMOTR1;BMOTR1;CIVMALE;man;ped;skin;79,4
+actor,80,Vbmybox,Civilians,sa_stock,land,VBMYBOX,VBMYBOX;VBMYbox;CIVMALE;man;ped;skin;80,4
+actor,81,Vwmybox,Civilians,sa_stock,land,VWMYBOX,VWMYBOX;VWMYbox;CIVMALE;man;ped;skin;81,4
+actor,82,Vhmyelv,Civilians,sa_stock,land,VHMYELV,VHMYELV;VHMYELV;CIVMALE;man;ped;skin;82,4
+actor,83,Vbmyelv,Civilians,sa_stock,land,VBMYELV,VBMYELV;VBMYELV;CIVMALE;man;ped;skin;83,4
+actor,84,Vimyelv,Civilians,sa_stock,land,VIMYELV,VIMYELV;VIMYELV;CIVMALE;man;ped;skin;84,4
+actor,85,Vwfypro,Prostitutes,sa_stock,land,VWFYPRO,VWFYPRO;VWFYPRO;PROSTITUTE;pro;ped;skin;85,22
+actor,87,Vwfyst1,Civilians,sa_stock,land,VWFYST1,VWFYST1;VWFYST1;CIVFEMALE;sexywoman;ped;skin;87,5
+actor,88,Wfori,Civilians,sa_stock,land,WFORI,WFORI;WFORI;CIVFEMALE;oldwoman;ped;skin;88,5
+actor,89,Wfost,Civilians,sa_stock,land,WFOST,WFOST;WFOST;CIVFEMALE;oldfatwoman;ped;skin;89,5
+actor,90,Wfyjg,Civilians,sa_stock,land,WFYJG,WFYJG;WFYJG;CIVFEMALE;jogwoman;ped;skin;90,5
+actor,91,Wfyri,Civilians,sa_stock,land,WFYRI,WFYRI;WFYRI;CIVFEMALE;sexywoman;ped;skin;91,5
+actor,92,Wfyro,Civilians,sa_stock,land,WFYRO,WFYRO;WFYRO;CIVFEMALE;skate;ped;skin;92,5
+actor,93,Wfyst,Civilians,sa_stock,land,WFYST,WFYST;WFYST;CIVFEMALE;sexywoman;ped;skin;93,5
+actor,94,Wmori,Civilians,sa_stock,land,WMORI,WMORI;WMORI;CIVMALE;man;ped;skin;94,4
+actor,95,Wmost,Civilians,sa_stock,land,WMOST,WMOST;WMOST;CIVMALE;man;ped;skin;95,4
+actor,96,Wmyjg,Civilians,sa_stock,land,WMYJG,WMYJG;WMYJG;CIVMALE;jogger;ped;skin;96,4
+actor,97,Wmylg,Civilians,sa_stock,land,WMYLG,WMYLG;WMYlG;CIVMALE;jogger;ped;skin;97,4
+actor,98,Wmyri,Civilians,sa_stock,land,WMYRI,WMYRI;WMYRI;CIVMALE;man;ped;skin;98,4
+actor,99,Wmyro,Civilians,sa_stock,land,WMYRO,WMYRO;WMYRO;CIVMALE;skate;ped;skin;99,4
+actor,100,Wmycr,Criminals,sa_stock,land,WMYCR,WMYCR;WMYCR;CRIMINAL;man;ped;skin;100,20
+actor,101,Wmyst,Civilians,sa_stock,land,WMYST,WMYST;WMYST;CIVMALE;man;ped;skin;101,4
+actor,102,Ballas1,Gangs,sa_stock,land,BALLAS1,BALLAS1;BALLAS1;GANG1;gang1;ped;skin;102,7
+actor,103,Ballas2,Gangs,sa_stock,land,BALLAS2,BALLAS2;BALLAS2;GANG1;gang2;ped;skin;103,7
+actor,104,Ballas3,Gangs,sa_stock,land,BALLAS3,BALLAS3;BALLAS3;GANG1;gang1;ped;skin;104,7
+actor,105,Fam1,Gangs,sa_stock,land,FAM1,FAM1;FAM1;GANG2;gang2;ped;skin;105,8
+actor,106,Fam2,Gangs,sa_stock,land,FAM2,FAM2;FAM2;GANG2;gang1;ped;skin;106,8
+actor,107,Fam3,Gangs,sa_stock,land,FAM3,FAM3;FAM3;GANG2;gang2;ped;skin;107,8
+actor,108,Lsv1,Gangs,sa_stock,land,LSV1,LSV1;LSV1;GANG3;gang1;ped;skin;108,9
+actor,109,Lsv2,Gangs,sa_stock,land,LSV2,LSV2;LSV2;GANG3;gang2;ped;skin;109,9
+actor,110,Lsv3,Gangs,sa_stock,land,LSV3,LSV3;LSV3;GANG3;gang1;ped;skin;110,9
+actor,111,Maffa,Criminals,sa_stock,land,MAFFA,MAFFA;MAFFA;CRIMINAL;man;ped;skin;111,20
+actor,112,Maffb,Criminals,sa_stock,land,MAFFB,MAFFB;MAFFB;CRIMINAL;man;ped;skin;112,20
+actor,113,Mafboss,Criminals,sa_stock,land,MAFBOSS,MAFBOSS;MAFBOSS;CRIMINAL;man;ped;skin;113,20
+actor,114,Vla1,Gangs,sa_stock,land,VLA1,VLA1;VLA1;GANG8;gang1;ped;skin;114,14
+actor,115,Vla2,Gangs,sa_stock,land,VLA2,VLA2;VLA2;GANG8;gang2;ped;skin;115,14
+actor,116,Vla3,Gangs,sa_stock,land,VLA3,VLA3;VLA3;GANG8;gang1;ped;skin;116,14
+actor,117,Triada,Gangs,sa_stock,land,TRIADA,TRIADA;TRIADA;GANG7;man;ped;skin;117,13
+actor,118,Triadb,Gangs,sa_stock,land,TRIADB,TRIADB;TRIADB;GANG7;man;ped;skin;118,13
+actor,120,Triboss,Gangs,sa_stock,land,TRIBOSS,TRIBOSS;TRIBOSS;GANG7;man;ped;skin;120,13
+actor,121,Dnb1,Gangs,sa_stock,land,DNB1,DNB1;DNB1;GANG5;gang1;ped;skin;121,11
+actor,122,Dnb2,Gangs,sa_stock,land,DNB2,DNB2;DNB2;GANG5;gang2;ped;skin;122,11
+actor,123,Dnb3,Gangs,sa_stock,land,DNB3,DNB3;DNB3;GANG5;gang1;ped;skin;123,11
+actor,124,Vmaff1,Gangs,sa_stock,land,VMAFF1,VMAFF1;VMAFF1;GANG6;gang1;ped;skin;124,12
+actor,125,Vmaff2,Gangs,sa_stock,land,VMAFF2,VMAFF2;VMAFF2;GANG6;man;ped;skin;125,12
+actor,126,Vmaff3,Gangs,sa_stock,land,VMAFF3,VMAFF3;VMAFF3;GANG6;man;ped;skin;126,12
+actor,127,Vmaff4,Gangs,sa_stock,land,VMAFF4,VMAFF4;VMAFF4;GANG6;man;ped;skin;127,12
+actor,128,Dnmylc,Civilians,sa_stock,land,DNMYLC,DNMYLC;DNMYLC;CIVMALE;man;ped;skin;128,4
+actor,129,Dnfolc1,Civilians,sa_stock,land,DNFOLC1,DNFOLC1;DNFOLC1;CIVFEMALE;oldwoman;ped;skin;129,5
+actor,130,Dnfolc2,Civilians,sa_stock,land,DNFOLC2,DNFOLC2;DNFOLC2;CIVFEMALE;oldwoman;ped;skin;130,5
+actor,131,Dnfylc,Civilians,sa_stock,land,DNFYLC,DNFYLC;DNFYLC;CIVFEMALE;sexywoman;ped;skin;131,5
+actor,132,Dnmolc1,Civilians,sa_stock,land,DNMOLC1,DNMOLC1;DNMOLC1;CIVMALE;man;ped;skin;132,4
+actor,133,Dnmolc2,Civilians,sa_stock,land,DNMOLC2,DNMOLC2;DNMOLC2;CIVMALE;man;ped;skin;133,4
+actor,134,Sbmotr2,Civilians,sa_stock,land,SBMOTR2,SBMOTR2;SBMOTR2;CIVMALE;oldman;ped;skin;134,4
+actor,135,Swmotr2,Civilians,sa_stock,land,SWMOTR2,SWMOTR2;SWMOTR2;CIVMALE;man;ped;skin;135,4
+actor,136,Sbmytr3,Civilians,sa_stock,land,SBMYTR3,SBMYTR3;SBMYTR3;CIVMALE;man;ped;skin;136,4
+actor,137,Swmotr3,Civilians,sa_stock,land,SWMOTR3,SWMOTR3;SWMOTR3;CIVMALE;man;ped;skin;137,4
+actor,138,Wfybe,Civilians,sa_stock,land,WFYBE,WFYBE;WFYBE;CIVFEMALE;woman;ped;skin;138,5
+actor,139,Bfybe,Civilians,sa_stock,land,BFYBE,BFYBE;BFYBE;CIVFEMALE;woman;ped;skin;139,5
+actor,140,Hfybe,Civilians,sa_stock,land,HFYBE,HFYBE;HFYBE;CIVFEMALE;woman;ped;skin;140,5
+actor,141,Sofybu,Civilians,sa_stock,land,SOFYBU,SOFYBU;SOFYBU;CIVFEMALE;busywoman;ped;skin;141,5
+actor,142,Sbmyst,Civilians,sa_stock,land,SBMYST,SBMYST;SBMYST;CIVMALE;man;ped;skin;142,4
+actor,143,Sbmycr,Criminals,sa_stock,land,SBMYCR,SBMYCR;SBMYCR;CRIMINAL;gang1;ped;skin;143,20
+actor,144,Bmycg,Criminals,sa_stock,land,BMYCG,BMYCG;bmycg;CRIMINAL;gang2;ped;skin;144,20
+actor,145,Wfycrk,Civilians,sa_stock,land,WFYCRK,WFYCRK;Wfycrk;CIVFEMALE;woman;ped;skin;145,5
+actor,146,Hmycm,Criminals,sa_stock,land,HMYCM,HMYCM;hmycm;CRIMINAL;man;ped;skin;146,20
+actor,147,Wmybu,Civilians,sa_stock,land,WMYBU,WMYBU;wmybu;CIVMALE;man;ped;skin;147,4
+actor,148,Bfybu,Civilians,sa_stock,land,BFYBU,BFYBU;bfybu;CIVFEMALE;busywoman;ped;skin;148,5
+actor,150,Wfybu,Civilians,sa_stock,land,WFYBU,WFYBU;wfybu;CIVFEMALE;busywoman;ped;skin;150,5
+actor,151,Dwfylc1,Civilians,sa_stock,land,DWFYLC1,DWFYLC1;Dwfylc1;CIVFEMALE;sexywoman;ped;skin;151,5
+actor,152,Wfypro,Prostitutes,sa_stock,land,WFYPRO,WFYPRO;WFYpro;PROSTITUTE;pro;ped;skin;152,22
+actor,153,Wmyconb,Civilians,sa_stock,land,WMYCONB,WMYCONB;wmyconb;CIVMALE;man;ped;skin;153,4
+actor,154,Wmybe,Civilians,sa_stock,land,WMYBE,WMYBE;wmybe;CIVMALE;man;ped;skin;154,4
+actor,155,Wmypizz,Civilians,sa_stock,land,WMYPIZZ,WMYPIZZ;wmypizz;CIVMALE;man;ped;skin;155,4
+actor,156,Bmobar,Civilians,sa_stock,land,BMOBAR,BMOBAR;bmobar;CIVMALE;man;ped;skin;156,4
+actor,157,Cwfyhb,Civilians,sa_stock,land,CWFYHB,CWFYHB;cwfyhb;CIVFEMALE;woman;ped;skin;157,5
+actor,158,Cwmofr,Civilians,sa_stock,land,CWMOFR,CWMOFR;cwmofr;CIVMALE;man;ped;skin;158,4
+actor,159,Cwmohb1,Civilians,sa_stock,land,CWMOHB1,CWMOHB1;cwmohb1;CIVMALE;man;ped;skin;159,4
+actor,160,Cwmohb2,Civilians,sa_stock,land,CWMOHB2,CWMOHB2;cwmohb2;CIVMALE;oldman;ped;skin;160,4
+actor,161,Cwmyfr,Civilians,sa_stock,land,CWMYFR,CWMYFR;cwmyfr;CIVMALE;man;ped;skin;161,4
+actor,162,Cwmyhb1,Civilians,sa_stock,land,CWMYHB1,CWMYHB1;cwmyhb1;CIVMALE;oldman;ped;skin;162,4
+actor,163,Bmyboun,Civilians,sa_stock,land,BMYBOUN,BMYBOUN;bmyboun;CIVMALE;man;ped;skin;163,4
+actor,164,Wmyboun,Civilians,sa_stock,land,WMYBOUN,WMYBOUN;wmyboun;CIVMALE;man;ped;skin;164,4
+actor,165,Wmomib,Civilians,sa_stock,land,WMOMIB,WMOMIB;wmomib;CIVMALE;man;ped;skin;165,4
+actor,166,Bmymib,Civilians,sa_stock,land,BMYMIB,BMYMIB;bmymib;CIVMALE;man;ped;skin;166,4
+actor,167,Wmybell,Civilians,sa_stock,land,WMYBELL,WMYBELL;wmybell;CIVMALE;man;ped;skin;167,4
+actor,168,Bmochil,Civilians,sa_stock,land,BMOCHIL,BMOCHIL;bmochil;CIVMALE;man;ped;skin;168,4
+actor,169,Sofyri,Civilians,sa_stock,land,SOFYRI,SOFYRI;sofyri;CIVFEMALE;sexywoman;ped;skin;169,5
+actor,170,Somyst,Civilians,sa_stock,land,SOMYST,SOMYST;somyst;CIVMALE;man;ped;skin;170,4
+actor,171,Vwmybjd,Civilians,sa_stock,land,VWMYBJD,VWMYBJD;vwmybjd;CIVMALE;man;ped;skin;171,4
+actor,172,Vwfycrp,Civilians,sa_stock,land,VWFYCRP,VWFYCRP;vwfycrp;CIVFEMALE;busywoman;ped;skin;172,5
+actor,173,Sfr1,Gangs,sa_stock,land,SFR1,SFR1;SFR1;GANG4;gang1;ped;skin;173,10
+actor,174,Sfr2,Gangs,sa_stock,land,SFR2,SFR2;SFR2;GANG4;gang2;ped;skin;174,10
+actor,175,Sfr3,Gangs,sa_stock,land,SFR3,SFR3;SFR3;GANG4;gang1;ped;skin;175,10
+actor,176,Bmybar,Civilians,sa_stock,land,BMYBAR,BMYBAR;BMYBAR;CIVMALE;man;ped;skin;176,4
+actor,177,Wmybar,Civilians,sa_stock,land,WMYBAR,WMYBAR;WMYBAR;CIVMALE;man;ped;skin;177,4
+actor,178,Wfysex,Civilians,sa_stock,land,WFYSEX,WFYSEX;WFYSEX;CIVFEMALE;sexywoman;ped;skin;178,5
+actor,179,Wmyammo,Civilians,sa_stock,land,WMYAMMO,WMYAMMO;WMYAMMO;CIVMALE;man;ped;skin;179,4
+actor,180,Bmytatt,Civilians,sa_stock,land,BMYTATT,BMYTATT;BMYTATT;CIVMALE;man;ped;skin;180,4
+actor,181,Vwmycr,Criminals,sa_stock,land,VWMYCR,VWMYCR;VWMYCR;CRIMINAL;man;ped;skin;181,20
+actor,182,Vbmocd,Civilians,sa_stock,land,VBMOCD,VBMOCD;VBMOCD;CIVMALE;man;ped;skin;182,4
+actor,183,Vbmycr,Criminals,sa_stock,land,VBMYCR,VBMYCR;VBMYCR;CRIMINAL;man;ped;skin;183,20
+actor,184,Vhmycr,Criminals,sa_stock,land,VHMYCR,VHMYCR;VHMYCR;CRIMINAL;man;ped;skin;184,20
+actor,185,Sbmyri,Civilians,sa_stock,land,SBMYRI,SBMYRI;SBMYRI;CIVMALE;man;ped;skin;185,4
+actor,186,Somyri,Civilians,sa_stock,land,SOMYRI,SOMYRI;SOMYRI;CIVMALE;man;ped;skin;186,4
+actor,187,Somybu,Civilians,sa_stock,land,SOMYBU,SOMYBU;SOMYBU;CIVMALE;man;ped;skin;187,4
+actor,188,Swmyst,Civilians,sa_stock,land,SWMYST,SWMYST;SWMYST;CIVMALE;man;ped;skin;188,4
+actor,189,Wmyva,Civilians,sa_stock,land,WMYVA,WMYVA;WMYVA;CIVMALE;man;ped;skin;189,4
+actor,190,Copgrl3,Civilians,sa_stock,land,COPGRL3,COPGRL3;COPGRL3;CIVFEMALE;busywoman;ped;skin;190,5
+actor,191,Gungrl3,Civilians,sa_stock,land,GUNGRL3,GUNGRL3;GUNGRL3;CIVFEMALE;woman;ped;skin;191,5
+actor,192,Mecgrl3,Civilians,sa_stock,land,MECGRL3,MECGRL3;MECGRL3;CIVFEMALE;sexywoman;ped;skin;192,5
+actor,193,Nurgrl3,Civilians,sa_stock,land,NURGRL3,NURGRL3;NURGRL3;CIVFEMALE;sexywoman;ped;skin;193,5
+actor,194,Crogrl3,Civilians,sa_stock,land,CROGRL3,CROGRL3;CROGRL3;CIVFEMALE;sexywoman;ped;skin;194,5
+actor,195,Gangrl3,Civilians,sa_stock,land,GANGRL3,GANGRL3;GANGRL3;CIVFEMALE;woman;ped;skin;195,5
+actor,196,Cwfofr,Civilians,sa_stock,land,CWFOFR,CWFOFR;CWFOFR;CIVFEMALE;oldwoman;ped;skin;196,5
+actor,197,Cwfohb,Civilians,sa_stock,land,CWFOHB,CWFOHB;CWFOHB;CIVFEMALE;oldwoman;ped;skin;197,5
+actor,198,Cwfyfr1,Civilians,sa_stock,land,CWFYFR1,CWFYFR1;CWFYFR1;CIVFEMALE;woman;ped;skin;198,5
+actor,199,Cwfyfr2,Civilians,sa_stock,land,CWFYFR2,CWFYFR2;CWFYFR2;CIVFEMALE;woman;ped;skin;199,5
+actor,200,Cwmyhb2,Civilians,sa_stock,land,CWMYHB2,CWMYHB2;CWMYHB2;CIVMALE;man;ped;skin;200,4
+actor,201,Dwfylc2,Civilians,sa_stock,land,DWFYLC2,DWFYLC2;DWFYLC2;CIVFEMALE;woman;ped;skin;201,5
+actor,202,Dwmylc2,Civilians,sa_stock,land,DWMYLC2,DWMYLC2;DWMYLC2;CIVMALE;man;ped;skin;202,4
+actor,203,Omykara,Civilians,sa_stock,land,OMYKARA,OMYKARA;OMYKARA;CIVMALE;man;ped;skin;203,4
+actor,204,Wmykara,Civilians,sa_stock,land,WMYKARA,WMYKARA;WMYKARA;CIVMALE;man;ped;skin;204,4
+actor,205,Wfyburg,Civilians,sa_stock,land,WFYBURG,WFYBURG;WFYBURG;CIVFEMALE;woman;ped;skin;205,5
+actor,206,Vwmycd,Civilians,sa_stock,land,VWMYCD,VWMYCD;VWMYCD;CIVMALE;man;ped;skin;206,4
+actor,207,Vhfypro,Prostitutes,sa_stock,land,VHFYPRO,VHFYPRO;VHFYPRO;PROSTITUTE;pro;ped;skin;207,22
+actor,209,Omonood,Civilians,sa_stock,land,OMONOOD,OMONOOD;OMONOOD;CIVMALE;oldman;ped;skin;209,4
+actor,210,Omoboat,Civilians,sa_stock,land,OMOBOAT,OMOBOAT;OMOBOAT;CIVMALE;oldman;ped;skin;210,4
+actor,211,Wfyclot,Civilians,sa_stock,land,WFYCLOT,WFYCLOT;WFYCLOT;CIVFEMALE;woman;ped;skin;211,5
+actor,212,Vwmotr1,Civilians,sa_stock,land,VWMOTR1,VWMOTR1;VWMOTR1;CIVMALE;man;ped;skin;212,4
+actor,213,Vwmotr2,Civilians,sa_stock,land,VWMOTR2,VWMOTR2;VWMOTR2;CIVMALE;man;ped;skin;213,4
+actor,214,Vwfywai,Civilians,sa_stock,land,VWFYWAI,VWFYWAI;VWFYWAI;CIVFEMALE;woman;ped;skin;214,5
+actor,215,Sbfori,Civilians,sa_stock,land,SBFORI,SBFORI;SBFORI;CIVFEMALE;woman;ped;skin;215,5
+actor,216,Swfyri,Civilians,sa_stock,land,SWFYRI,SWFYRI;SWFYRI;CIVFEMALE;woman;ped;skin;216,5
+actor,217,Wmyclot,Civilians,sa_stock,land,WMYCLOT,WMYCLOT;WMYCLOT;CIVMALE;man;ped;skin;217,4
+actor,218,Sbfost,Civilians,sa_stock,land,SBFOST,SBFOST;SBFOST;CIVFEMALE;woman;ped;skin;218,5
+actor,219,Sbfyri,Civilians,sa_stock,land,SBFYRI,SBFYRI;SBFYRI;CIVFEMALE;woman;ped;skin;219,5
+actor,220,Sbmocd,Civilians,sa_stock,land,SBMOCD,SBMOCD;SBMOCD;CIVMALE;man;ped;skin;220,4
+actor,221,Sbmori,Civilians,sa_stock,land,SBMORI,SBMORI;SBMORI;CIVMALE;man;ped;skin;221,4
+actor,222,Sbmost,Civilians,sa_stock,land,SBMOST,SBMOST;SBMOST;CIVMALE;man;ped;skin;222,4
+actor,223,Shmycr,Criminals,sa_stock,land,SHMYCR,SHMYCR;SHMYCR;CRIMINAL;man;ped;skin;223,20
+actor,224,Sofori,Civilians,sa_stock,land,SOFORI,SOFORI;SOFORI;CIVFEMALE;woman;ped;skin;224,5
+actor,225,Sofost,Civilians,sa_stock,land,SOFOST,SOFOST;SOFOST;CIVFEMALE;woman;ped;skin;225,5
+actor,226,Sofyst,Civilians,sa_stock,land,SOFYST,SOFYST;SOFYST;CIVFEMALE;woman;ped;skin;226,5
+actor,227,Somobu,Civilians,sa_stock,land,SOMOBU,SOMOBU;SOMOBU;CIVMALE;man;ped;skin;227,4
+actor,228,Somori,Civilians,sa_stock,land,SOMORI,SOMORI;SOMORI;CIVMALE;man;ped;skin;228,4
+actor,229,Somost,Civilians,sa_stock,land,SOMOST,SOMOST;SOMOST;CIVMALE;man;ped;skin;229,4
+actor,230,Swmotr5,Civilians,sa_stock,land,SWMOTR5,SWMOTR5;SWMOTR5;CIVMALE;man;ped;skin;230,4
+actor,231,Swfori,Civilians,sa_stock,land,SWFORI,SWFORI;SWFORI;CIVFEMALE;woman;ped;skin;231,5
+actor,232,Swfost,Civilians,sa_stock,land,SWFOST,SWFOST;SWFOST;CIVFEMALE;woman;ped;skin;232,5
+actor,233,Swfyst,Civilians,sa_stock,land,SWFYST,SWFYST;SWFYST;CIVFEMALE;woman;ped;skin;233,5
+actor,234,Swmocd,Civilians,sa_stock,land,SWMOCD,SWMOCD;SWMOCD;CIVMALE;man;ped;skin;234,4
+actor,235,Swmori,Civilians,sa_stock,land,SWMORI,SWMORI;SWMORI;CIVMALE;man;ped;skin;235,4
+actor,236,Swmost,Civilians,sa_stock,land,SWMOST,SWMOST;SWMOST;CIVMALE;man;ped;skin;236,4
+actor,237,Shfypro,Prostitutes,sa_stock,land,SHFYPRO,SHFYPRO;SHFYPRO;PROSTITUTE;pro;ped;skin;237,22
+actor,238,Sbfypro,Prostitutes,sa_stock,land,SBFYPRO,SBFYPRO;SBFYPRO;PROSTITUTE;pro;ped;skin;238,22
+actor,239,Swmotr4,Civilians,sa_stock,land,SWMOTR4,SWMOTR4;SWMOTR4;CIVMALE;man;ped;skin;239,4
+actor,240,Swmyri,Civilians,sa_stock,land,SWMYRI,SWMYRI;SWMYRI;CIVMALE;man;ped;skin;240,4
+actor,241,Smyst,Civilians,sa_stock,land,SMYST,SMYST;SMYST;CIVMALE;man;ped;skin;241,4
+actor,242,Smyst2,Civilians,sa_stock,land,SMYST2,SMYST2;SMYST2;CIVMALE;man;ped;skin;242,4
+actor,243,Sfypro,Prostitutes,sa_stock,land,SFYPRO,SFYPRO;SFYPRO;PROSTITUTE;pro;ped;skin;243,22
+actor,244,Vbfyst2,Civilians,sa_stock,land,VBFYST2,VBFYST2;VBFYST2;CIVFEMALE;sexywoman;ped;skin;244,5
+actor,245,Vbfypro,Prostitutes,sa_stock,land,VBFYPRO,VBFYPRO;VBFYPRO;PROSTITUTE;pro;ped;skin;245,22
+actor,246,Vhfyst3,Civilians,sa_stock,land,VHFYST3,VHFYST3;VHFYST3;CIVFEMALE;sexywoman;ped;skin;246,5
+actor,247,Bikera,Civilians,sa_stock,land,BIKERA,BIKERA;BIKERA;CIVMALE;man;ped;skin;247,4
+actor,248,Bikerb,Civilians,sa_stock,land,BIKERB,BIKERB;BIKERB;CIVMALE;man;ped;skin;248,4
+actor,249,Bmypimp,Civilians,sa_stock,land,BMYPIMP,BMYPIMP;BMYPIMP;CIVMALE;man;ped;skin;249,4
+actor,250,Swmycr,Criminals,sa_stock,land,SWMYCR,SWMYCR;SWMYCR;CRIMINAL;man;ped;skin;250,20
+actor,251,Wfylg,Civilians,sa_stock,land,WFYLG,WFYLG;WFYLG;CIVFEMALE;woman;ped;skin;251,5
+actor,252,Wmyva2,Civilians,sa_stock,land,WMYVA2,WMYVA2;WMYVA2;CIVMALE;man;ped;skin;252,4
+actor,253,Bmosec,Civilians,sa_stock,land,BMOSEC,BMOSEC;BMOSEC;CIVMALE;man;ped;skin;253,4
+actor,254,Bikdrug,Civilians,sa_stock,land,BIKDRUG,BIKDRUG;BIKDRUG;CIVMALE;man;ped;skin;254,4
+actor,255,Wmych,Civilians,sa_stock,land,WMYCH,WMYCH;WMYCH;CIVMALE;man;ped;skin;255,4
+actor,256,Sbfystr,Civilians,sa_stock,land,SBFYSTR,SBFYSTR;SBFYSTR;CIVFEMALE;sexywoman;ped;skin;256,5
+actor,257,Swfystr,Civilians,sa_stock,land,SWFYSTR,SWFYSTR;SWFYSTR;CIVFEMALE;sexywoman;ped;skin;257,5
+actor,258,Heck1,Civilians,sa_stock,land,HECK1,HECK1;HECK1;CIVMALE;man;ped;skin;258,4
+actor,259,Heck2,Civilians,sa_stock,land,HECK2,HECK2;HECK2;CIVMALE;man;ped;skin;259,4
+actor,260,Bmycon,Civilians,sa_stock,land,BMYCON,BMYCON;BMYCON;CIVMALE;man;ped;skin;260,4
+actor,261,Wmycd1,Civilians,sa_stock,land,WMYCD1,WMYCD1;WMYCD1;CIVMALE;man;ped;skin;261,4
+actor,262,Bmocd,Civilians,sa_stock,land,BMOCD,BMOCD;BMOCD;CIVMALE;man;ped;skin;262,4
+actor,263,Vwfywa2,Civilians,sa_stock,land,VWFYWA2,VWFYWA2;VWFYWA2;CIVFEMALE;woman;ped;skin;263,5
+actor,264,Wmoice,Civilians,sa_stock,land,WMOICE,WMOICE;WMOICE;CIVMALE;man;ped;skin;264,4
 actor,265,Tenpen,Civilians,sa_stock,land,TENPEN,TENPEN;TENPEN;CIVMALE;man;ped;skin;265,4
 actor,266,Pulaski,Civilians,sa_stock,land,PULASKI,PULASKI;PULASKI;CIVMALE;man;ped;skin;266,4
 actor,267,Hern,Civilians,sa_stock,land,HERN,HERN;HERN;CIVMALE;man;ped;skin;267,4
@@ -14827,3 +14798,29 @@ actor,269,Smoke,Civilians,sa_stock,land,SMOKE,SMOKE;SMOKE;CIVMALE;man;ped;skin;2
 actor,270,Sweet,Civilians,sa_stock,land,SWEET,SWEET;SWEET;CIVMALE;man;ped;skin;270,4
 actor,271,Ryder2,Civilians,sa_stock,land,RYDER2,RYDER2;RYDER2;CIVMALE;man;ped;skin;271,4
 actor,272,Forelli,Civilians,sa_stock,land,FORELLI,FORELLI;FORELLI;CIVMALE;man;ped;skin;272,4
+actor,274,Laemt1,Emergency Services,sa_stock,land,laemt1,laemt1;laemt1;MEDIC;swat;ped;skin;274,18
+actor,275,Lvemt1,Emergency Services,sa_stock,land,lvemt1,lvemt1;lvemt1;MEDIC;swat;ped;skin;275,18
+actor,276,Sfemt1,Emergency Services,sa_stock,land,sfemt1,sfemt1;sfemt1;MEDIC;swat;ped;skin;276,18
+actor,280,Lapd1,Police,sa_stock,land,lapd1,lapd1;lapd1;COP;swat;ped;skin;280,6
+actor,281,Sfpd1,Police,sa_stock,land,sfpd1,sfpd1;sfpd1;COP;swat;ped;skin;281,6
+actor,282,Lvpd1,Police,sa_stock,land,lvpd1,lvpd1;lvpd1;COP;swat;ped;skin;282,6
+actor,283,Csher,Police,sa_stock,land,csher,csher;csher;COP;swat;ped;skin;283,6
+actor,284,Lapdm1,Police,sa_stock,land,lapdm1,lapdm1;lapdm1;COP;swat;ped;skin;284,6
+actor,285,Swat,Police,sa_stock,land,swat,swat;swat;COP;swat;ped;skin;285,6
+actor,286,Fbi,Police,sa_stock,land,fbi,fbi;fbi;COP;swat;ped;skin;286,6
+actor,287,Army,Police,sa_stock,land,army,army;army;COP;swat;ped;skin;287,6
+actor,288,Dsher,Police,sa_stock,land,dsher,dsher;dsher;COP;swat;ped;skin;288,6
+actor,290,Rose,Civilians,sa_stock,land,ROSE,ROSE;ROSE;CIVMALE;man;ped;skin;290,4
+actor,291,Paul,Civilians,sa_stock,land,PAUL,PAUL;PAUL;CIVMALE;man;ped;skin;291,4
+actor,292,Cesar,Civilians,sa_stock,land,CESAR,CESAR;CESAR;CIVMALE;man;ped;skin;292,4
+actor,293,Ogloc,Civilians,sa_stock,land,OGLOC,OGLOC;OGLOC;CIVMALE;man;ped;skin;293,4
+actor,294,Wuzimu,Civilians,sa_stock,land,WUZIMU,WUZIMU;WUZIMU;CIVMALE;man;ped;skin;294,4
+actor,295,Torino,Civilians,sa_stock,land,TORINO,TORINO;TORINO;CIVMALE;man;ped;skin;295,4
+actor,296,Jizzy,Civilians,sa_stock,land,JIZZY,JIZZY;JIZZY;CIVMALE;man;ped;skin;296,4
+actor,297,Maddogg,Civilians,sa_stock,land,MADDOGG,MADDOGG;MADDOGG;CIVMALE;man;ped;skin;297,4
+actor,298,Cat,Civilians,sa_stock,land,CAT,CAT;CAT;CIVMALE;man;ped;skin;298,4
+actor,299,Claude,Civilians,sa_stock,land,CLAUDE,CLAUDE;CLAUDE;CIVMALE;man;ped;skin;299,4
+# Missing stock vehicle IDE rows restored from retail GTA SA 2.01.
+vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
+vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
+vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
