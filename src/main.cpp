@@ -645,15 +645,8 @@ static void SetupCallbacks() {
                 if (modelChanged) {
                     EnqueueWorldCommand({ WorldCmdType::Delete, ent->key, ent->type,
                                           ent->modelId, {}, {}, 1.0f });
-                    ent->type = original.type;
-                    ent->modelId = original.modelId;
-                    ent->label = original.label;
-                    ent->source = original.source;
                 }
-                ent->pos = original.pos;
-                ent->rot = original.rot;
-                ent->scale = original.scale;
-                ent->anim = original.anim;
+                RestoreEntityFromBackup(*ent, original);
                 if (modelChanged) {
                     EnqueueWorldCommand({ WorldCmdType::Spawn, ent->key, ent->type,
                                           ent->modelId, ent->pos, ent->rot, ent->scale });
