@@ -536,7 +536,7 @@ static void AppendSearchCharacter(EditorState& state, char value) {
     const size_t length = std::strlen(state.searchQuery);
     if (length + 1 >= sizeof(state.searchQuery)) return;
     state.searchQuery[length] = value;
-    state.searchQuery[length + 1] = '\\0';
+    state.searchQuery[length + 1] = '\0';
 }
 
 static void BackspaceSearchQuery(EditorState& state) {
@@ -547,7 +547,7 @@ static void BackspaceSearchQuery(EditorState& state) {
            (static_cast<unsigned char>(state.searchQuery[start]) & 0xC0u) == 0x80u) {
         --start;
     }
-    state.searchQuery[start] = '\\0';
+    state.searchQuery[start] = '\0';
 }
 
 static void DrawSearchKeyRow(EditorState& state, const char* keys, int rowId,
@@ -565,7 +565,7 @@ static void DrawSearchKeyRow(EditorState& state, const char* keys, int rowId,
     ImGui::PushID(rowId);
     for (int i = 0; i < count; ++i) {
         if (i > 0) ImGui::SameLine(0.0f, gap);
-        char key[2] = { keys[i], '\\0' };
+        char key[2] = { keys[i], '\0' };
         if (TouchButton(key, ImVec2(keyWidth, 29.0f * s)))
             AppendSearchCharacter(state, key[0]);
     }
