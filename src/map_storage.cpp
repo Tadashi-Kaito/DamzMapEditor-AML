@@ -419,6 +419,11 @@ std::string LowerAscii(std::string value) {
     return value;
 }
 
+bool HasJsonExtension(const std::string& filename) {
+    return filename.size() > 5 &&
+           LowerAscii(filename.substr(filename.size() - 5)) == ".json";
+}
+
 bool ReadHeaderText(const std::string& path, std::string& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
@@ -485,7 +490,7 @@ bool ResolveSlotFile(const std::string& mapsDir, int32_t slot,
     bool found = false;
     while (dirent* ent = readdir(dir)) {
         const std::string filename(ent->d_name);
-        if (filename.size() <= 5 || filename.compare(filename.size() - 5, 5, ".json") != 0) continue;
+        if (!HasJsonExtension(filename)) continue;
         int32_t candidateSlot = -1;
         std::string candidateName;
         const std::string candidatePath = JoinPath(mapsDir, filename);
