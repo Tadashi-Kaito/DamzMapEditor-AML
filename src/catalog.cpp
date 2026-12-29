@@ -93,7 +93,7 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
 
         std::istringstream row(line);
-        std::string typeText, idText, name, category, source, classText, modelName, aliases;
+        std::string typeText, idText, name, category, source, classText, modelName, aliases, pedTypeText;
         if (!std::getline(row, typeText, ',') ||
             !std::getline(row, idText, ',') ||
             !std::getline(row, name, ',')) {
@@ -104,6 +104,7 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         std::getline(row, classText, ',');
         std::getline(row, modelName, ',');
         std::getline(row, aliases, ',');
+        std::getline(row, pedTypeText, ',');
 
         typeText = ToLower(typeText);
         if (typeText != "object" && typeText != "actor" && typeText != "vehicle") continue;
@@ -127,6 +128,12 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         entry.vehicleClass = vehicleClass;
         entry.modelName = modelName.empty() ? name : modelName;
         entry.aliases = aliases;
+        if (type == EntityType::Actor && !pedTypeText.empty()) {
+            char* pedEnd = nullptr;
+            const long pedType = std::strtol(pedTypeText.c_str(), &pedEnd, 10);
+            if (pedEnd != pedTypeText.c_str() && *pedEnd == '\\0' && pedType >= 0 && pedType <= 31)
+                entry.pedType = static_cast<int32_t>(pedType);
+        }
 
         const auto existing = std::find_if(entries_.begin(), entries_.end(),
             [&](const CatalogEntry& current) {
