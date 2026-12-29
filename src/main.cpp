@@ -195,6 +195,7 @@ static std::mutex g_touchCaptureRectsMutex;
 static std::vector<UiTouchRect> g_touchCaptureRects;
 static std::mutex g_touchFingerMutex;
 static std::unordered_map<int, bool> g_capturedTouchFingers;
+static int g_editorPointerFinger = -1;
 static std::atomic<float> g_playerX{0.0f};
 static std::atomic<float> g_playerY{0.0f};
 static std::atomic<float> g_playerZ{0.0f};
@@ -1489,6 +1490,7 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
         }
         std::lock_guard<std::mutex> fingerLock(g_touchFingerMutex);
         g_capturedTouchFingers.clear();
+        g_editorPointerFinger = -1;
     }
 #endif
 
@@ -1514,25 +1516,31 @@ static bool IsTouchInsideEditorControl(int x, int y) {
 static void HookedAndTouchEvent(int type, int fingerId, int x, int y) {
     if (g_overlayVisible.load(std::memory_order_relaxed)) {
         bool captured = false;
+        bool sendToImGui = false;
         {
             std::lock_guard<std::mutex> lock(g_touchFingerMutex);
             if (type == kTouchPush) {
                 captured = IsTouchInsideEditorControl(x, y);
                 g_capturedTouchFingers[fingerId] = captured;
+                if (captured && g_editorPointerFinger < 0) {
+                    g_editorPointerFinger = fingerId;
+                }
             } else {
                 const auto it = g_capturedTouchFingers.find(fingerId);
                 captured = (it != g_capturedTouchFingers.end()) && it->second;
             }
+
+            sendToImGui = captured && (g_editorPointerFinger == fingerId);
             if (type == kTouchRelease) {
                 g_capturedTouchFingers.erase(fingerId);
+                if (g_editorPointerFinger == fingerId) g_editorPointerFinger = -1;
             }
         }
 
         if (captured) {
-            // ImGui uses a single pointer. Secondary pointers beginning on
-            // editor controls are swallowed, while simultaneous gameplay
-            // fingers that began outside the editor remain forwarded to GTA.
-            if (fingerId == 0) {
+            // The editor can use a second finger while another finger holds
+            // the GTA joystick/camera outside the editor controls.
+            if (sendToImGui) {
                 int action = -1;
                 if (type == kTouchPush) action = 0;
                 else if (type == kTouchRelease) action = 1;
