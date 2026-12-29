@@ -48,6 +48,28 @@ int main() {
     }
     Check(actorIds.count(0) == 1 && actorIds.count(299) == 1,
           "stock ped catalog includes CJ and Claude endpoints");
+    int maleActors = 0;
+    int femaleActors = 0;
+    int specialActors = 0;
+    bool foundFemaleWfyri = false;
+    bool foundSpecialMaccer = false;
+    for (const CatalogEntry& entry : actors) {
+        switch (GetActorGenderCategory(entry)) {
+            case ActorGenderCategory::Male: ++maleActors; break;
+            case ActorGenderCategory::Female:
+                ++femaleActors;
+                if (entry.modelId == 91) foundFemaleWfyri = true;
+                break;
+            case ActorGenderCategory::Special:
+                ++specialActors;
+                if (entry.modelId == 2) foundSpecialMaccer = true;
+                break;
+        }
+    }
+    Check(maleActors > 0 && femaleActors > 0 && specialActors == 2,
+          "stock actors split into male, female and the two special characters");
+    Check(foundFemaleWfyri && foundSpecialMaccer,
+          "WFYRI is female and Maccer is special");
     Check(actorIds.count(74) == 0,
           "undefined PEDS.IDE model ID 74 is not fabricated");
     for (int32_t id = 0; id <= 299; ++id) {
