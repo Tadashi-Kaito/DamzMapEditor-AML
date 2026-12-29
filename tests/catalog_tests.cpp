@@ -104,7 +104,7 @@ int main() {
     const auto modelSearch = stockObjects.Filter(1, "trafficcone");
     Check(!modelSearch.empty(),
           "search matches the original model/DFF identifier");
-    const auto categorySearch = stockObjects.Filter(1, "", "transportation / Roads & Bridges & Tunnels");
+    const auto categorySearch = stockObjects.Filter(1, "", "Transportation / Roads & Bridges & Tunnels");
     Check(!categorySearch.empty(),
           "category filter returns only entries from the selected group");
 
