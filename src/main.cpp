@@ -1441,8 +1441,9 @@ static void SetupCallbacks() {
             return;
         }
 
-        // Create a temporary mapping entry only. The game model is not
-        // streamed or spawned until the dedicated picker is confirmed.
+        // Selecting an item in the catalog now creates its mapping record and
+        // queues the game-world spawn immediately. There is no intermediate
+        // model-picker confirmation screen.
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
         const float spawnDistance = std::clamp(g_state.spawnDistance, 1.0f, 12.0f);
         Vec3 spawnPos {
@@ -1468,23 +1469,22 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.transformControlsVisible = false;
-        g_state.modelWorldSpawned = false;
-        g_state.selectionIsTemporary = true;
+        g_state.transformControlsVisible = true;
+        g_state.modelWorldSpawned = true; // queued; FlushWorldCommands clears this on failure
+        g_state.selectionIsTemporary = false;
         g_state.pendingCatalogIndex = -1;
-        for (size_t i = 0; i < g_catalog.All().size(); ++i) {
-            const CatalogEntry& item = g_catalog.All()[i];
-            if (item.type == entry.type && item.modelId == entry.modelId &&
-                item.source == entry.source) {
-                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
-                break;
-            }
-        }
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
                            ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
+
+        WorldCommand spawn { WorldCmdType::Spawn, ent.key, ent.type, ent.modelId,
+                             ent.pos, ent.rot, ent.scale };
+        spawn.snapToGround = true;
+        spawn.axisScale = ent.axisScale;
+        EnqueueWorldCommand(spawn);
+
         g_state.uiMode = UiMode::Gizmo;
-        g_state.lastStatus = "Pilih model, lalu tekan PILIH untuk memasangnya.";
-        WriteLog("Opened model picker for %s [%d] (S%d:#%llu); world spawn deferred.",
+        g_state.lastStatus = "Spawn dikirim: " + ent.label + ". Menunggu objek muncul di dunia game.";
+        WriteLog("Direct catalog spawn queued for %s [%d] (S%d:#%llu).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
                  static_cast<unsigned long long>(ent.key.uid));
         RefreshSlotList();
