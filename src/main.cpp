@@ -175,7 +175,9 @@ static void InitDataDirectories() {
     EnsureDir(g_state.dataRoot + "/SA-MP/collision");
 
     struct stat st {};
-    if (stat((g_state.dataRoot + "/maps").c_str(), &st) != 0) {
+    const std::string primaryMapsDir = g_state.dataRoot + "/maps";
+    if (stat(primaryMapsDir.c_str(), &st) != 0 ||
+        !S_ISDIR(st.st_mode) || access(primaryMapsDir.c_str(), W_OK | X_OK) != 0) {
         g_state.dataRoot = kDataRootFallback;
         EnsureDir("/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods");
         EnsureDir(g_state.dataRoot);
