@@ -108,10 +108,13 @@ struct EntityPrefixLayout {
     uint16_t randomSeed;
     int16_t modelIndex;
 };
+static_assert(sizeof(SimpleTransformLayout) == 16, "Unexpected CSimpleTransform size");
+static_assert(sizeof(PlaceableLayout) == 32, "Unexpected CPlaceable size");
 static_assert(offsetof(PlaceableLayout, transform) == 8, "Unexpected CPlaceable transform offset");
 static_assert(offsetof(PlaceableLayout, matrix) == 24, "Unexpected CPlaceable matrix offset");
 static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation offset");
 static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
+static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
