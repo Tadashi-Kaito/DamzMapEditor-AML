@@ -68,6 +68,16 @@ int main() {
           "duplicate named mapping cannot overwrite original");
     Check(SaveNamedSlotAtomic(mapsDir, 4, "Kota_Bandung (1)", namedEntities, &error),
           "create mapping with automatic suffix");
+    const std::string longName(64, 'L');
+    Check(SaveNamedSlotAtomic(mapsDir, 5, longName, namedEntities, &error),
+          "create mapping with maximum-length name");
+    const std::string longSuggestion = SuggestAvailableMappingName(mapsDir, longName);
+    Check(longSuggestion.size() <= 64 &&
+          longSuggestion.size() >= 4 &&
+          longSuggestion.compare(longSuggestion.size() - 4, 4, " (1)") == 0,
+          "numeric suffix fits maximum filename length");
+    Check(SaveNamedSlotAtomic(mapsDir, 6, longSuggestion, namedEntities, &error),
+          "create automatically suffixed maximum-length mapping");
     std::string namedFilename, displayName;
     Check(GetSlotFileInfo(mapsDir, 3, namedFilename, displayName), "read named slot metadata");
     Check(namedFilename == "Kota_Bandung.json" && displayName == "Kota_Bandung",
@@ -108,11 +118,13 @@ int main() {
         std::ofstream bak(MakeSlotPath(mapsDir, 8) + ".bak"); bak << "{}";
     }
     const auto slots = DiscoverSlotFiles(mapsDir);
-    Check(slots.size() == 4 && slots[0] == 1 && slots[1] == 2 && slots[2] == 3 && slots[3] == 4, "named maps are discovered and temporary files are ignored");
+    Check(slots.size() == 6 && slots[0] == 1 && slots[1] == 2 && slots[2] == 3 && slots[3] == 4 && slots[4] == 5 && slots[5] == 6, "named maps are discovered and temporary files are ignored");
     std::remove(MakeSlotPath(mapsDir, 1).c_str());
     std::remove(MakeSlotPath(mapsDir, 2).c_str());
     std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung").c_str());
     std::remove(MakeNamedSlotPath(mapsDir, "Kota Bandung (1)").c_str());
+    std::remove(MakeNamedSlotPath(mapsDir, longName).c_str());
+    std::remove(MakeNamedSlotPath(mapsDir, longSuggestion).c_str());
     std::remove((MakeSlotPath(mapsDir, 7) + ".tmp").c_str());
     std::remove((MakeSlotPath(mapsDir, 8) + ".bak").c_str());
     ::rmdir(mapsDir.c_str());
