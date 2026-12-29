@@ -47,7 +47,7 @@ constexpr int kTouchRelease = 1;
 constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
 constexpr float kDegToRad   = 0.01745329251994329577f;
-constexpr int kStreamingMissionRequired = 2;
+constexpr int kStreamingRequestFlags = 0;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -392,8 +392,7 @@ static void FlushWorldCommands() {
 
             // Verify every lifecycle hook before requesting a model. A failed
             // preflight must not pin models in the streaming system.
-            const bool streamingHooksReady = g_requestModel && g_loadAllModels &&
-                g_setModelIsDeletable && g_setMissionDoesntRequireModel;
+            const bool streamingHooksReady = g_requestModel && g_loadAllModels;
             const bool commonHooksReady = g_matrixSetRotate && g_worldRemove &&
                                           g_worldRemoveRefs && g_updateRwFrame;
             const bool typeHooksReady =
@@ -416,7 +415,10 @@ static void FlushWorldCommands() {
                 continue;
             }
 
-            g_requestModel(c.modelId, kStreamingMissionRequired);
+            // Do not set the global mission-required flag. The entity's own
+            // model reference keeps it resident, then the streaming system may
+            // evict it normally after the final entity is destroyed.
+            g_requestModel(c.modelId, kStreamingRequestFlags);
             g_loadAllModels(false);
 
             Vec3 spawnPos = c.pos;
@@ -508,10 +510,6 @@ static void FlushWorldCommands() {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
             }
-            // Release the mission-required flag after the entity has acquired
-            // its own model reference (or creation failed).
-            g_setMissionDoesntRequireModel(c.modelId);
-            g_setModelIsDeletable(c.modelId);
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end() && it->second.ptr) {
@@ -1109,8 +1107,6 @@ ON_MOD_LOAD() {
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
         g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
-        g_setModelIsDeletable = reinterpret_cast<SetStreamingModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming19SetModelIsDeletableEi"));
-        g_setMissionDoesntRequireModel = reinterpret_cast<SetStreamingModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming28SetMissionDoesntRequireModelEi"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
@@ -1125,14 +1121,12 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p setDeletable=%p clearMission=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p matrixRotate=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
                  reinterpret_cast<void*>(g_loadAllModels),
-                 reinterpret_cast<void*>(g_setModelIsDeletable),
-                 reinterpret_cast<void*>(g_setMissionDoesntRequireModel),
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
                  reinterpret_cast<void*>(g_populationAddPed),
