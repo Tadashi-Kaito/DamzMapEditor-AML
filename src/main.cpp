@@ -697,7 +697,24 @@ static void InitDataDirectories() {
 }
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
-    if (cmd.cmd == WorldCmdType::UpdateTransform) {
+    if (cmd.cmd == WorldCmdType::Spawn) {
+        // Model-picker navigation is a live preview. Keep only the newest
+        // queued model for this temporary entity so rapid Previous/Next taps
+        // cannot create a backlog of obsolete objects.
+        for (auto it = g_worldCmdQueue.begin(); it != g_worldCmdQueue.end();) {
+            if (!(it->key == cmd.key)) {
+                ++it;
+                continue;
+            }
+            if (it->cmd == WorldCmdType::Delete) return;
+            if (it->cmd == WorldCmdType::Spawn) {
+                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
+                *it = cmd;
+                return;
+            }
+            ++it;
+        }
+    } else if (cmd.cmd == WorldCmdType::UpdateTransform) {
         // Keep only the newest transform for a key while its command is pending.
         // If its Spawn is still queued, fold the transform into that Spawn.
         for (auto it = g_worldCmdQueue.rbegin(); it != g_worldCmdQueue.rend(); ++it) {
@@ -744,7 +761,6 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
     }
     g_worldCmdQueue.push_back(cmd);
 }
-
 static float GetEntityHeading(void* gameEnt) {
     if (!gameEnt) return 0.0f;
     const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
@@ -1471,9 +1487,25 @@ static void SetupCallbacks() {
             return;
         }
 
-        // The catalog's "OKE - PASANG" action is the final model selection.
-        // Queue the world spawn immediately instead of opening a second,
-        // redundant picker that could leave a temporary entry with no entity.
+        // Open a dedicated picker with a real in-world preview. The first
+        // matching catalog entry is spawned immediately; Previous/Next swaps
+        // this same preview entity until the user confirms or cancels it.
+        int32_t catalogIndex = -1;
+        for (size_t i = 0; i < g_catalog.All().size(); ++i) {
+            const CatalogEntry& item = g_catalog.All()[i];
+            if (item.type == entry.type && item.modelId == entry.modelId &&
+                item.source == entry.source) {
+                catalogIndex = static_cast<int32_t>(i);
+                break;
+            }
+        }
+        if (catalogIndex < 0) {
+            g_state.lastStatus = "Model awal tidak ditemukan di katalog.";
+            WriteLog("WARN: initial picker model missing from catalog: %s [%d].",
+                     entry.name.c_str(), entry.modelId);
+            return;
+        }
+
         const float heading = g_playerHeading.load(std::memory_order_relaxed);
         const float spawnDistance = std::clamp(g_state.spawnDistance, 1.0f, 12.0f);
         Vec3 spawnPos {
@@ -1495,45 +1527,81 @@ static void SetupCallbacks() {
         ent.axisScale = { 1.0f, 1.0f, 1.0f };
         g_state.entities.push_back(ent);
         ++g_state.entitiesRevision;
-        SetSlotFlag(g_state.dirtySlots, ent.key.ownerSlot, true);
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.pendingCatalogIndex = -1;
-        g_state.modelWorldSpawned = true; // queued; cleared again if runtime creation fails
-        g_state.transformControlsVisible = true;
+        g_state.pendingCatalogIndex = catalogIndex;
+        g_state.modelWorldSpawned = true; // preview spawn is queued below
+        g_state.transformControlsVisible = false;
+        g_state.selectedCatalogIndex = -1;
         g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
                            ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
 
-        WorldCommand spawn { WorldCmdType::Spawn, ent.key, ent.type,
-                             ent.modelId, ent.pos, ent.rot, ent.scale };
-        spawn.snapToGround = true;
-        spawn.axisScale = ent.axisScale;
-        EnqueueWorldCommand(spawn);
+        WorldCommand preview { WorldCmdType::Spawn, ent.key, ent.type,
+                               ent.modelId, ent.pos, ent.rot, ent.scale };
+        preview.snapToGround = true;
+        preview.axisScale = ent.axisScale;
+        EnqueueWorldCommand(preview);
 
         g_state.uiMode = UiMode::Gizmo;
-        g_state.lastStatus = "Memuat dan memasang: " + ent.label + ".";
-        WriteLog("Catalog selection %s [%d] (S%d:#%llu); queued world spawn directly.",
+        g_state.lastStatus = "Preview objek muncul. Gunakan Sebelumnya/Berikutnya, lalu OKE.";
+        WriteLog("Opened live catalog picker with preview %s [%d] (S%d:#%llu).",
                  ent.label.c_str(), ent.modelId, ent.key.ownerSlot,
                  static_cast<unsigned long long>(ent.key.uid));
         RefreshSlotList();
     };
 
     g_callbacks.onCycleCatalog = [](const CatalogEntry& entry) {
+        if (!g_state.hasSelection) return;
+        MapEntity* selected = FindSelectedEntity();
+        if (!selected) {
+            g_state.lastStatus = "Preview tidak ditemukan; buka ulang pemilihan model.";
+            return;
+        }
+
+        int32_t index = -1;
         for (size_t i = 0; i < g_catalog.All().size(); ++i) {
             const CatalogEntry& item = g_catalog.All()[i];
             if (item.type == entry.type && item.modelId == entry.modelId &&
                 item.source == entry.source) {
-                g_state.pendingCatalogIndex = static_cast<int32_t>(i);
-                g_state.lastStatus = "Model dipilih: " + entry.name +
-                                     " [" + std::to_string(entry.modelId) + "]";
-                return;
+                index = static_cast<int32_t>(i);
+                break;
             }
         }
-        g_state.pendingCatalogIndex = -1;
-        g_state.lastStatus = "Model tidak ditemukan di katalog.";
-        WriteLog("WARN: picker candidate missing from catalog: %s [%d].",
-                 entry.name.c_str(), entry.modelId);
+        if (index < 0) {
+            g_state.lastStatus = "Model tidak ditemukan di katalog.";
+            WriteLog("WARN: picker candidate missing from catalog: %s [%d].",
+                     entry.name.c_str(), entry.modelId);
+            return;
+        }
+
+        const bool changed = selected->type != entry.type ||
+                             selected->modelId != entry.modelId ||
+                             selected->source != entry.source;
+        g_state.pendingCatalogIndex = index;
+        if (!changed) return;
+
+        // Replace the live preview in-place. The entity key and transform stay
+        // the same; only the selected model changes as the user cycles.
+        selected->type = entry.type;
+        selected->modelId = entry.modelId;
+        selected->label = entry.name;
+        selected->source = entry.source;
+        selected->anim = AnimMetadata{};
+
+        WorldCommand preview { WorldCmdType::Spawn, selected->key,
+                               selected->type, selected->modelId,
+                               selected->pos, selected->rot, selected->scale };
+        preview.snapToGround = false;
+        preview.axisScale = selected->axisScale;
+        EnqueueWorldCommand(preview);
+
+        g_state.modelWorldSpawned = true;
+        g_state.lastStatus = "Preview: " + entry.name + " [" +
+                             std::to_string(entry.modelId) + "]";
+        WriteLog("Live picker preview changed to %s [%d] for (S%d:#%llu).",
+                 entry.name.c_str(), entry.modelId, selected->key.ownerSlot,
+                 static_cast<unsigned long long>(selected->key.uid));
     };
 
     g_callbacks.onConfirmCatalogSelection = []() {
@@ -1549,12 +1617,10 @@ static void SetupCallbacks() {
         const bool modelChanged = selected->type != chosen.type ||
                                   selected->modelId != chosen.modelId ||
                                   selected->source != chosen.source;
-        const bool dirtyBefore = g_state.backup.valid
+        const bool wasDirty = g_state.backup.valid
             ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
         if (modelChanged) {
-            // Do not delete the current live entity here. The queued Spawn
-            // replaces it only after the new model and constructor succeed.
             selected->type = chosen.type;
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
@@ -1562,30 +1628,30 @@ static void SetupCallbacks() {
             selected->anim = AnimMetadata{};
         }
 
-        const bool needsWorldSpawn = !g_state.modelWorldSpawned || modelChanged;
-        if (needsWorldSpawn) {
-            WorldCommand spawn { WorldCmdType::Spawn, selected->key, selected->type,
-                                 selected->modelId, selected->pos,
-                                 selected->rot, selected->scale };
-            spawn.snapToGround = !g_state.modelWorldSpawned;
-            spawn.axisScale = selected->axisScale;
-            EnqueueWorldCommand(spawn);
+        if (!g_state.modelWorldSpawned || modelChanged) {
+            WorldCommand preview { WorldCmdType::Spawn, selected->key,
+                                   selected->type, selected->modelId,
+                                   selected->pos, selected->rot, selected->scale };
+            preview.snapToGround = !g_state.modelWorldSpawned;
+            preview.axisScale = selected->axisScale;
+            EnqueueWorldCommand(preview);
         }
 
         g_state.modelWorldSpawned = true;
         SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
+        // After confirming a model, Cancel in the transform panel only reverts
+        // transform edits; it must keep this confirmed model in the world.
         g_state.backup = { true, selected->key, selected->pos, selected->rot,
                            selected->scale, selected->axisScale, selected->anim,
                            selected->type, selected->modelId, selected->label,
-                           selected->source, dirtyBefore };
+                           selected->source, wasDirty };
         g_state.transformControlsVisible = true;
         g_state.lastStatus = "Model dipasang: " + selected->label +
                              ". Atur posisi dan ukuran objek.";
-        WriteLog("Confirmed picker model %s [%d] for (S%d:#%llu); queued world spawn=%d changed=%d.",
+        WriteLog("Confirmed live picker preview %s [%d] for (S%d:#%llu).",
                  selected->label.c_str(), selected->modelId,
                  selected->key.ownerSlot,
-                 static_cast<unsigned long long>(selected->key.uid),
-                 needsWorldSpawn ? 1 : 0, modelChanged ? 1 : 0);
+                 static_cast<unsigned long long>(selected->key.uid));
         RefreshSlotList();
     };
 
