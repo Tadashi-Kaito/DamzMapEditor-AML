@@ -569,13 +569,14 @@ static void FlushWorldCommands() {
 
             if (gameEnt) {
                 const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
+                const Vec3 actualPos = GetEntityPosition(gameEnt);
                 g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, c.modelId,
                                                      entityPrefix->randomSeed };
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
                         e.gameEntity = gameEnt;
-                        e.pos = spawnPos;
+                        e.pos = actualPos;
                         break;
                     }
                 }
