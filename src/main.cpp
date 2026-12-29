@@ -444,9 +444,11 @@ static void FlushWorldCommands() {
                         }
                     }
                     if (!entityPrefix->rwObject) {
-                        const LiveEntity failedObject{ gameEnt, EntityType::Object,
-                                                       c.modelId, entityPrefix->randomSeed };
-                        DestroyGameEntity(failedObject);
+                        // This object has not been inserted into CWorld yet, so
+                        // free its pool slot directly without calling Remove().
+                        void** failedVtable = *reinterpret_cast<void***>(gameEnt);
+                        if (failedVtable && failedVtable[1])
+                            reinterpret_cast<DeleteEntityFn>(failedVtable[1])(gameEnt);
                         gameEnt = nullptr;
                         WriteLog("WARN: CObject::CreateRwObject failed for id=%d.", c.modelId);
                     } else {
