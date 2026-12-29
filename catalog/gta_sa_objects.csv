@@ -14800,6 +14800,6 @@ actor,297,SPECIAL08 (ID 297),Special,sa_stock,land,special08,special08;generic;C
 actor,298,SPECIAL09 (ID 298),Special,sa_stock,land,special09,special09;generic;CIVMALE;PED_TYPE_SPC
 actor,299,SPECIAL10 (ID 299),Special,sa_stock,land,special10,special10;generic;CIVMALE;PED_TYPE_SPC
 # Missing stock vehicle IDE rows restored from retail GTA SA 2.01.
-vehicle,585,emperor		emperor,Cars / Other,sa_stock,land,emperor		emperor,emperor		emperor;car;null;emperor
-vehicle,586,wayfarer,Cars / Other,sa_stock,land,wayfarer	wayfarer,wayfarer	wayfarer;bike;wayfarer;wayfarer
-vehicle,593,van,Cars / Other,sa_stock,land,dodo		dodo,dodo		dodo;plane;van;dodo
+vehicle,585,Emperor,Cars / Other,sa_stock,land,emperor,emperor;car
+vehicle,586,Wayfarer,Bikes / Motorcycles,sa_stock,land,wayfarer,wayfarer;bike
+vehicle,593,Dodo,Aircraft / Planes,sa_stock,plane,dodo,dodo;plane
