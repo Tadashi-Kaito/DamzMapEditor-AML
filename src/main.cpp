@@ -125,6 +125,7 @@ using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
 using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
+using CreateRwObjectFn      = void (*)(void*);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
