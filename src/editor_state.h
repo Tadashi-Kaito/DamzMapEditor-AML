@@ -164,7 +164,7 @@ struct EditorState {
     // Runtime diagnostics
     bool inGame = false;
     std::string dataRoot;
-    std::string lastStatus = "Ready";
+    std::string lastStatus = "Siap";
     uint64_t nextUid = 1;
 };
 
