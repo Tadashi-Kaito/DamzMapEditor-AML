@@ -36,14 +36,14 @@ int main() {
 
     for (const CatalogEntry& entry : vehicles) {
         Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
-              "built-in vehicle catalog contains land vehicles only");
+              "all stock vehicle classes are available");
     }
 
     const auto byName = catalog.Filter(3, "infernus");
     Check(byName.size() == 1 && byName[0].modelId == 411,
           "catalog search is case-insensitive");
     const auto byId = catalog.Filter(3, "596");
-    Check(byId.size() == 1 && byId[0].name == "Police LS",
+    Check(byId.size() == 1 && byId[0].modelName == "copcarla",
           "catalog search matches model IDs");
 
     char path[] = "/tmp/damz-catalog-XXXXXX";
@@ -75,10 +75,11 @@ int main() {
         if (entry.name == "Maverick") foundHeli = true;
     }
     Check(foundSampObject, "custom samp_local objects are supported");
-    Check(!foundBoat && !foundPlane && !foundHeli,
-          "custom boat, plane, and heli vehicles are excluded");
-    Check(vehicleAfterCustom.size() == vehicles.size() + 1,
-          "only custom land vehicles are added to the vehicle filter");
+    Check(foundBoat && foundPlane && foundHeli,
+          "custom boat, plane, and heli vehicles are included");
+    Check(vehicleAfterCustom.size() == vehicles.size() + 4,
+          "all custom vehicle classes are added to the vehicle filter");
+    Check(vehicles.size() >= 200, "full stock vehicle IDE list is present");
 
 
     // Full stock GTA SA placeable-object catalog: one row per unique model ID.
