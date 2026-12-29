@@ -78,3 +78,12 @@ Aturan ini mengurangi risiko regresi dan membantu pemulihan; tidak ada proses ya
 - Daftar animasi menggunakan pasangan animation group dan animation ID stock yang sudah diverifikasi dari definisi GTA SA Android. Jangan memasukkan ID animasi tebakan.
 - Jika menambah animasi atau kategori, pastikan group/ID cocok dan periksa perilaku pada beberapa model aktor. Tidak semua animasi cocok untuk semua rig.
 - Penghapusan entitas harus membersihkan cache animasi runtime. Jangan memanggil fungsi animasi GTA langsung dari thread render/UI.
+
+
+## Pemeriksaan katalog dan streaming model
+
+- Sebelum memanggil CStreaming::RequestModel untuk model biasa, periksa entri streaming model yang bersangkutan.
+- Jika status model sudah loaded, jangan kirim RequestModel ulang; lanjutkan ke jalur resident yang sudah ada.
+- Model non-resident dengan CD size nol harus ditolak sebelum masuk ke CStreaming, dan alasan penolakan harus dicatat di log.
+- Log sebelum dan sesudah RequestModel harus membedakan apakah crash terjadi di dalam panggilan engine atau pada pemeriksaan status setelahnya. Jangan menganggap log "before-RequestModel" saja membuktikan bahwa seluruh request telah diproses.
+- Saat mengubah pemeriksaan ini, pertahankan generasi preview, antrean perintah, dan lifecycle spawn/replace yang sudah dilindungi.
