@@ -782,21 +782,21 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
     ImGui::Separator();
     const char* selectedKind = "ITEM";
-    const char* confirmLabel = "OKE - PASANG ITEM";
+    const char* confirmLabel = "SPAWN ITEM";
     if (selectedEntry) {
         switch (selectedEntry->type) {
             case EntityType::Actor:
                 selectedKind = "AKTOR";
-                confirmLabel = "OKE - PASANG AKTOR";
+                confirmLabel = "SPAWN AKTOR";
                 break;
             case EntityType::Vehicle:
                 selectedKind = "KENDARAAN";
-                confirmLabel = "OKE - PASANG KENDARAAN";
+                confirmLabel = "SPAWN KENDARAAN";
                 break;
             case EntityType::Object:
             default:
                 selectedKind = "OBJEK";
-                confirmLabel = "OKE - PASANG OBJEK";
+                confirmLabel = "SPAWN OBJEK";
                 break;
         }
         ImGui::TextColored(kAccent, "%s DIPILIH", selectedKind);
@@ -804,7 +804,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
                             selectedEntry->type == EntityType::Object ? "OBJ" : EntityTag(*selectedEntry),
                             selectedEntry->modelId, selectedEntry->name.c_str());
     } else {
-        ImGui::TextDisabled("Pilih item dari daftar di bawah.");
+        ImGui::TextDisabled("Pilih item, lalu spawn langsung ke dunia game.");
     }
     ImGui::BeginDisabled(!canSpawn || !selectedEntry || !cb.onSpawnEntity);
     if (TouchButton(confirmLabel, ImVec2(-1.0f, 38.0f * s))) {
