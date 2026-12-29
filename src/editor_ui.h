@@ -1,0 +1,27 @@
+#pragma once
+
+#include "catalog.h"
+#include "editor_state.h"
+#include <functional>
+
+namespace damz::mapedit {
+
+struct EditorUiCallbacks {
+    std::function<void(int32_t slot)> onLoadSlot;
+    std::function<void(int32_t slot)> onSaveSlot;
+    std::function<void(int32_t slot)> onUnloadSlot;
+    std::function<void(const CatalogEntry& entry)> onSpawnEntity;
+    std::function<void()> onTransformOk;
+    std::function<void()> onTransformCancel;
+    std::function<void()> onDeleteSelected;
+};
+
+void ApplyEditorTheme(float scale = 1.0f);
+void DrawMapEditorUi(EditorState& state,
+                     const EntityCatalog& catalog,
+                     const EditorUiCallbacks& callbacks,
+                     float displayW,
+                     float displayH,
+                     float dt);
+
+} // namespace damz::mapedit

@@ -1,0 +1,139 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace damz::mapedit {
+
+enum class UiMode {
+    Hidden = 0,
+    Chip,
+    Rail,
+    Gizmo
+};
+
+enum class RailTab {
+    Maps = 0,
+    Catalog,
+    Edit
+};
+
+enum class EntityType {
+    Object = 0,
+    Actor,
+    Vehicle
+};
+
+enum class VehicleClass {
+    Land = 0,
+    Boat,
+    Plane,
+    Heli
+};
+
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+struct AnimMetadata {
+    std::string dict;
+    std::string name;
+    bool loop = true;
+};
+
+struct EntityKey {
+    int32_t ownerSlot = 0;
+    uint64_t uid = 0;
+
+    bool operator==(const EntityKey& o) const {
+        return ownerSlot == o.ownerSlot && uid == o.uid;
+    }
+};
+
+struct MapEntity {
+    EntityKey key {};
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    std::string label;
+    std::string source = "sa_stock"; // "sa_stock" | "samp_local"
+    Vec3 pos {};
+    Vec3 rot {};   // degrees: rx, ry, rz
+    float scale = 1.0f;
+    AnimMetadata anim {}; // used for Actors
+};
+
+struct TransformBackup {
+    bool valid = false;
+    EntityKey key {};
+    Vec3 pos {};
+    Vec3 rot {};
+    float scale = 1.0f;
+};
+
+struct MapSlotInfo {
+    int32_t slot = 0;
+    std::string filename;
+    std::string coordSpace = "world";
+    bool loaded = false;
+    bool dirty = false;
+    size_t entityCount = 0;
+};
+
+struct CatalogEntry {
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    std::string name;
+    std::string category;
+    std::string source = "sa_stock";
+    VehicleClass vehicleClass = VehicleClass::Land;
+};
+
+struct EditorState {
+    // UI state machine
+    UiMode uiMode = UiMode::Chip;
+    RailTab railTab = RailTab::Catalog;
+    float railSlideProgress = 0.0f; // 0.0 = hidden off right edge, 1.0 = open
+    float gizmoSpeed = 1.0f;        // 0.1x - 5.0x
+    int32_t activeSlot = 0;
+    int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
+    char searchQuery[64] = {};
+
+    // Selection & transform focus mode
+    bool hasSelection = false;
+    EntityKey selectedKey {};
+    TransformBackup backup {};
+
+    // Loaded slots & live world entities
+    std::vector<MapSlotInfo> slots;
+    std::vector<MapEntity> entities;
+
+    // Runtime diagnostics
+    bool inGame = false;
+    std::string dataRoot;
+    std::string lastStatus = "Ready";
+    uint64_t nextUid = 1;
+};
+
+inline bool IsAllowedVehicleClass(VehicleClass cls) {
+    return cls == VehicleClass::Land;
+}
+
+inline const char* EntityTypeToString(EntityType type) {
+    switch (type) {
+        case EntityType::Object: return "object";
+        case EntityType::Actor: return "actor";
+        case EntityType::Vehicle: return "vehicle";
+    }
+    return "object";
+}
+
+inline EntityType EntityTypeFromString(const std::string& s) {
+    if (s == "actor") return EntityType::Actor;
+    if (s == "vehicle") return EntityType::Vehicle;
+    return EntityType::Object;
+}
+
+} // namespace damz::mapedit
