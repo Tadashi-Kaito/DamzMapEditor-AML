@@ -64,24 +64,31 @@ static bool DrawSegTab(const char* label, bool selected, float opacity, float he
 struct TouchScrollState {
     bool pressedInside = false;
     bool dragging = false;
+    ImVec2 pressPosition {};
 };
 
-// ImGui receives Android touch input as mouse input. Convert a finger drag
-// into vertical child scrolling while keeping ordinary taps clickable.
+// ImGui receives Android touch input as mouse input. Only a deliberate
+// vertical finger drag scrolls the active panel/list. Small thumb movement
+// while holding a transform button remains a button hold, not a scroll.
 static bool ApplyTouchDragScroll(TouchScrollState& state) {
     const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         state.pressedInside = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         state.dragging = false;
+        state.pressPosition = io.MousePos;
     }
 
     if (down && state.pressedInside) {
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f)) {
-            state.dragging = true;
+        if (!state.dragging) {
+            const float dx = io.MousePos.x - state.pressPosition.x;
+            const float dy = io.MousePos.y - state.pressPosition.y;
+            state.dragging = std::fabs(dy) >= 12.0f &&
+                             std::fabs(dy) >= std::fabs(dx) * 1.10f;
         }
         if (state.dragging) {
             // Swipe up (negative finger delta) moves the content down.
-            ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+            ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
         }
         return state.dragging;
     }
