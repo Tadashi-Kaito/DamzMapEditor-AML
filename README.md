@@ -38,7 +38,7 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 ## Katalog stock
 
 - Object: 14.309 model unik dari browser objek MTA dan definisi IDE retail GTA SA.
-- Actor/Ped: 299 definisi model unik dari retail `PEDS.IDE` (rentang ID 0–299; ID 74 memang tidak didefinisikan pada file sumber). Setiap baris menyimpan `ePedType` untuk pembuatan ped. Untuk menjaga ID model polisi dan CJ, spawn menggunakan konstruksi civilian untuk kedua tipe itu (tampilan model dipertahankan, perilaku khusus polisi/player tidak disimulasikan).
+- Actor/Ped: 299 definisi model unik dari retail `PEDS.IDE` (rentang ID 0–299; ID 74 memang tidak didefinisikan pada file sumber). Setiap baris menyimpan `ePedType` untuk pembuatan ped. Untuk mencegah tipe yang tidak didukung oleh `CPopulation::AddPed` menyebabkan null dereference, PLAYER1/PLAYER2/PLAYER_NETWORK/PLAYER_UNUSED, COP, dan BUM memakai konstruksi CIVMALE dengan ID model visual tetap dipertahankan. Perilaku khusus polisi/player/homeless tidak disimulasikan.
 - Vehicle: 212 baris model dari retail `vehicles.ide` (ID 400–611), termasuk tiga entri yang sebelumnya belum ada: Emperor (585), Wayfarer (586), dan Dodo (593).
 - Tes host memeriksa jumlah entri dan keunikan ID per tipe, validitas `ePedType`, tipe polisi/pemadam, pencarian model, dan filter kategori.
 
