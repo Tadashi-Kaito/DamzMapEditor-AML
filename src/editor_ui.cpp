@@ -168,10 +168,14 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "%s (%zu)%s%s",
-                      info.filename.c_str(), info.entityCount,
-                      info.loaded ? " [L]" : "",
-                      info.dirty ? " *" : "");
+        if (info.loaded) {
+            std::snprintf(buf, sizeof(buf), "%s (%zu) [L]%s",
+                          info.filename.c_str(), info.entityCount,
+                          info.dirty ? " *" : "");
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s (belum dimuat)",
+                          info.filename.c_str());
+        }
         if (ImGui::Selectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
             state.activeSlot = info.slot;
         }
