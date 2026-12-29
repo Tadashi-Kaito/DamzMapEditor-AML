@@ -1067,8 +1067,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
-                 reinterpret_cast<void*>(g_updateRwFrame),
-                 reinterpret_cast<void*>(g_worldRemove));
+                 reinterpret_cast<void*>(g_matrixSetRotate),
+                 reinterpret_cast<void*>(g_updateRwFrame));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
