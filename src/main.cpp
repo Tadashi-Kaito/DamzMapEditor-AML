@@ -1287,6 +1287,8 @@ static void SetupCallbacks() {
         g_state.hasSelection = false;
         g_state.transformControlsVisible = false;
         g_state.backup.valid = false;
+        g_state.modelWorldSpawned = false;
+        g_state.selectionIsTemporary = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Maps;
         g_state.lastStatus = "Mapping baru dibuat: " + mappingName + ".json";
@@ -1317,6 +1319,8 @@ static void SetupCallbacks() {
                 g_state.hasSelection = false;
                 g_state.transformControlsVisible = false;
                 g_state.backup.valid = false;
+                g_state.modelWorldSpawned = false;
+                g_state.selectionIsTemporary = false;
             }
             ++g_state.entitiesRevision;
             SetSlotFlag(g_state.loadedSlots, slot, true);
@@ -1413,6 +1417,8 @@ static void SetupCallbacks() {
             g_state.hasSelection = false;
             g_state.transformControlsVisible = false;
             g_state.backup.valid = false;
+            g_state.modelWorldSpawned = false;
+            g_state.selectionIsTemporary = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
         }
@@ -1464,6 +1470,7 @@ static void SetupCallbacks() {
         g_state.selectedKey = ent.key;
         g_state.transformControlsVisible = false;
         g_state.modelWorldSpawned = false;
+        g_state.selectionIsTemporary = true;
         g_state.pendingCatalogIndex = -1;
         for (size_t i = 0; i < g_catalog.All().size(); ++i) {
             const CatalogEntry& item = g_catalog.All()[i];
@@ -1517,10 +1524,8 @@ static void SetupCallbacks() {
             ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
         if (modelChanged) {
-            if (g_state.modelWorldSpawned) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, selected->key,
-                                      selected->type, selected->modelId, {}, {}, 1.0f });
-            }
+            // Do not queue a Delete here. The Spawn handler keeps the previous
+            // live entity until the replacement constructor has succeeded.
             selected->type = chosen.type;
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
@@ -1539,6 +1544,7 @@ static void SetupCallbacks() {
         }
 
         g_state.modelWorldSpawned = true;
+        g_state.selectionIsTemporary = false;
         SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
         g_state.backup = { true, selected->key, selected->pos, selected->rot,
                            selected->scale, selected->axisScale, selected->anim,
@@ -1556,7 +1562,7 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onCancelCatalogSelection = []() {
-        if (g_state.hasSelection) {
+        if (g_state.hasSelection && g_state.selectionIsTemporary) {
             const EntityKey target = g_state.selectedKey;
             const bool wasDirty = g_state.backup.valid
                 ? g_state.backup.wasDirty : IsSlotDirty(g_state, target.ownerSlot);
@@ -1570,16 +1576,24 @@ static void SetupCallbacks() {
                 g_state.entities.end());
             ++g_state.entitiesRevision;
             SetSlotFlag(g_state.dirtySlots, target.ownerSlot, wasDirty);
+            g_state.hasSelection = false;
+            g_state.backup.valid = false;
+            g_state.pendingCatalogIndex = -1;
+            g_state.modelWorldSpawned = false;
+            g_state.selectionIsTemporary = false;
+            g_state.transformControlsVisible = false;
+            g_state.uiMode = UiMode::Rail;
+            g_state.railTab = RailTab::Catalog;
+            g_state.lastStatus = "Penempatan baru dibatalkan; entitas sementara dihapus.";
+            WriteLog("New temporary catalogue entry cancelled and removed.");
+        } else {
+            // Existing placed entities must survive a cancelled model-picker visit.
+            g_state.pendingCatalogIndex = -1;
+            g_state.transformControlsVisible = true;
+            g_state.uiMode = UiMode::Gizmo;
+            g_state.lastStatus = "Pemilihan model dibatalkan; entitas lama dipertahankan.";
+            WriteLog("Existing entity model picker cancelled; live entity retained.");
         }
-        g_state.hasSelection = false;
-        g_state.backup.valid = false;
-        g_state.pendingCatalogIndex = -1;
-        g_state.modelWorldSpawned = false;
-        g_state.transformControlsVisible = false;
-        g_state.uiMode = UiMode::Rail;
-        g_state.railTab = RailTab::Catalog;
-        g_state.lastStatus = "Pemilihan model dibatalkan.";
-        WriteLog("Model picker cancelled; temporary selected entity removed.");
         RefreshSlotList();
     };
 
@@ -1662,6 +1676,7 @@ static void SetupCallbacks() {
             g_state.backup.valid = false;
             g_state.pendingCatalogIndex = -1;
             g_state.modelWorldSpawned = false;
+            g_state.selectionIsTemporary = false;
             g_state.transformControlsVisible = false;
             g_state.uiMode = UiMode::Rail;
             g_state.railTab = RailTab::Catalog;
