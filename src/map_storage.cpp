@@ -558,6 +558,70 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
     oss << "\n  ]\n}\n";
     const std::string payload = oss.str();
 
+    // Creating a new named mapping must not depend on hard links or rename().
+    // Android's emulated shared storage can reject those operations even when
+    // ordinary file creation is allowed. O_EXCL reserves the final name safely.
+    if (failIfExists) {
+        errno = 0;
+        const int fd = ::open(targetPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
+        if (fd < 0) {
+            const int error = errno;
+            if (outError) {
+                *outError = (error == EEXIST)
+                    ? "Nama mapping sudah digunakan"
+                    : "Gagal membuat file mapping '" + targetPath + "': " +
+                      std::string(std::strerror(error)) + " (errno " +
+                      std::to_string(error) + ")";
+            }
+            return false;
+        }
+
+        size_t offset = 0;
+        int writeError = 0;
+        while (offset < payload.size()) {
+            errno = 0;
+            const ssize_t count = ::write(fd, payload.data() + offset,
+                                          payload.size() - offset);
+            if (count < 0) {
+                if (errno == EINTR) continue;
+                writeError = errno ? errno : EIO;
+                break;
+            }
+            if (count == 0) {
+                writeError = EIO;
+                break;
+            }
+            offset += static_cast<size_t>(count);
+        }
+
+        if (writeError == 0) {
+            errno = 0;
+            if (::fsync(fd) != 0) writeError = errno ? errno : EIO;
+        }
+        errno = 0;
+        const int closeResult = ::close(fd);
+        const int closeError = errno;
+        if (writeError == 0 && closeResult != 0)
+            writeError = closeError ? closeError : EIO;
+
+        if (writeError != 0) {
+            ::unlink(targetPath.c_str());
+            if (outError) {
+                *outError = "Gagal menulis file mapping '" + targetPath + "': " +
+                    std::string(std::strerror(writeError)) + " (errno " +
+                    std::to_string(writeError) + ")";
+            }
+            return false;
+        }
+
+        const int dirFd = ::open(mapsDir.c_str(), O_RDONLY | O_DIRECTORY);
+        if (dirFd >= 0) {
+            ::fsync(dirFd);
+            ::close(dirFd);
+        }
+        return true;
+    }
+
     errno = 0;
     FILE* f = std::fopen(tmpPath.c_str(), "wb");
     if (!f) {
@@ -577,46 +641,7 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
         return false;
     }
 
-    if (failIfExists) {
-        // link() is atomic and prevents replacement on filesystems that support hard links.
-        if (::link(tmpPath.c_str(), targetPath.c_str()) == 0) {
-            std::remove(tmpPath.c_str());
-        } else {
-            const int linkError = errno;
-            if (linkError == EEXIST) {
-                std::remove(tmpPath.c_str());
-                if (outError) *outError = "Nama mapping sudah digunakan";
-                return false;
-            }
-
-            // Android shared/emulated storage may reject hard links. Reserve the
-            // destination with O_EXCL, then atomically replace only our own marker.
-            if (linkError == EPERM || linkError == EOPNOTSUPP ||
-                linkError == ENOTSUP || linkError == ENOSYS || linkError == EINVAL) {
-                const int markerFd = ::open(targetPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0664);
-                if (markerFd < 0) {
-                    const int reserveError = errno;
-                    std::remove(tmpPath.c_str());
-                    if (outError) *outError = (reserveError == EEXIST)
-                        ? "Nama mapping sudah digunakan"
-                        : "Tidak dapat mengunci nama file mapping: " + std::string(std::strerror(reserveError));
-                    return false;
-                }
-                ::close(markerFd);
-                if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
-                    const int renameError = errno;
-                    std::remove(targetPath.c_str());
-                    std::remove(tmpPath.c_str());
-                    if (outError) *outError = "Gagal membuat file mapping: " + std::string(std::strerror(renameError));
-                    return false;
-                }
-            } else {
-                std::remove(tmpPath.c_str());
-                if (outError) *outError = "Gagal membuat file mapping: " + std::string(std::strerror(linkError));
-                return false;
-            }
-        }
-    } else if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
+    if (::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
         const int error = errno;
         std::remove(tmpPath.c_str());
         if (outError) *outError = "Gagal mengganti file mapping: " + std::string(std::strerror(error));
