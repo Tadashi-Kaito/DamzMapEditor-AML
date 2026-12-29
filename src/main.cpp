@@ -65,7 +65,7 @@ struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
     int32_t modelId = 0;
-    void* rwObject = nullptr;
+    uint16_t randomSeed = 0;
 };
 
 struct WorldCommand {
@@ -338,12 +338,11 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     if (!isValid(live.ptr)) return true;
 
     // Pool slots can be reused after the game removes an entity externally.
-    // Match both model ID and (when present) its RenderWare object before
-    // touching the pointer, so a reused slot is never deleted by this editor.
+    // Match the model ID and stable per-entity random seed before touching the
+    // pointer, so a reused pool slot is not deleted by this editor.
     const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
-    if (entityPrefix->modelIndex != live.modelId) return true;
-    if (live.rwObject && entityPrefix->rwObject &&
-        entityPrefix->rwObject != live.rwObject) return true;
+    if (entityPrefix->modelIndex != live.modelId ||
+        entityPrefix->randomSeed != live.randomSeed) return true;
 
     if (!g_worldRemove || !g_worldRemoveRefs) return false;
     void** vtable = *reinterpret_cast<void***>(live.ptr);
@@ -497,7 +496,7 @@ static void FlushWorldCommands() {
             if (gameEnt) {
                 const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
                 g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, c.modelId,
-                                                     entityPrefix->rwObject };
+                                                     entityPrefix->randomSeed };
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
