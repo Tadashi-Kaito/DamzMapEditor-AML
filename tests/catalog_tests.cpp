@@ -1,0 +1,82 @@
+#include "catalog.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <unistd.h>
+
+using namespace damz::mapedit;
+
+namespace {
+void Check(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAILED: " << message << '\n';
+        std::exit(1);
+    }
+}
+}
+
+int main() {
+    EntityCatalog catalog;
+    catalog.LoadBuiltInDefaults();
+
+    const auto all = catalog.Filter(0, "");
+    Check(all.size() == catalog.All().size(), "empty query returns the full built-in catalog");
+
+    const auto objects = catalog.Filter(1, "");
+    const auto actors = catalog.Filter(2, "");
+    const auto vehicles = catalog.Filter(3, "");
+    Check(!objects.empty() && !actors.empty() && !vehicles.empty(),
+          "all three entity categories have built-in entries");
+
+    for (const CatalogEntry& entry : vehicles) {
+        Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
+              "built-in vehicle catalog contains land vehicles only");
+    }
+
+    const auto byName = catalog.Filter(0, "infernus");
+    Check(byName.size() == 1 && byName[0].modelId == 411,
+          "catalog search is case-insensitive");
+    const auto byId = catalog.Filter(0, "596");
+    Check(byId.size() == 1 && byId[0].name == "Police LS",
+          "catalog search matches model IDs");
+
+    char path[] = "/tmp/damz-catalog-XXXXXX";
+    const int fd = ::mkstemp(path);
+    Check(fd >= 0, "create temporary custom catalog");
+    ::close(fd);
+    {
+        std::ofstream csv(path);
+        csv << "vehicle,411,Infernus,Sports,sa_stock,land\n";
+        csv << "vehicle,452,Speeder,Boat,samp_local,boat\n";
+        csv << "vehicle,593,Dodo,Plane,samp_local,plane\n";
+        csv << "vehicle,487,Maverick,Heli,samp_local,heli\n";
+        csv << "object,19000,SA-MP Test Object,Custom,samp_local,land\n";
+    }
+
+    Check(catalog.LoadCustomCatalogFile(path), "load valid custom catalog entries");
+    std::remove(path);
+
+    const auto allAfterCustom = catalog.Filter(0, "");
+    const auto vehicleAfterCustom = catalog.Filter(3, "");
+    bool foundSampObject = false;
+    bool foundBoat = false;
+    bool foundPlane = false;
+    bool foundHeli = false;
+    for (const CatalogEntry& entry : allAfterCustom) {
+        if (entry.name == "SA-MP Test Object" && entry.source == "samp_local") foundSampObject = true;
+        if (entry.name == "Speeder") foundBoat = true;
+        if (entry.name == "Dodo") foundPlane = true;
+        if (entry.name == "Maverick") foundHeli = true;
+    }
+    Check(foundSampObject, "custom samp_local objects are supported");
+    Check(!foundBoat && !foundPlane && !foundHeli,
+          "custom boat, plane, and heli vehicles are excluded");
+    Check(vehicleAfterCustom.size() == vehicles.size() + 1,
+          "only custom land vehicles are added to the vehicle filter");
+
+    std::cout << "catalog_tests: PASS\n";
+    return 0;
+}

@@ -32,6 +32,10 @@ jobs:
             src/map_storage.cpp tests/map_storage_tests.cpp \
             -o /tmp/damz-map-storage-tests
           /tmp/damz-map-storage-tests
+          g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
+            src/catalog.cpp tests/catalog_tests.cpp \
+            -o /tmp/damz-catalog-tests
+          /tmp/damz-catalog-tests
 
       - name: Setup Android NDK r26d
         uses: nttld/setup-ndk@v1
