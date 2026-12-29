@@ -720,7 +720,6 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             }
         }
     } else if (cmd.cmd == WorldCmdType::Delete) {
-        bool removedPendingSpawn = false;
         bool hasPendingDelete = false;
         for (auto it = g_worldCmdQueue.begin(); it != g_worldCmdQueue.end();) {
             if (!(it->key == cmd.key)) {
@@ -732,15 +731,14 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             } else if (it->cmd == WorldCmdType::Spawn) {
                 if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
                 it = g_worldCmdQueue.erase(it);
-                removedPendingSpawn = true;
             } else {
                 hasPendingDelete = true;
                 ++it;
             }
         }
-        // A queued spawn that has not run yet can simply be canceled. If an
-        // earlier delete exists, it already handles the previously live model.
-        if (removedPendingSpawn || hasPendingDelete) return;
+        // Always enqueue Delete after clearing pending work: a failed model
+        // replacement may still leave the previous live entity under this key.
+        if (hasPendingDelete) return;
     }
     g_worldCmdQueue.push_back(cmd);
 }
@@ -1177,6 +1175,8 @@ static void FlushWorldCommands() {
                         break;
                     }
                 }
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = true;
                 g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
             } else if (c.type == EntityType::Object) {
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
@@ -1614,10 +1614,10 @@ static void SetupCallbacks() {
             const EntityKey target = g_state.selectedKey;
             const bool wasDirty = g_state.backup.valid
                 ? g_state.backup.wasDirty : IsSlotDirty(g_state, target.ownerSlot);
-            if (g_state.modelWorldSpawned) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, target,
-                                      EntityType::Object, 0, {}, {}, 1.0f });
-            }
+            // Delete by key even after a failed replacement: the old preview
+            // can still be live while modelWorldSpawned has been cleared.
+            EnqueueWorldCommand({ WorldCmdType::Delete, target,
+                                  EntityType::Object, 0, {}, {}, 1.0f });
             g_state.entities.erase(
                 std::remove_if(g_state.entities.begin(), g_state.entities.end(),
                                [&](const MapEntity& e) { return e.key == target; }),
