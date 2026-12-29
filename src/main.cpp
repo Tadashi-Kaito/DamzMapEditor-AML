@@ -1051,25 +1051,6 @@ static void FlushWorldCommands() {
                 }
             }
 
-            // Keep the current live entity until the replacement model is fully
-            // resident. A failed/timeout streaming request must never erase an
-            // already placed object, actor, or vehicle.
-            // Replace an existing instance only after model loading and hook
-            // preflight have succeeded. This prevents failed spawns from
-            // deleting an already placed entity.
-            auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end()) {
-                if (!DestroyGameEntity(it->second)) {
-                    WriteLog("WARN: could not safely destroy previous entity for model id=%d.", c.modelId);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    if (g_state.hasSelection && g_state.selectedKey == c.key)
-                        g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "Gagal mengganti entitas lama; hook penghapusan tidak tersedia.";
-                    continue;
-                }
-                g_liveEntities.erase(it);
-            }
-
             Vec3 spawnPos = c.pos;
             if (c.snapToGround && g_findGroundZ) {
                 const float gz = g_findGroundZ(spawnPos.x, spawnPos.y);
@@ -1181,9 +1162,25 @@ static void FlushWorldCommands() {
             if (gameEnt) {
                 const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
                 const Vec3 actualPos = GetEntityPosition(gameEnt);
-                g_liveEntities[packed] = LiveEntity{ gameEnt, c.type, effectiveModelId,
-                                                     entityPrefix->randomSeed,
-                                                     static_cast<int8_t>(specialSlot) };
+                const LiveEntity replacement{ gameEnt, c.type, effectiveModelId,
+                                              entityPrefix->randomSeed,
+                                              static_cast<int8_t>(specialSlot) };
+                auto previous = g_liveEntities.find(packed);
+                if (previous != g_liveEntities.end()) {
+                    if (!DestroyGameEntity(previous->second)) {
+                        WriteLog("WARN: replacement created but old entity could not be safely removed (model=%d); keeping old entity.",
+                                 c.modelId);
+                        if (!DestroyGameEntity(replacement)) {
+                            WriteLog("ERROR: failed to clean up rejected replacement (model=%d).", c.modelId);
+                        }
+                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (g_state.hasSelection && g_state.selectedKey == c.key)
+                            g_state.modelWorldSpawned = true;
+                        continue;
+                    }
+                    g_liveEntities.erase(previous);
+                }
+                g_liveEntities[packed] = replacement;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
@@ -1315,15 +1312,10 @@ static void SetupCallbacks() {
             g_state.lastStatus = "Mapping memiliki perubahan belum disimpan. Simpan dulu sebelum Load ulang.";
             return;
         }
-        std::vector<EntityKey> previousKeys;
-        for (const MapEntity& entity : g_state.entities) {
-            if (entity.key.ownerSlot == slot) previousKeys.push_back(entity.key);
-        }
         std::string err;
         if (LoadSlotIntoWorld(g_state.dataRoot + "/maps", slot, g_state.entities, &g_state.nextUid, &err)) {
-            for (const EntityKey& key : previousKeys) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, key, EntityType::Object, 0, {}, {}, 1.0f });
-            }
+            // Spawn commands replace live instances only after the new model
+            // has loaded and the replacement entity has been created safely.
             if (g_state.hasSelection && g_state.selectedKey.ownerSlot == slot) {
                 g_state.hasSelection = false;
                 g_state.transformControlsVisible = false;
@@ -1492,10 +1484,8 @@ static void SetupCallbacks() {
             ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
         if (modelChanged) {
-            if (g_state.modelWorldSpawned) {
-                EnqueueWorldCommand({ WorldCmdType::Delete, selected->key,
-                                      selected->type, selected->modelId, {}, {}, 1.0f });
-            }
+            // Do not delete the current live entity here. The queued Spawn
+            // replaces it only after the new model and constructor succeed.
             selected->type = chosen.type;
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
