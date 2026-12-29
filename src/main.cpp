@@ -567,7 +567,8 @@ static void SetupCallbacks() {
 
         g_state.hasSelection = true;
         g_state.selectedKey = ent.key;
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim };
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.anim,
+                            ent.type, ent.modelId, ent.label, ent.source };
         g_state.uiMode = UiMode::Gizmo; // TransformOnly focus mode
         g_state.lastStatus = "Spawned " + ent.label;
 
@@ -600,7 +601,6 @@ static void SetupCallbacks() {
         selected->rot = rot;
         selected->scale = scale;
         selected->anim = anim;
-        g_state.backup = { true, key, pos, rot, scale, anim };
         EnqueueWorldCommand({ WorldCmdType::Spawn, key, selected->type, selected->modelId,
                               selected->pos, selected->rot, selected->scale });
         g_state.lastStatus = "Beralih ke " + selected->label + " [" +
@@ -633,19 +633,38 @@ static void SetupCallbacks() {
 
     g_callbacks.onTransformCancel = []() {
         if (g_state.backup.valid) {
+            const TransformBackup original = g_state.backup;
             if (MapEntity* ent = FindSelectedEntity()) {
-                ent->pos = g_state.backup.pos;
-                ent->rot = g_state.backup.rot;
-                ent->scale = g_state.backup.scale;
-                ent->anim = g_state.backup.anim;
-                EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent->key, ent->type, ent->modelId, ent->pos, ent->rot, ent->scale });
+                const bool modelChanged =
+                    ent->type != original.type || ent->modelId != original.modelId ||
+                    ent->source != original.source;
+                if (modelChanged) {
+                    EnqueueWorldCommand({ WorldCmdType::Delete, ent->key, ent->type,
+                                          ent->modelId, {}, {}, 1.0f });
+                    ent->type = original.type;
+                    ent->modelId = original.modelId;
+                    ent->label = original.label;
+                    ent->source = original.source;
+                }
+                ent->pos = original.pos;
+                ent->rot = original.rot;
+                ent->scale = original.scale;
+                ent->anim = original.anim;
+                if (modelChanged) {
+                    EnqueueWorldCommand({ WorldCmdType::Spawn, ent->key, ent->type,
+                                          ent->modelId, ent->pos, ent->rot, ent->scale });
+                } else {
+                    EnqueueWorldCommand({ WorldCmdType::UpdateTransform, ent->key,
+                                          ent->type, ent->modelId, ent->pos,
+                                          ent->rot, ent->scale });
+                }
             }
         }
         g_state.backup.valid = false;
         g_state.uiMode = UiMode::Rail;
         g_state.railTab = RailTab::Catalog;
-        g_state.lastStatus = "Transform reverted (Cancel)";
-        WriteLog("Transform cancelled and reverted.");
+        g_state.lastStatus = "Perubahan dibatalkan dan dikembalikan.";
+        WriteLog("Transform cancelled; original model and transform restored.");
     };
 
     g_callbacks.onDeleteSelected = []() {
