@@ -217,7 +217,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     state.hasSelection = true;
                     state.selectedKey = e.key;
                     state.backup = { true, e.key, e.pos, e.rot, e.scale, e.anim,
-                                     e.type, e.modelId, e.label, e.source };
+                                     e.type, e.modelId, e.label, e.source, IsSlotDirty(state, e.key.ownerSlot) };
                     state.uiMode = UiMode::Gizmo;
                     state.lastStatus = "Editing " + e.label;
                 }
