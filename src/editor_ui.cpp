@@ -127,7 +127,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                 }
             }
             ImGui::SameLine(0.0f, gap);
-            if (ImGui::Button("Cancel", ImVec2(-1.0f, btnH))) {
+            if (ImGui::Button("Batal", ImVec2(-1.0f, btnH))) {
                 state.newMappingNameCollision = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -143,19 +143,19 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
 
     const float actionGap = ImGui::GetStyle().ItemSpacing.x;
     const float actionW = (ImGui::GetContentRegionAvail().x - actionGap) * 0.5f;
-    if (ImGui::Button("Load", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
+    if (ImGui::Button("Muat", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
     ImGui::SameLine(0.0f, actionGap);
     ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
     ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
-    if (ImGui::Button("Save", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
+    if (ImGui::Button("Simpan", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
 
     ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    if (ImGui::Button("Unload active slot", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
+    if (ImGui::Button("Lepas slot aktif", ImVec2(-1.0f, itemH)) && cb.onUnloadSlot) cb.onUnloadSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
     ImGui::EndDisabled();
     if (IsSlotDirty(state, state.activeSlot)) {
@@ -183,7 +183,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextColored(kMuted, "Entities in Slot %d", state.activeSlot);
+    ImGui::TextColored(kMuted, "Entitas pada Slot %d", state.activeSlot);
     struct SlotEntityIndexCache {
         const EditorState* state = nullptr;
         const MapEntity* data = nullptr;
@@ -211,7 +211,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     }
 
     if (entityCache.indices.empty()) {
-        ImGui::TextColored(kMuted, "  (empty)");
+        ImGui::TextColored(kMuted, "  (kosong)");
     } else {
         // Clip the active slot's entity list too; large mappings should not
         // create a button for every saved entity on every UI frame.
@@ -249,13 +249,13 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
     const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    if (DrawSegTab("All", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
     if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Act", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Veh", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -325,11 +325,11 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
     ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
     if (!canSpawn) {
-        ImGui::TextColored(kMuted, "Load mapping terlebih dahulu untuk mulai spawn.");
+        ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
     }
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
-        if (ImGui::Button("Reset filter", ImVec2(-1.0f, 34.0f * s))) {
+        if (ImGui::Button("Atur ulang filter", ImVec2(-1.0f, 34.0f * s))) {
             state.catalogCategoryFilter[0] = '\0';
             state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
@@ -547,9 +547,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             char nameBuf[64] = {};
             std::strncpy(dictBuf, ent->anim.dict.c_str(), sizeof(dictBuf) - 1);
             std::strncpy(nameBuf, ent->anim.name.c_str(), sizeof(nameBuf) - 1);
-            if (ImGui::InputText("Anim Dict", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
-            if (ImGui::InputText("Anim Name", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
-            ImGui::Checkbox("Loop Anim", &ent->anim.loop);
+            if (ImGui::InputText("Grup Animasi", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
+            if (ImGui::InputText("Nama Animasi", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
+            ImGui::Checkbox("Ulangi animasi", &ent->anim.loop);
         }
 
         ImGui::Spacing();
@@ -688,11 +688,11 @@ void DrawMapEditorUi(EditorState& state,
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
             const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
-            if (DrawSegTab("Maps", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
+            if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Catalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
+            if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Edit", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
+            if (DrawSegTab("Pengaturan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
             ImGui::Spacing();
             ImGui::Separator();
 
