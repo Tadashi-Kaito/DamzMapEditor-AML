@@ -352,6 +352,13 @@ public:
                 double value = 1.0;
                 if (!ReadNumber(value) || value <= 0.0 || value > 100.0) return false;
                 ent.scale = static_cast<float>(value);
+            } else if (k == "axis_scale") {
+                Vec3 value { 1.0f, 1.0f, 1.0f };
+                if (!ReadVec3(value) ||
+                    value.x < 0.1f || value.x > 10.0f ||
+                    value.y < 0.1f || value.y > 10.0f ||
+                    value.z < 0.1f || value.z > 10.0f) return false;
+                ent.axisScale = value;
             } else if (k == "anim") {
                 if (!ReadAnim(ent.anim)) return false;
             } else {
@@ -547,7 +554,9 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
         oss << "      \"source\": \"" << EscapeJson(e.source) << "\",\n";
         oss << "      \"pos\": [" << e.pos.x << ", " << e.pos.y << ", " << e.pos.z << "],\n";
         oss << "      \"rot\": [" << e.rot.x << ", " << e.rot.y << ", " << e.rot.z << "],\n";
-        oss << "      \"scale\": " << e.scale;
+        oss << "      \"scale\": " << e.scale << ",\n";
+        oss << "      \"axis_scale\": [" << e.axisScale.x << ", "
+            << e.axisScale.y << ", " << e.axisScale.z << "]";
         if (e.type == EntityType::Actor) {
             oss << ",\n      \"anim\": { \"dict\": \"" << EscapeJson(e.anim.dict)
                 << "\", \"name\": \"" << EscapeJson(e.anim.name)
