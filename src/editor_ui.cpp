@@ -145,10 +145,12 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     const float actionW = (ImGui::GetContentRegionAvail().x - actionGap) * 0.5f;
     if (ImGui::Button("Load", ImVec2(actionW, btnH)) && cb.onLoadSlot) cb.onLoadSlot(state.activeSlot);
     ImGui::SameLine(0.0f, actionGap);
+    ImGui::BeginDisabled(!IsSlotLoaded(state, state.activeSlot));
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kSuccess, 0.22f));
     ImGui::PushStyleColor(ImGuiCol_Text, kSuccess);
     if (ImGui::Button("Save", ImVec2(-1.0f, btnH)) && cb.onSaveSlot) cb.onSaveSlot(state.activeSlot);
     ImGui::PopStyleColor(2);
+    ImGui::EndDisabled();
 
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.24f, 0.09f, 0.12f, 1.0f), std::clamp(state.uiOpacity + 0.12f, 0.45f, 0.95f)));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
@@ -161,8 +163,10 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "%s (%zu)%s",
-                      info.filename.c_str(), info.entityCount, info.dirty ? "*" : "");
+        std::snprintf(buf, sizeof(buf), "%s (%zu)%s%s",
+                      info.filename.c_str(), info.entityCount,
+                      info.loaded ? " [L]" : "",
+                      info.dirty ? " *" : "");
         if (ImGui::Selectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
             state.activeSlot = info.slot;
         }
@@ -309,7 +313,11 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.category = selectedCategory;
     }
 
+    const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
     ImGui::TextDisabled("%zu item ditemukan", cache.indices.size());
+    if (!canSpawn) {
+        ImGui::TextColored(kMuted, "Load mapping terlebih dahulu untuk mulai spawn.");
+    }
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada item yang cocok dengan filter ini.");
         if (ImGui::Button("Reset filter", ImVec2(-1.0f, 34.0f * s))) {
@@ -333,7 +341,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             const char* typeTag = entry.type == EntityType::Object ? "OBJ" : EntityTag(entry);
             std::snprintf(label, sizeof(label), "[%s %d] %s##cat_%d",
                           typeTag, entry.modelId, entry.name.c_str(), row);
-            if (ImGui::Button(label, ImVec2(-1.0f, btnH)) && cb.onSpawnEntity) {
+            ImGui::BeginDisabled(!canSpawn);
+            const bool spawnPressed = ImGui::Button(label, ImVec2(-1.0f, btnH));
+            ImGui::EndDisabled();
+            if (spawnPressed && canSpawn && cb.onSpawnEntity) {
                 cb.onSpawnEntity(entry);
             }
         }
