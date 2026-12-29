@@ -1,4 +1,5 @@
 #include "editor_ui.h"
+#include "map_storage.h"
 
 #if DAMZ_HAS_IMGUI
 #include "imgui.h"
@@ -59,10 +60,76 @@ static bool DrawSegTab(const char* label, bool selected, float opacity, float he
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
+    const std::string mapsDir = state.dataRoot + "/maps";
 
     ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f)));
-    if (ImGui::Button("+  Mapping Baru", ImVec2(-1.0f, btnH)) && cb.onNewSlot) cb.onNewSlot();
+    if (ImGui::Button("+  Mapping Baru", ImVec2(-1.0f, btnH))) {
+        state.newMappingName[0] = '\0';
+        state.suggestedMappingName[0] = '\0';
+        state.newMappingNameCollision = false;
+        ImGui::OpenPopup("Buat Mapping Baru");
+    }
     ImGui::PopStyleColor();
+
+    if (ImGui::BeginPopupModal("Buat Mapping Baru", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextColored(kAccent, "NAMA MAPPING");
+        ImGui::SetNextItemWidth(320.0f * s);
+        ImGui::InputTextWithHint("##new_mapping_name", "Contoh: Kota_Bandung",
+                                 state.newMappingName, sizeof(state.newMappingName));
+        ImGui::TextWrapped("Nama ini akan digunakan sebagai nama file JSON di folder maps.");
+
+        if (state.newMappingNameCollision) {
+            ImGui::Spacing();
+            ImGui::TextColored(kDanger, "Nama mapping sudah digunakan!");
+            ImGui::TextWrapped("Gunakan nama otomatis berikut agar file lama tidak tertimpa:");
+            ImGui::TextColored(kSuccess, "%s.json", state.suggestedMappingName);
+
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            const float actionW = (320.0f * s - gap) * 0.5f;
+            if (ImGui::Button("Gunakan nama otomatis", ImVec2(actionW, btnH))) {
+                std::snprintf(state.newMappingName, sizeof(state.newMappingName), "%s",
+                              state.suggestedMappingName);
+                if (cb.onNewSlot && cb.onNewSlot(state.newMappingName)) {
+                    state.newMappingNameCollision = false;
+                    ImGui::CloseCurrentPopup();
+                } else {
+                    state.newMappingNameCollision = true;
+                    const std::string next = SuggestAvailableMappingName(mapsDir, state.newMappingName);
+                    std::snprintf(state.suggestedMappingName, sizeof(state.suggestedMappingName), "%s", next.c_str());
+                }
+            }
+            ImGui::SameLine(0.0f, gap);
+            if (ImGui::Button("Ganti nama", ImVec2(-1.0f, btnH))) {
+                state.newMappingNameCollision = false;
+                state.suggestedMappingName[0] = '\0';
+            }
+        } else {
+            const float gap = ImGui::GetStyle().ItemSpacing.x;
+            const float actionW = (320.0f * s - gap) * 0.5f;
+            if (ImGui::Button("Buat", ImVec2(actionW, btnH))) {
+                const std::string safeName = SanitizeMappingName(state.newMappingName);
+                if (safeName.empty()) {
+                    state.lastStatus = "Nama mapping tidak valid.";
+                } else if (MappingNameExists(mapsDir, safeName)) {
+                    const std::string suggestion = SuggestAvailableMappingName(mapsDir, safeName);
+                    state.newMappingNameCollision = true;
+                    std::snprintf(state.suggestedMappingName, sizeof(state.suggestedMappingName),
+                                  "%s", suggestion.c_str());
+                } else if (cb.onNewSlot && cb.onNewSlot(safeName.c_str())) {
+                    state.newMappingNameCollision = false;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::SameLine(0.0f, gap);
+            if (ImGui::Button("Cancel", ImVec2(-1.0f, btnH))) {
+                state.newMappingNameCollision = false;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
     ImGui::Spacing();
     ImGui::TextColored(kAccent, "SLOT AKTIF");
     ImGui::SetNextItemWidth(-1.0f);
@@ -89,8 +156,8 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
     ImGui::BeginChild("##maps_scroll", ImVec2(0, 0), false);
     for (const MapSlotInfo& info : state.slots) {
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "mapping_%d.json (%zu)%s",
-                      info.slot, info.entityCount, info.dirty ? "*" : "");
+        std::snprintf(buf, sizeof(buf), "%s (%zu)%s",
+                      info.filename.c_str(), info.entityCount, info.dirty ? "*" : "");
         if (ImGui::Selectable(buf, state.activeSlot == info.slot, 0, ImVec2(0.0f, 28.0f * s))) {
             state.activeSlot = info.slot;
         }
