@@ -80,8 +80,11 @@ struct MapEntity {
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
     uint64_t worldSpawnGeneration = 0; // invalidates stale queued preview spawns
     bool pendingPlacement = false; // new catalog placement not yet accepted by transform OK
-    int32_t liveModelId = -1; // runtime source model currently rendered by gameEntity
+    int32_t liveModelId = -1; // runtime engine model (base ID for SA-MP virtual models)
     EntityType liveType = EntityType::Object; // runtime type currently rendered by gameEntity
+    int32_t baseModelId = -1; // SA-MP custom object's stock collision/fallback model
+    std::string dffFile; // basename in SA-MP/models
+    std::string txdFile; // basename in SA-MP/textures
 };
 
 struct TransformBackup {
@@ -96,6 +99,9 @@ struct TransformBackup {
     std::string label;
     std::string source = "sa_stock";
     bool wasDirty = false;
+    int32_t baseModelId = -1;
+    std::string dffFile;
+    std::string txdFile;
 };
 
 inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& backup) {
@@ -106,6 +112,9 @@ inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& ba
     entity.modelId = backup.modelId;
     entity.label = backup.label;
     entity.source = backup.source;
+    entity.baseModelId = backup.baseModelId;
+    entity.dffFile = backup.dffFile;
+    entity.txdFile = backup.txdFile;
     entity.pos = backup.pos;
     entity.rot = backup.rot;
     entity.scale = backup.scale;
@@ -132,6 +141,9 @@ struct CatalogEntry {
     VehicleClass vehicleClass = VehicleClass::Land;
     std::string modelName;  // Original model/DFF identifier
     std::string aliases;    // Alternate names and browser keywords
+    int32_t baseModelId = -1; // SA-MP AddSimpleModel base/fallback/collision object
+    std::string dffFile;      // SA-MP/models basename
+    std::string txdFile;      // SA-MP/textures basename
 };
 
 struct EditorState {
