@@ -248,11 +248,28 @@ def main() -> int:
     if "_ZN12CAnimManager17GetAnimationBlockEPKc" not in main_source:
         fail("CAnimManager::GetAnimationBlock symbol is not resolved")
 
+    # Every catalog entry uses the same engine-native route:
+    # register/find the IFP block, wait until it is loaded, find the named
+    # hierarchy inside that block, then blend that hierarchy onto the actor.
+    required_hierarchy_path = [
+        '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
+        "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
+        "g_blendActorAnimationHierarchy(",
+        "kAnimationFinishAutoRemoveFlag",
+        "kAnimationLoopedFlag",
+    ]
+    for required in required_hierarchy_path:
+        if required not in main_source:
+            fail(f"raw IFP hierarchy playback path is missing: {required}")
+    if "candidateGroup < 118" in main_source:
+        fail("catalog presets still depend on scanning static association groups")
+
     print(
         "actor_animation_catalog_tests: PASS "
         f"({len(actual)} entries; " +
         ", ".join(f"{EXPECTED_CATEGORIES[i]}={category_counts[i]}" for i in range(8)) +
-        ")"
+        "; raw IFP hierarchy playback path required for every entry)"
     )
     return 0
 
