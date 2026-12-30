@@ -68,10 +68,10 @@ int main() {
         "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\\n"
         "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\\n";
     Check(custom.LoadCatalogText(csv), "custom catalogue accepts supported rows");
-    Check(custom.Filter(0, "").size() == 2 &&
-          custom.Filter(1, "").size() == 1 &&
+    Check(custom.Filter(0, "").size() == 3 &&
+          custom.Filter(1, "").size() == 2 &&
           custom.Filter(2, "").size() == 1,
-          "legacy actor rows are ignored while object/vehicle rows remain available");
+          "legacy actor rows are ignored while stock, SA-MP objects and vehicles remain available");
     const auto samp = custom.Filter(1, "wallzzz");
     Check(samp.size() == 1 && samp[0].modelId == -2000 &&
           samp[0].source == "samp_local" && samp[0].baseModelId == 19379 &&
