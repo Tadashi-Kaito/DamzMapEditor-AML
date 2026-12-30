@@ -50,91 +50,98 @@ static bool TouchButton(const char* label, const ImVec2& size);
 struct ActorAnimationPreset {
     int category;
     const char* label;
-    int groupId;
-    int animationId;
-    const char* dict;
+    const char* library;
     const char* name;
-    bool loop; // Reassert after game processing; false means apply once and let it finish.
+    bool loop;
 };
 
 static const char* ActorAnimationCategoryName(int category) {
-    static const char* names[] = { "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Bertarung", "Reaksi" };
+    static const char* names[] = {
+        "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Tarian", "Aktivitas"
+    };
     return (category >= 0 && category < 7) ? names[category] : names[0];
 }
 
-// GTA AnimationId values are global IDs that already include each association
-// group's offset. This list uses the built-in ped.ifp plus the verified static
-// fighting idle pose; it avoids IFP blocks that the supplied Android log shows
-// have no streaming/CD data registered.
+// Curated from the open.mp animation resource. The source index is deliberately
+// not stored here: GTA resolves the native association from library + name.
+// Only general actor clips are exposed; object-only and context-specific clips
+// are kept out of this pedestrian preview browser.
 static const ActorAnimationPreset kActorAnimationPresets[] = {
     // Duduk
-    {0, "Mulai duduk", 0, 148, "stock", "0:148", false},
-    {0, "Duduk santai", 0, 150, "stock", "0:150", true},
-    {0, "Bangun dari duduk", 0, 149, "stock", "0:149", false},
+    {0, "Mulai duduk di lantai", "Attractors", "Stepsit_in", false},
+    {0, "Duduk di lantai", "Attractors", "Stepsit_loop", true},
+    {0, "Bangun dari duduk", "Attractors", "Stepsit_out", false},
+    {0, "Berbaring santai", "BEACH", "Lay_Bac_Loop", true},
+    {0, "Duduk santai di pantai (pria)", "BEACH", "ParkSit_M_loop", true},
+    {0, "Duduk santai di pantai (wanita)", "BEACH", "ParkSit_W_loop", true},
+    {0, "Duduk menunggu", "BEACH", "SitnWait_loop_W", true},
+    {0, "Berjemur", "BEACH", "bather", false},
 
     // Mengobrol
-    {1, "Mengobrol biasa", 0, 12, "stock", "0:12", true},
-    {1, "Mulai menelepon", 0, 145, "stock", "0:145", false},
-    {1, "Berbicara lewat telepon", 0, 147, "stock", "0:147", true},
-    {1, "Selesai menelepon", 0, 146, "stock", "0:146", false},
+    {1, "Mengobrol santai", "MISC", "Idle_Chat_02", true},
+    {1, "Berbicara sambil menggerakkan tangan", "ped", "IDLE_chat", true},
 
-    // Gerakan ringan dari default ped.ifp
-    {2, "Berjalan di tempat", 0, 0, "stock", "0:0", true},
-    {2, "Berlari di tempat", 0, 1, "stock", "0:1", true},
-    {2, "Sprint di tempat", 0, 2, "stock", "0:2", true},
-    {2, "Menyeberang jalan", 0, 4, "stock", "0:4", false},
-    {2, "Mulai berjalan", 0, 5, "stock", "0:5", false},
-    {2, "Berhenti berlari", 0, 6, "stock", "0:6", false},
-    {2, "Berhenti berlari (varian)", 0, 7, "stock", "0:7", false},
-    {2, "Menggaruk kepala", 0, 135, "stock", "0:135", false},
-    {2, "Berputar 180 derajat", 0, 136, "stock", "0:136", false},
-    {2, "Berbelok kiri", 0, 137, "stock", "0:137", false},
-    {2, "Berbelok kanan", 0, 138, "stock", "0:138", false},
-    {2, "Jalan dengan pintu terbuka", 0, 153, "stock", "0:153", false},
-
-    // Variasi gerak grup player; semuanya memakai ped.ifp bawaan.
-    {2, "Berjalan gaya pemain", 54, 0, "stock", "54:0", true},
-    {2, "Berlari gaya pemain", 54, 1, "stock", "54:1", true},
-    {2, "Sprint gaya pemain", 54, 2, "stock", "54:2", true},
-    {2, "Menyeberang jalan gaya pemain", 54, 4, "stock", "54:4", false},
-    {2, "Mulai berjalan gaya pemain", 54, 5, "stock", "54:5", false},
+    // Gerakan
+    {2, "Bangun dari posisi jatuh", "ped", "getup", false},
+    {2, "Bangun dari posisi tengkurap", "ped", "getup_front", false},
+    {2, "Joging (wanita)", "ped", "JOG_femaleA", true},
+    {2, "Joging (pria)", "ped", "JOG_maleA", true},
 
     // Santai
-    {3, "Berdiri santai", 0, 3, "stock", "0:3", true},
-    {3, "Berdiri kelelahan", 0, 10, "stock", "0:10", true},
-    {3, "Idle tangan di belakang kepala A", 0, 8, "stock", "0:8", true},
-    {3, "Idle tangan di belakang kepala B", 0, 9, "stock", "0:9", true},
-    {3, "Memanggil taksi", 0, 13, "stock", "0:13", false},
-    {3, "Mengambang / tread air", 0, 14, "stock", "0:14", true},
-    {3, "Idle berdiri gaya pemain", 54, 3, "stock", "54:3", true},
+    {3, "Berdiri normal", "ped", "IDLE_stance", true},
+    {3, "Berdiri kelelahan", "ped", "IDLE_tired", true},
 
-    // Gestur dan ekspresi
-    {4, "Menggunakan ATM", 0, 151, "stock", "0:151", false},
-    {4, "Ekspresi terkejut A", 0, 154, "stock", "0:154", true},
-    {4, "Ekspresi terkejut B", 0, 155, "stock", "0:155", true},
-    {4, "Ekspresi penasaran", 0, 156, "stock", "0:156", true},
-    {4, "Ekspresi tegang A", 0, 157, "stock", "0:157", true},
-    {4, "Ekspresi tegang B", 0, 158, "stock", "0:158", true},
-    {4, "Ekspresi tegang C", 0, 159, "stock", "0:159", true},
-    {4, "Ekspresi berbicara", 0, 160, "stock", "0:160", true},
-    {4, "Ekspresi mulut", 0, 161, "stock", "0:161", true},
-    {4, "Gestur tangan", 0, 162, "stock", "0:162", false},
-    {4, "Gestur tangan (varian)", 0, 163, "stock", "0:163", false},
-    {4, "Akhiri obrolan A", 0, 166, "stock", "0:166", false},
-    {4, "Akhiri obrolan B", 0, 167, "stock", "0:167", false},
-    {4, "Akhiri obrolan C", 0, 168, "stock", "0:168", false},
-    {4, "Membuka pintu engsel kiri", 1, 192, "stock", "1:192", false},
-    {4, "Membuka pintu engsel kanan", 1, 193, "stock", "1:193", false},
+    // Gestur
+    {4, "Menggunakan ATM", "ped", "ATM", false},
+    {4, "Mengunyah permen karet", "ped", "gum_eat", false},
+    {4, "Memanggil taksi", "ped", "IDLE_taxi", false},
+    {4, "Meminta tumpangan dari kiri", "MISC", "Hiker_Pose_L", false},
+    {4, "Meminta tumpangan dari kanan", "MISC", "Hiker_Pose", false},
 
-    // Reaksi tubuh dan gestur; semua ID berikut berasal dari default ped.ifp.
-    {6, "Meringkuk ketakutan", 0, 141, "stock", "0:141", false},
-    {6, "Mengangkat kedua tangan", 0, 142, "stock", "0:142", false},
-    {6, "Melindungi kepala", 0, 143, "stock", "0:143", false},
-    {6, "Mendorong ke depan", 0, 164, "stock", "0:164", false},
-    {6, "Menoleh waspada", 0, 165, "stock", "0:165", false},
+    // Tarian
+    {5, "Tepuk tangan A", "DANCING", "bd_clap", false},
+    {5, "Tepuk tangan B", "DANCING", "bd_clap1", false},
+    {5, "Menari berulang", "DANCING", "dance_loop", true},
+    {5, "Gerakan tari bawah", "DANCING", "DAN_Down_A", false},
+    {5, "Gerakan tari kiri", "DANCING", "DAN_Left_A", false},
+    {5, "Gerakan tari utama", "DANCING", "DAN_Loop_A", true},
+    {5, "Gerakan tari kanan", "DANCING", "DAN_Right_A", false},
+    {5, "Gerakan tari atas", "DANCING", "DAN_Up_A", false},
+    {5, "Tari gaya pria A", "DANCING", "dnce_M_a", false},
+    {5, "Tari gaya pria B", "DANCING", "dnce_M_b", false},
+    {5, "Tari gaya pria C", "DANCING", "dnce_M_c", false},
+    {5, "Tari gaya pria D", "DANCING", "dnce_M_d", false},
+    {5, "Tari gaya pria E", "DANCING", "dnce_M_e", false},
+    {5, "Gerakan DJ A", "SCRATCHING", "scdldlp", false},
+    {5, "Gerakan DJ B", "SCRATCHING", "scdlulp", false},
+    {5, "Gerakan DJ C", "SCRATCHING", "scdrdlp", false},
+    {5, "Gerakan DJ D", "SCRATCHING", "scdrulp", false},
+    {5, "Gerakan DJ kiri A", "SCRATCHING", "sclng_l", false},
+    {5, "Gerakan DJ kanan A", "SCRATCHING", "sclng_r", false},
+    {5, "Gerakan DJ kiri B", "SCRATCHING", "scmid_l", false},
+    {5, "Gerakan DJ kanan B", "SCRATCHING", "scmid_r", false},
+    {5, "Gerakan DJ pendek kiri", "SCRATCHING", "scshrtl", false},
+    {5, "Gerakan DJ pendek kanan", "SCRATCHING", "scshrtr", false},
+    {5, "Gerakan DJ putar kiri", "SCRATCHING", "sc_ltor", false},
+    {5, "Gerakan DJ putar kanan", "SCRATCHING", "sc_rtol", false},
 
-    // Sikap bertarung statis.
-    {5, "Pose bertarung", 33, 223, "stock", "33:223", true},
+    // Aktivitas
+    {6, "Mulai gerakan tai chi", "PARK", "Tai_Chi_in", false},
+    {6, "Tai chi berulang", "PARK", "Tai_Chi_Loop", true},
+    {6, "Akhiri gerakan tai chi", "PARK", "Tai_Chi_Out", false},
+    {6, "Mulai membersihkan jendela", "POOR", "WINWASH_Start", false},
+    {6, "Membersihkan jendela", "POOR", "WINWASH_Wash2Beg", false},
+    {6, "Mulai melayani pelanggan", "SHOP", "SHP_Serve_Start", false},
+    {6, "Menunggu pelanggan", "SHOP", "SHP_Serve_Idle", true},
+    {6, "Melayani pelanggan", "SHOP", "SHP_Serve_Loop", true},
+    {6, "Selesai melayani pelanggan", "SHOP", "SHP_Serve_End", false},
+    {6, "Mulai latihan bench press", "benchpress", "gym_bp_geton", false},
+    {6, "Turunkan beban bench press", "benchpress", "gym_bp_down", false},
+    {6, "Angkat beban bench press A", "benchpress", "gym_bp_up_A", false},
+    {6, "Angkat beban bench press B", "benchpress", "gym_bp_up_B", false},
+    {6, "Angkat beban bench press halus", "benchpress", "gym_bp_up_smooth", false},
+    {6, "Selesai latihan bench press", "benchpress", "gym_bp_getoff", false},
+    {6, "Selebrasi setelah latihan", "benchpress", "gym_bp_celebrate", false},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
@@ -1266,7 +1273,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 drawMovementControls();
 
                 const bool animationActive =
-                    ent->anim.dict == "stock" && !ent->anim.name.empty();
+                    !ent->anim.dict.empty() && !ent->anim.name.empty();
                 if (animationActive) {
                     ImGui::TextColored(kMuted,
                         "Hapus animasi terlebih dahulu untuk membuka kontrol rotasi.");
@@ -1283,7 +1290,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 ImGui::TextDisabled("Pilih animasi untuk aktor ini. Animasi sekali jalan tidak diulang otomatis.");
 
                 const bool animationActive =
-                    ent->anim.dict == "stock" && !ent->anim.name.empty();
+                    !ent->anim.dict.empty() && !ent->anim.name.empty();
                 const ActorAnimationPreset* activePreset = nullptr;
                 if (animationActive) {
                     for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
@@ -1351,7 +1358,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
                     if (preset.category != state.actorAnimationCategory) continue;
                     std::string label = preset.label;
-                    std::string code = preset.name;
+                    std::string code = std::string(preset.library) + " " + preset.name;
                     std::transform(label.begin(), label.end(), label.begin(),
                         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
                     std::transform(code.begin(), code.end(), code.begin(),
@@ -1368,7 +1375,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
                     if (preset.category != state.actorAnimationCategory) continue;
                     std::string label = preset.label;
-                    std::string code = preset.name;
+                    std::string code = std::string(preset.library) + " " + preset.name;
                     std::transform(label.begin(), label.end(), label.begin(),
                         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
                     std::transform(code.begin(), code.end(), code.begin(),
@@ -1377,7 +1384,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                         code.find(query) == std::string::npos) continue;
 
                     hasVisiblePreset = true;
-                    const bool selectedPreset = ent->anim.dict == preset.dict &&
+                    const bool selectedPreset = ent->anim.dict == preset.library &&
                                                 ent->anim.name == preset.name &&
                                                 !ent->anim.removeRequested;
                     std::string rowLabel = preset.label;
@@ -1386,7 +1393,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                     if (TouchSelectable(rowLabel.c_str(), selectedPreset, 0,
                                         ImVec2(0.0f, 40.0f * s))) {
                         if (cb.onApplyActorAnimation) {
-                            cb.onApplyActorAnimation(ent->key, preset.dict, preset.name,
+                            cb.onApplyActorAnimation(ent->key, preset.library, preset.name,
                                                      preset.loop);
                         }
                     }
