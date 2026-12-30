@@ -2491,17 +2491,6 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
 }
 
 static void ApplyPendingActorAnimations() {
-    if (!g_blendActorAnimation && !g_addActorAnimation) {
-        static bool loggedMissingAnimationApi = false;
-        if (!loggedMissingAnimationApi) {
-            WriteLog("WARN: actor animation APIs unavailable (BlendAnimation=%p AddAnimation=%p).",
-                     reinterpret_cast<void*>(g_blendActorAnimation),
-                     reinterpret_cast<void*>(g_addActorAnimation));
-            loggedMissingAnimationApi = true;
-        }
-        return;
-    }
-
     struct PendingAnimation {
         EntityKey key {};
         void* entity = nullptr;
@@ -2527,6 +2516,10 @@ static void ApplyPendingActorAnimations() {
     }
 
     for (const PendingAnimation& item : pending) {
+        const auto live = g_liveEntities.find(item.key);
+        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
+            live->second.type != EntityType::Actor) continue;
+
         if (item.removeRequested) {
             const auto appliedForRemoval = g_appliedActorAnimations.find(item.key);
             bool fadedOwnedAnimation = false;
