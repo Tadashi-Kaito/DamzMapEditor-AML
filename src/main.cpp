@@ -60,7 +60,7 @@ constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
 constexpr int32_t kIfpModelIdBase = 25575;
 constexpr int32_t kIfpModelBlockCount = 180;
 constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORITY_REQUEST
-constexpr uint32_t kAnimationBlendAutoRemoveFlag = 0x4u;
+constexpr uint16_t kAnimationLoopedFlag = 0x2u;
 constexpr size_t kMaxActorAnimationAssociations = 512;
 
 struct QueuedTouch {
@@ -236,7 +236,28 @@ using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 using FirstActorAnimationAssociationFn = void* (*)(void*);
 using NextActorAnimationAssociationFn = void* (*)(void*);
 using SetActorAnimationBlendFn = void (*)(void*, float, float);
-using SetActorAnimationFlagFn = void (*)(void*, uint32_t, bool);
+
+// ARM64 GTA SA 2.10 CAnimBlendAssociation layout. The two linked-list
+// pointers expand RwLLLink to 16 bytes; the loop bit is m_nFlags bit 1.
+struct ActorAnimationAssociationLayout64 {
+    void* vtable;
+    void* linkNext;
+    void* linkPrevious;
+    uint16_t numBlendNodes;
+    uint16_t animGroup;
+    void* nodeArray;
+    void* hierarchy;
+    float blendAmount;
+    float blendDelta;
+    float currentTime;
+    float speed;
+    float timeStep;
+    int16_t animationId;
+    uint16_t flags;
+};
+static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46,
+              "Unexpected ARM64 CAnimBlendAssociation flags offset");
+
 using RenderEntityFn         = void (*)(void*);
 using EntityGetOnScreenFn    = bool (*)(void*);
 
@@ -308,7 +329,6 @@ static BlendActorAnimationFn g_blendActorAnimation = nullptr;
 static FirstActorAnimationAssociationFn g_getFirstActorAnimation = nullptr;
 static NextActorAnimationAssociationFn g_getNextActorAnimation = nullptr;
 static SetActorAnimationBlendFn g_setActorAnimationBlend = nullptr;
-static SetActorAnimationFlagFn g_setActorAnimationFlag = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
@@ -2404,10 +2424,19 @@ static std::vector<void*> SnapshotActorAnimationAssociations(void* clump) {
     return associations;
 }
 
+static bool SetActorAnimationLoopFlag(void* association, bool loop) {
+    if (!association) return false;
+    auto* layout = static_cast<ActorAnimationAssociationLayout64*>(association);
+    if (loop) {
+        layout->flags = static_cast<uint16_t>(layout->flags | kAnimationLoopedFlag);
+    } else {
+        layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);
+    }
+    return true;
+}
+
 static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& applied) {
     if (!applied.owned || !applied.association) return false;
-    // SetFlag is inline/not exported by some Android 2.10 builds. It is optional:
-    // SetBlend alone is sufficient to fade the editor-owned association to zero.
     if (!g_getFirstActorAnimation || !g_getNextActorAnimation ||
         !g_setActorAnimationBlend) {
         static bool loggedMissingFadeApi = false;
@@ -2431,16 +2460,11 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
         return false;
     }
 
-    // Set the auto-remove flag when the Android build exports the method. On builds
-    // where it does not, fading to zero still prevents visual overlap without
-    // touching any animation association owned by the game or another plugin.
-    if (g_setActorAnimationFlag) {
-        g_setActorAnimationFlag(applied.association, kAnimationBlendAutoRemoveFlag, true);
-    }
+    // Fade only the association owned by this editor. Do not set 0x4 here:
+    // on SA it is FREEZE_LAST_FRAME, not an auto-remove flag.
     g_setActorAnimationBlend(applied.association, 0.0f, -4.0f);
-    WriteLog("Faded previous DAMZ actor animation group=%d anim=%d association=%p autoRemove=%d.",
-             applied.groupId, applied.animationId, applied.association,
-             g_setActorAnimationFlag ? 1 : 0);
+    WriteLog("Faded previous DAMZ actor animation group=%d anim=%d association=%p.",
+             applied.groupId, applied.animationId, applied.association);
     return true;
 }
 
@@ -2477,12 +2501,12 @@ static void ApplyPendingActorAnimations() {
 
     for (const PendingAnimation& item : pending) {
         const auto applied = g_appliedActorAnimations.find(item.key);
-        const bool hasPreviousApplied = applied != g_appliedActorAnimations.end() &&
-                                        applied->second.entity == item.entity;
-        const AppliedActorAnimation previousApplied =
+        bool hasPreviousApplied = applied != g_appliedActorAnimations.end() &&
+                                  applied->second.entity == item.entity;
+        AppliedActorAnimation previousApplied =
             hasPreviousApplied ? applied->second : AppliedActorAnimation{};
-        const bool wasAlreadyApplied = hasPreviousApplied &&
-                                       previousApplied.revision == item.revision;
+        bool wasAlreadyApplied = hasPreviousApplied &&
+                                 previousApplied.revision == item.revision;
         const auto reported = g_reportedActorAnimationIssues.find(item.key);
         const bool issueAlreadyReported = reported != g_reportedActorAnimationIssues.end() &&
                                             reported->second.entity == item.entity &&
@@ -2492,9 +2516,24 @@ static void ApplyPendingActorAnimations() {
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
 
-        // Apply each one-shot once. The AddAnimation fallback is also one-shot
-        // because it cannot safely reassert an association every game tick.
-        if (wasAlreadyApplied && (!item.loop || !g_blendActorAnimation)) continue;
+        // One-shots are never restarted. A looping clip is also left alone while
+        // its association remains linked; only restore it if GTA has removed it.
+        if (wasAlreadyApplied) {
+            if (!item.loop) continue;
+            const auto* currentEntity = static_cast<const EntityPrefixLayout*>(item.entity);
+            if (!currentEntity->rwObject ||
+                !g_getFirstActorAnimation || !g_getNextActorAnimation) continue;
+            const std::vector<void*> activeAssociations =
+                SnapshotActorAnimationAssociations(currentEntity->rwObject);
+            if (previousApplied.association &&
+                std::find(activeAssociations.begin(), activeAssociations.end(),
+                          previousApplied.association) != activeAssociations.end()) {
+                continue;
+            }
+            g_appliedActorAnimations.erase(item.key);
+            hasPreviousApplied = false;
+            wasAlreadyApplied = false;
+        }
 
         int32_t groupId = -1;
         int32_t animationId = -1;
@@ -2667,6 +2706,12 @@ static void ApplyPendingActorAnimations() {
         }
 
         if (association) {
+            const bool loopFlagSet = SetActorAnimationLoopFlag(association, item.loop);
+            if (!loopFlagSet) {
+                WriteLog("WARN: could not set actor animation loop flag group=%d anim=%d (S%d:#%llu).",
+                         groupId, animationId, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+            }
             const bool associationExistedBefore =
                 std::find(associationsBefore.begin(), associationsBefore.end(), association) !=
                 associationsBefore.end();
@@ -2681,9 +2726,10 @@ static void ApplyPendingActorAnimations() {
             };
             g_reportedActorAnimationIssues.erase(item.key);
             if (!wasAlreadyApplied) {
-                WriteLog("Applied stock actor animation via %s group=%d anim=%d loop=%d owned=%d "
+                WriteLog("Applied stock actor animation via %s group=%d anim=%d loop=%d loopFlag=%d owned=%d "
                          "(S%d:#%llu association=%p).",
-                         animationApi, groupId, animationId, item.loop ? 1 : 0, owned ? 1 : 0,
+                         animationApi, groupId, animationId, item.loop ? 1 : 0,
+                         loopFlagSet ? 1 : 0, owned ? 1 : 0,
                          item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid),
                          association);
             }
@@ -2712,6 +2758,8 @@ static void ApplyPendingActorRotations() {
         EntityKey key {};
         void* entity = nullptr;
         Vec3 rotation {};
+        Vec3 placement {};
+        bool keepAtMapPlacement = false;
     };
     std::vector<PendingRotation> pending;
     {
@@ -2725,8 +2773,10 @@ static void ApplyPendingActorRotations() {
             const auto applied = g_appliedActorRotations.find(entity.key);
             const bool wasControlled = applied != g_appliedActorRotations.end() &&
                                        applied->second.entity == entity.gameEntity;
-            if (!hasRotation && !wasControlled) continue;
-            pending.push_back({entity.key, entity.gameEntity, entity.rot});
+            const bool hasAnimation = entity.anim.dict == "stock" && !entity.anim.name.empty();
+            if (!hasRotation && !wasControlled && !hasAnimation) continue;
+            pending.push_back({entity.key, entity.gameEntity, entity.rot,
+                               entity.pos, hasAnimation});
         }
     }
 
@@ -2735,11 +2785,9 @@ static void ApplyPendingActorRotations() {
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
 
-        // Rotation is an edit command, not a per-frame transform controller.
-        // Reapplying CMatrix::SetRotate every frame resets translation and
-        // rewrites the actor's RenderWare frame while root-motion animations run.
-        // Apply only when the requested orientation actually changes; this lets
-        // walk/run animations move the ped naturally between editor rotations.
+        // Static actors only need their orientation changed on demand. While an
+        // editor animation is selected, however, restore the saved map placement
+        // after GTA processes the animation so root motion cannot move the preview.
         const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);
         const bool unchangedRotation =
             lastAppliedRotation != g_appliedActorRotations.end() &&
@@ -2747,7 +2795,7 @@ static void ApplyPendingActorRotations() {
             std::fabs(lastAppliedRotation->second.rotation.x - item.rotation.x) < 0.001f &&
             std::fabs(lastAppliedRotation->second.rotation.y - item.rotation.y) < 0.001f &&
             std::fabs(lastAppliedRotation->second.rotation.z - item.rotation.z) < 0.001f;
-        if (unchangedRotation) continue;
+        if (unchangedRotation && !item.keepAtMapPlacement) continue;
 
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
         const bool hadFullMatrix = placeable->matrix != nullptr;
@@ -2757,8 +2805,8 @@ static void ApplyPendingActorRotations() {
         const bool yawOnlySimpleTransform = !placeable->matrix &&
             std::fabs(item.rotation.x) < 0.001f &&
             std::fabs(item.rotation.y) < 0.001f;
-        // Pitch/roll needs a full matrix. When promoting, preserve the root frame's
-        // currently rendered position instead of a possibly stale simple transform.
+        // Pitch/roll needs a full matrix. Animated actors use their saved mapping
+        // position; static actors preserve their current world placement.
         if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix) {
             const Vec3 simplePosition {
                 placeable->transform.x, placeable->transform.y, placeable->transform.z
@@ -2766,7 +2814,9 @@ static void ApplyPendingActorRotations() {
             Vec3 framePosition {};
             const bool hasFramePosition =
                 TryGetEntityRwFramePosition(item.entity, &framePosition);
-            const Vec3 placementPosition = hasFramePosition ? framePosition : simplePosition;
+            const Vec3 placementPosition = item.keepAtMapPlacement
+                ? item.placement
+                : (hasFramePosition ? framePosition : simplePosition);
             g_allocatePlaceableMatrix(item.entity);
             placeable = static_cast<PlaceableLayout*>(item.entity);
             if (placeable->matrix) {
@@ -2774,7 +2824,8 @@ static void ApplyPendingActorRotations() {
                 placeable->matrix->ty = placementPosition.y;
                 placeable->matrix->tz = placementPosition.z;
                 WriteLog("ACTOR_ROTATION matrix allocated; placement source=%s simple=(%.2f,%.2f,%.2f) frame=(%.2f,%.2f,%.2f) applied=(%.2f,%.2f,%.2f) (S%d:#%llu).",
-                         hasFramePosition ? "RenderWare frame" : "simple transform",
+                         item.keepAtMapPlacement ? "map placement"
+                             : (hasFramePosition ? "RenderWare frame" : "simple transform"),
                          simplePosition.x, simplePosition.y, simplePosition.z,
                          framePosition.x, framePosition.y, framePosition.z,
                          placementPosition.x, placementPosition.y, placementPosition.z,
@@ -2787,17 +2838,17 @@ static void ApplyPendingActorRotations() {
             }
         }
 
-        // Root-motion animations can move the visible ped frame without updating
-        // CPlaceable's stored translation. Prefer the live RenderWare root-frame
-        // position so pressing Rotate does not snap an animated actor to its spawn
-        // coordinates. Use CPlaceable only when no valid frame position exists.
+        // Animated previews are anchored to MapEntity::pos by design. For actors
+        // without an editor animation, retain the previous live-frame position path.
         Vec3 liveFramePosition {};
         const bool hasLiveFramePosition =
             TryGetEntityRwFramePosition(item.entity, &liveFramePosition);
-        const Vec3 positionBeforeOrientation = hasLiveFramePosition
-            ? liveFramePosition : GetEntityPosition(item.entity);
-        const char* positionSource = hasLiveFramePosition
-            ? "RenderWare root frame" : "CPlaceable fallback";
+        const Vec3 positionBeforeOrientation = item.keepAtMapPlacement
+            ? item.placement
+            : (hasLiveFramePosition ? liveFramePosition : GetEntityPosition(item.entity));
+        const char* positionSource = item.keepAtMapPlacement
+            ? "map placement"
+            : (hasLiveFramePosition ? "RenderWare root frame" : "CPlaceable fallback");
         const float rx = item.rotation.x * kDegToRad;
         const float ry = item.rotation.y * kDegToRad;
         const float rz = item.rotation.z * kDegToRad;
@@ -3338,8 +3389,6 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_Z29RpAnimBlendGetNextAssociationP21CAnimBlendAssociation"));
         g_setActorAnimationBlend = reinterpret_cast<SetActorAnimationBlendFn>(
             aml->GetSym(gameLib, "_ZN21CAnimBlendAssociation8SetBlendEff"));
-        g_setActorAnimationFlag = reinterpret_cast<SetActorAnimationFlagFn>(
-            aml->GetSym(gameLib, "_ZN21CAnimBlendAssociation7SetFlagE15eAnimationFlagsb"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"));
         g_getAnimationBlockName = reinterpret_cast<GetAnimationBlockNameFn>(
@@ -3357,11 +3406,10 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_getAnimationBlockIndex),
                  reinterpret_cast<void*>(g_addAnimBlockRef),
                  reinterpret_cast<void*>(g_removeAnimBlockRef));
-        WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p setFlag=%p).",
+        WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p).",
                  reinterpret_cast<void*>(g_getFirstActorAnimation),
                  reinterpret_cast<void*>(g_getNextActorAnimation),
-                 reinterpret_cast<void*>(g_setActorAnimationBlend),
-                 reinterpret_cast<void*>(g_setActorAnimationFlag));
+                 reinterpret_cast<void*>(g_setActorAnimationBlend));
 
         g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
             aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));
