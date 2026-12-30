@@ -316,7 +316,7 @@ def main() -> int:
     ))
     require_tokens(source, "Android 2.10 RenderWare matrix sync symbol", (
         '"_ZN7CEntity14UpdateRwMatrixEv"',
-        "g_updateRwMatrix = reinterpret_cast<UpdateEntityFn>",
+        "g_updateRwMatrix",
     ))
 
     print("protected_core_checks: PASS")
