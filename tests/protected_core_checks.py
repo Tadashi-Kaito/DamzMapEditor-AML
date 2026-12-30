@@ -255,6 +255,38 @@ def main() -> int:
         "native associations will not be removed",
         "Fade only the association owned by this editor",
     ))
+    require_tokens(source, "persistent DAMZ actor animation association provenance", (
+        "struct OwnedActorAnimationAssociation",
+        "g_ownedActorAnimationAssociations",
+        "IsTrackedOwnedActorAnimation",
+        "RememberTrackedOwnedActorAnimation",
+        "PruneTrackedOwnedActorAnimations",
+        "ForgetActorAnimationTracking",
+    ))
+    owned_tracker = extract_braced_block(source, "static void RememberTrackedOwnedActorAnimation(")
+    require_tokens(owned_tracker, "remember association identity for later reuse", (
+        "applied.owned",
+        "applied.entity",
+        "applied.association",
+        "tracked.push_back",
+    ))
+    owned_pruner = extract_braced_block(source, "static void PruneTrackedOwnedActorAnimations(")
+    require_tokens(owned_pruner, "prune only associations no longer linked to the actor", (
+        "SnapshotActorAnimationAssociations(clump)",
+        "std::remove_if",
+        "item.association",
+        "g_ownedActorAnimationAssociations.erase(tracked)",
+    ))
+    require_order(animations, "reused editor-owned association remains removable after prior removal", (
+        "PruneTrackedOwnedActorAnimations(item.entity, actorPrefix->rwObject)",
+        "IsTrackedOwnedActorAnimation(item.entity, removalAnimation.association)",
+        "RememberTrackedOwnedActorAnimation(removalAnimation)",
+        "g_appliedActorAnimations.erase(appliedForRemoval)",
+    ))
+    require_tokens(animations, "reused BlendAnimation association retains editor ownership", (
+        "IsTrackedOwnedActorAnimation(item.entity, association)",
+        "RememberTrackedOwnedActorAnimation(appliedAnimation)",
+    ))
     require_tokens(animations, "global GTA AnimationId semantics", (
         "AnimationId is a global GTA animation enum",
         "Never remap it to a local 0..N index",
@@ -520,11 +552,14 @@ def main() -> int:
     destroy_tail = destroy_actor[destroy_actor.find("reinterpret_cast<DeleteEntityFn>"):]
     require_order(destroy_tail, "release IFP refs only after actor destruction", (
         "reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);",
+        "ForgetActorAnimationTracking(live.ptr);",
         "ReleaseActorAnimationBlockRefs(live.ptr);",
     ))
     actor_audit = extract_braced_block(source, "static void AuditLiveActors(")
     require_tokens(actor_audit, "release IFP refs after externally removed ped is confirmed invalid", (
-        "if (poolValid == 0) ReleaseActorAnimationBlockRefs(ped);",
+        "if (poolValid == 0) {",
+        "ForgetActorAnimationTracking(ped);",
+        "ReleaseActorAnimationBlockRefs(ped);",
     ))
 
     animation_callback = extract_braced_block(source, "g_callbacks.onApplyActorAnimation =")
