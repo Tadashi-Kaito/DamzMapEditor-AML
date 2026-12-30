@@ -168,8 +168,9 @@ expect(world_tick, "World Editor game-thread lifecycle", (
 marker = extract(MAIN, "static void UpdateSelectionMarker()")
 expect(marker, "World Editor surface marker", (
     "g_state.worldTargetMarkerPos", "worldTargetMarker = true",
-    "g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.10f",
-    "255, 96, 16, 255",
+    "g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.45f",
+    "255, 112, 24, 255",
+    "static_cast<uint8_t>(1)",
 ))
 absent(marker, "World Editor surface marker", ("markerPos.z += 1.2f",))
 marker_hook = extract(MAIN, "static void HookedC3dMarkersUpdate()")
