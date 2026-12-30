@@ -271,7 +271,8 @@ def main() -> int:
     ))
     removal = extract_braced_block(source, "g_callbacks.onRemoveActorAnimation =")
 
-    require_tokens(header, "legacy stock animation loop-policy migration helper", (
+    migration_header = read_source("src/editor_state.h")
+    require_tokens(migration_header, "legacy stock animation loop-policy migration helper", (
         '"0:148"', '"0:149"', '"54:4"', '"1:193"',
         "IsOneShotStockActorAnimation",
     ))
