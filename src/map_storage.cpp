@@ -18,6 +18,19 @@
 namespace damz::mapedit {
 namespace {
 
+bool IsSafeAssetBasename(const std::string& name, const char* extension) {
+    if (name.empty() || name.find('/') != std::string::npos ||
+        name.find(char(92)) != std::string::npos || name.find("..") != std::string::npos)
+        return false;
+    for (unsigned char ch : name) {
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    const std::string lower = LowerAscii(name);
+    const std::string suffix(extension);
+    return lower.size() > suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 std::string EscapeJson(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -293,9 +306,20 @@ public:
             SkipWs();
             if (Consume('}')) {
                 // Position and model are essential to reconstruct a live entity.
-                // Scale remains optional for compatibility with older mapping files.
+                // SA-MP simple-object IDs are virtual negative IDs and must
+                // retain their stock base model plus local DFF/TXD metadata.
+                const bool sampVirtualObject =
+                    ent.type == EntityType::Object &&
+                    ent.source == "samp_local" &&
+                    ent.modelId <= -1000 && ent.modelId >= -30000 &&
+                    ent.baseModelId >= 0 && ent.baseModelId < 20000 &&
+                    IsSafeAssetBasename(ent.dffFile, ".dff") &&
+                    IsSafeAssetBasename(ent.txdFile, ".txd");
+                const bool validModelId =
+                    (ent.modelId >= 0 && ent.modelId <= 100000) ||
+                    sampVirtualObject;
                 return haveUid && haveType && haveModelId && havePos && haveRot &&
-                       ent.key.uid != 0;
+                       ent.key.uid != 0 && validModelId;
             }
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
@@ -322,6 +346,13 @@ public:
                 if (!ReadString(ent.label)) return false;
             } else if (k == "source") {
                 if (!ReadString(ent.source)) return false;
+            } else if (k == "base_model_id") {
+                if (!ReadInteger(ent.baseModelId) ||
+                    ent.baseModelId < 0 || ent.baseModelId >= 20000) return false;
+            } else if (k == "dff_file") {
+                if (!ReadString(ent.dffFile)) return false;
+            } else if (k == "txd_file") {
+                if (!ReadString(ent.txdFile)) return false;
             } else if (k == "pos") {
                 if (havePos || !ReadVec3(ent.pos)) return false;
                 havePos = true;
@@ -535,6 +566,11 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
         oss << "      \"model_id\": " << e.modelId << ",\n";
         oss << "      \"label\": \"" << EscapeJson(e.label) << "\",\n";
         oss << "      \"source\": \"" << EscapeJson(e.source) << "\",\n";
+        if (e.source == "samp_local" && e.modelId < 0) {
+            oss << "      \"base_model_id\": " << e.baseModelId << ",\n";
+            oss << "      \"dff_file\": \"" << EscapeJson(e.dffFile) << "\",\n";
+            oss << "      \"txd_file\": \"" << EscapeJson(e.txdFile) << "\",\n";
+        }
         oss << "      \"pos\": [" << e.pos.x << ", " << e.pos.y << ", " << e.pos.z << "],\n";
         oss << "      \"rot\": [" << e.rot.x << ", " << e.rot.y << ", " << e.rot.z << "],\n";
         oss << "      \"scale\": " << e.scale << ",\n";
