@@ -845,7 +845,8 @@ static bool SameWorldRemoval(const WorldRemovalRecord& record, int32_t modelId,
     const float dx = record.pos.x - pos.x;
     const float dy = record.pos.y - pos.y;
     const float dz = record.pos.z - pos.z;
-    return (dx * dx + dy * dy + dz * dz) <= 0.0001f; // 1 cm tolerance
+    const float toleranceSq = record.randomSeed == 0 ? 0.0225f : 0.0001f;
+    return (dx * dx + dy * dy + dz * dz) <= toleranceSq;
 }
 
 static bool MatchesDeletedWorldBuilding(int32_t modelId, const Vec3& pos,
