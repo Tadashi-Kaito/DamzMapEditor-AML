@@ -52,12 +52,31 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 
 ## World Editor (stock static map buildings)
 
-The **Dunia** tab can raycast from the active game camera and select a stock static `CBuilding` entity from the GTA world. The selected target is marked in-world before the user confirms **Hapus Objek**.
+The **Dunia** tab raycasts from the active game camera and previews a group of
+stock static `CBuilding` entities. Group discovery combines the entity's
+explicit LOD-parent chain with collision-model bounding boxes. A geometric
+component is included only when its projected footprint strongly overlaps a
+group member and its vertical bounds meet or approach; the scan is bounded to
+nearby pool entries and aborts rather than deleting a group larger than 32 parts.
+The UI displays the detected part count before confirmation.
 
-- Removal calls `CWorld::Remove` only. It does not destroy the pool-owned building, free its pool slot, or touch mapping objects and vehicles.
-- Removed placements are stored in `world_removals.csv` under the MapEditor data directory. Records use the stock model ID and world position, with a small floating-point tolerance.
-- The `CWorld::Add` filter skips matching buildings when they are streamed into the world again. The deletion list is written through a temporary file and atomically renamed.
-- **Urungkan Hapus Terakhir** removes the most recent record and re-adds the building when its current pool instance is still available. After a game restart, undo clears the persistent record; the building may return after its area is streamed again.
-- Dynamic `CObject` instances, mission objects, vehicles, and editor mapping entities are deliberately not targeted by this first implementation.
+- Removal calls `CWorld::Remove` for each verified group member. It does not
+  destroy pool-owned buildings or free building-pool slots.
+- The deletion list is stored in `world_removals.csv` as atomic group transactions
+  (group ID + model ID + world position). Version-1 single-record files remain
+  readable; new files use version 2. Matching members are filtered by the
+  `CWorld::Add` hook after streaming/reload.
+- **Urungkan Grup Terakhir** clears every record in the most recently removed
+  group and re-adds the exact pool instances when they are still resident. After
+  a game restart the saved group is still removed from the world; undo clears
+  the complete transaction, and the buildings return as their area streams in.
+- Dynamic `CObject` instances, mission objects, vehicles, and editor mapping
+  entities remain outside this first World Editor implementation.
 
-The World Editor engine callbacks run on the GTA game thread. Host tests and the ARM64 CI build do not replace validation inside GTA SA 2.10 on a device.
+Pool enumeration and collision-bound APIs must resolve successfully before a
+world target can be selected. If either is unavailable or a target's collision
+bounds cannot be verified, the editor refuses the deletion instead of silently
+falling back to removing one component.
+
+The World Editor engine callbacks run on the GTA game thread. Host tests and the
+ARM64 CI build do not replace validation inside GTA SA 2.10 on a device.
