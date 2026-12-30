@@ -91,6 +91,7 @@ struct LiveEntity {
 struct SpecialActorSlotState {
     int32_t sourceModelId = -1;
     uint32_t referenceCount = 0;
+    bool pluginOwned = false; // reusable after our last ped using this slot is deleted
 };
 
 struct WorldCommand {
@@ -294,37 +295,56 @@ static void WriteLog(const char* fmt, ...) {
 }
 
 static bool IsSpecialActorModelId(int32_t modelId) {
-    // Truth/Maccer use named special-character streaming. PEDS.IDE IDs
-    // 290..299 are also named cutscene/special characters (Rose..Claude),
-    // not ordinary RequestModel entries. All must be loaded through one of
-    // CStreaming's dedicated 290..299 slots using RequestSpecialChar.
-    return modelId == 1 || modelId == 2 ||
-           (modelId >= kSpecialModelIdBase &&
-            modelId < kSpecialModelIdBase + kSpecialActorSlotCount);
+    if (modelId == 1 || modelId == 2 ||
+        (modelId >= kSpecialModelIdBase &&
+         modelId < kSpecialModelIdBase + kSpecialActorSlotCount)) {
+        return true;
+    }
+    for (const CatalogEntry& item : g_catalog.All()) {
+        if (item.type == EntityType::Actor && item.modelId == modelId &&
+            item.source == "sa_stock" && IsSpecialActorModelName(item.modelName)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static int ReserveSpecialActorSlot(int32_t sourceModelId,
-                                      const StreamingInfoLayout* streamingInfo) {
+                                   const StreamingInfoLayout* streamingInfo,
+                                   int preferredSlot = -1) {
     std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
     for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
         auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        if (state.sourceModelId == sourceModelId) {
+        if (state.referenceCount > 0 && state.sourceModelId == sourceModelId) {
             ++state.referenceCount;
             return slot;
         }
     }
     if (!streamingInfo) return -1;
-    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
-        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
+
+    const auto canClaim = [&](int slot) {
+        if (slot < 0 || slot >= kSpecialActorSlotCount) return false;
+        const auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
         const auto& gameSlot = streamingInfo[kSpecialModelIdBase + slot];
-        // Special-character slots are shared with the game. Never replace an
-        // occupied or actively requested slot owned by a mission/game system.
-        if (state.referenceCount == 0 && gameSlot.status == 0 &&
-            (gameSlot.flags & 0x06u) == 0) {
-            state.sourceModelId = sourceModelId;
-            state.referenceCount = 1;
-            return slot;
-        }
+        return state.referenceCount == 0 &&
+               (state.pluginOwned || gameSlot.status == 0) &&
+               (gameSlot.flags & 0x06u) == 0;
+    };
+    const auto claim = [&](int slot) {
+        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
+        state.sourceModelId = sourceModelId;
+        state.referenceCount = 1;
+        state.pluginOwned = true;
+        return slot;
+    };
+
+    // A special preview can recycle its own temporary slot after its previous
+    // ped has been removed. This prevents a long browsing session from
+    // consuming all ten slots even though only one preview actor is active.
+    if (canClaim(preferredSlot)) return claim(preferredSlot);
+
+    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
+        if (canClaim(slot)) return claim(slot);
     }
     return -1;
 }
@@ -972,16 +992,20 @@ static void FlushWorldCommands() {
         if (c.cmd == WorldCmdType::Spawn) {
             // Verify every lifecycle hook before requesting a model. A failed
             // preflight must not pin models in the streaming system.
-            const bool specialActor = c.type == EntityType::Actor &&
-                                      IsSpecialActorModelId(c.modelId);
+            bool specialActor = c.type == EntityType::Actor &&
+                                IsSpecialActorModelId(c.modelId);
             std::string specialActorName;
-            if (specialActor) {
+            if (c.type == EntityType::Actor) {
                 for (const CatalogEntry& item : g_catalog.All()) {
-                    if (item.type == EntityType::Actor && item.modelId == c.modelId &&
-                        item.source == "sa_stock") {
+                    if (item.type != EntityType::Actor || item.modelId != c.modelId ||
+                        item.source != "sa_stock") continue;
+                    if (IsSpecialActorModelName(item.modelName)) {
+                        specialActor = true;
                         specialActorName = item.modelName;
-                        break;
+                    } else if (specialActor) {
+                        specialActorName = item.modelName;
                     }
+                    break;
                 }
             }
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
@@ -1041,8 +1065,49 @@ static void FlushWorldCommands() {
             int specialSlot = -1;
             if (c.type == EntityType::Actor && specialActor) {
                 if (c.specialSlot < 0) {
+                    int preferredSlot = -1;
+                    const auto previous = g_liveEntities.find(packed);
+                    if (previous != g_liveEntities.end() &&
+                        previous->second.type == EntityType::Actor &&
+                        previous->second.specialSlot >= 0) {
+                        const int candidateSlot = previous->second.specialSlot;
+                        bool canRecyclePrevious = false;
+                        {
+                            std::lock_guard<std::mutex> slotLock(g_specialActorSlotMutex);
+                            const auto& slotState =
+                                g_specialActorSlots[static_cast<size_t>(candidateSlot)];
+                            canRecyclePrevious = slotState.pluginOwned &&
+                                slotState.referenceCount == 1 &&
+                                slotState.sourceModelId != c.modelId;
+                        }
+                        if (canRecyclePrevious) {
+                            const LiveEntity previousLive = previous->second;
+                            if (DestroyGameEntity(previousLive)) {
+                                g_liveEntities.erase(previous);
+                                g_appliedActorAnimations.erase(packed);
+                                g_reportedActorAnimationIssues.erase(packed);
+                                g_appliedActorRotations.erase(packed);
+                                {
+                                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                                    for (MapEntity& entity : g_state.entities) {
+                                        if (entity.key == c.key) {
+                                            entity.gameEntity = nullptr;
+                                            entity.liveModelId = -1;
+                                            break;
+                                        }
+                                    }
+                                }
+                                preferredSlot = candidateSlot;
+                                WriteLog("ACTOR_STAGE recycled special slot=%d from effectiveModel=%d for sourceModel=%d.",
+                                         candidateSlot, previousLive.modelId, c.modelId);
+                            } else {
+                                WriteLog("ACTOR_STAGE could not recycle previous special slot=%d; retaining the current actor.",
+                                         candidateSlot);
+                            }
+                        }
+                    }
                     c.specialSlot = static_cast<int8_t>(
-                        ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray));
+                        ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray, preferredSlot));
                     if (c.specialSlot < 0) {
                         WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
                                  c.modelId);
@@ -1284,6 +1349,30 @@ static void FlushWorldCommands() {
                     WriteLog("ACTOR_STAGE after-AddPed sourceModel=%d effectiveModel=%d result=%p.",
                              c.modelId, effectiveModelId, gameEnt);
                     if (gameEnt) {
+                        auto* actorPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
+                        const uint64_t flagsBeforeRenderFix = actorPrefix->flags;
+                        actorPrefix->flags |= kEntityVisibleMask;
+                        if (!actorPrefix->rwObject) {
+                            // CEntity::CreateRwObject exits when the visible bit is
+                            // clear. AddPed normally creates the clump itself, but
+                            // some mobile builds return the ped before that happens.
+                            void** actorVtable = *reinterpret_cast<void***>(gameEnt);
+                            if (actorVtable && actorVtable[8]) {
+                                reinterpret_cast<CreateRwObjectFn>(actorVtable[8])(gameEnt);
+                            }
+                        }
+                        WriteLog("ACTOR_STAGE render-state sourceModel=%d effectiveModel=%d visibleBefore=%d visibleAfter=%d flagsBefore=0x%llx flagsAfter=0x%llx rwObject=%p modelIndex=%d.",
+                                 c.modelId, effectiveModelId,
+                                 (flagsBeforeRenderFix & kEntityVisibleMask) ? 1 : 0,
+                                 (actorPrefix->flags & kEntityVisibleMask) ? 1 : 0,
+                                 static_cast<unsigned long long>(flagsBeforeRenderFix),
+                                 static_cast<unsigned long long>(actorPrefix->flags),
+                                 actorPrefix->rwObject,
+                                 static_cast<int>(actorPrefix->modelIndex));
+                        if (!actorPrefix->rwObject) {
+                            WriteLog("WARN: actor model has no RenderWare clump after AddPed/CreateRwObject (sourceModel=%d effectiveModel=%d).",
+                                     c.modelId, effectiveModelId);
+                        }
                         WriteLog("ACTOR_STAGE before-transform sourceModel=%d entity=%p.",
                                  c.modelId, gameEnt);
                         ApplyEntityTransform(gameEnt, spawnPos, c.rot,
