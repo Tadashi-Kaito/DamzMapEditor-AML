@@ -89,6 +89,12 @@ struct WorldRemovalRecord {
     Vec3 pos {};
 };
 
+struct WorldUndoEntry {
+    WorldRemovalRecord record {};
+    void* entity = nullptr;
+    uint16_t randomSeed = 0;
+};
+
 struct WorldCommand {
     WorldCmdType cmd = WorldCmdType::Spawn;
     EntityKey key {};
@@ -238,13 +244,11 @@ static ProcessLineOfSightFn g_processLineOfSight = nullptr;
 static void* g_theCamera = nullptr;
 static void** g_ignoreEntity = nullptr;
 static std::vector<WorldRemovalRecord> g_worldRemovalRecords;
+static std::vector<WorldUndoEntry> g_worldUndoStack;
 static void* g_worldSelectedBuilding = nullptr;
 static int32_t g_worldSelectedModelId = -1;
 static uint16_t g_worldSelectedRandomSeed = 0;
 static Vec3 g_worldSelectedPosition {};
-static void* g_worldUndoBuilding = nullptr;
-static int32_t g_worldUndoModelId = -1;
-static uint16_t g_worldUndoRandomSeed = 0;
 static std::atomic<bool> g_worldPickRequested{false};
 static std::atomic<bool> g_worldDeleteRequested{false};
 static std::atomic<bool> g_worldUndoRequested{false};
@@ -879,7 +883,7 @@ static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
 static void LoadWorldRemovalRecords() {
     g_worldRemovalRecords.clear();
     g_worldSelectedBuilding = nullptr;
-    g_worldUndoBuilding = nullptr;
+    g_worldUndoStack.clear();
     const std::string path = WorldRemovalFilePath();
     if (!path.empty()) {
         FILE* file = std::fopen(path.c_str(), "r");
@@ -942,7 +946,8 @@ static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
     const auto* prefix = static_cast<const EntityPrefixLayout*>(hitEntity);
     const int32_t modelId = prefix->modelIndex;
     const Vec3 pos = GetEntityPosition(hitEntity);
-    if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) return false;
+    if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos) ||
+        MatchesDeletedWorldBuilding(modelId, pos)) return false;
     *outModelId = modelId;
     *outRandomSeed = prefix->randomSeed;
     *outPosition = pos;
@@ -2022,10 +2027,8 @@ static void ProcessWorldEditorCommands() {
                 } else {
                     // CBuilding is owned by its pool. Remove it from CWorld only;
                     // never destruct it or release its pool slot.
+                    g_worldUndoStack.push_back({record, entity, g_worldSelectedRandomSeed});
                     g_worldRemove(entity);
-                    g_worldUndoBuilding = entity;
-                    g_worldUndoModelId = g_worldSelectedModelId;
-                    g_worldUndoRandomSeed = g_worldSelectedRandomSeed;
                     WriteLog("World Editor removed building model=%d at %.2f,%.2f,%.2f (records=%zu).",
                              record.modelId, record.pos.x, record.pos.y, record.pos.z,
                              g_worldRemovalRecords.size());
@@ -2061,20 +2064,24 @@ static void ProcessWorldEditorCommands() {
                 g_state.lastStatus = error.empty()
                     ? "Gagal menyimpan pembatalan penghapusan." : error;
             } else {
-                const bool sameLiveEntity = g_worldUndoBuilding &&
-                    g_isBuildingPointerValid && g_isBuildingPointerValid(g_worldUndoBuilding);
-                if (sameLiveEntity) {
-                    const auto* prefix =
-                        static_cast<const EntityPrefixLayout*>(g_worldUndoBuilding);
-                    const Vec3 pos = GetEntityPosition(g_worldUndoBuilding);
-                    if (prefix->modelIndex == g_worldUndoModelId &&
-                        prefix->randomSeed == g_worldUndoRandomSeed &&
-                        SameWorldRemoval(removed, prefix->modelIndex, pos) && g_worldAdd) {
-                        g_worldAdd(g_worldUndoBuilding);
+                if (!g_worldUndoStack.empty() &&
+                    SameWorldRemoval(g_worldUndoStack.back().record,
+                                     removed.modelId, removed.pos)) {
+                    const WorldUndoEntry undo = g_worldUndoStack.back();
+                    g_worldUndoStack.pop_back();
+                    const bool sameLiveEntity = undo.entity && g_isBuildingPointerValid &&
+                                                g_isBuildingPointerValid(undo.entity);
+                    if (sameLiveEntity) {
+                        const auto* prefix =
+                            static_cast<const EntityPrefixLayout*>(undo.entity);
+                        const Vec3 pos = GetEntityPosition(undo.entity);
+                        if (prefix->modelIndex == removed.modelId &&
+                            prefix->randomSeed == undo.randomSeed &&
+                            SameWorldRemoval(removed, prefix->modelIndex, pos) && g_worldAdd) {
+                            g_worldAdd(undo.entity);
+                        }
                     }
                 }
-                g_worldUndoBuilding = nullptr;
-                g_worldUndoModelId = -1;
                 {
                     std::lock_guard<std::mutex> lock(g_stateMutex);
                     g_state.worldRemovedCount = g_worldRemovalRecords.size();
