@@ -1328,6 +1328,8 @@ static void FlushWorldCommands() {
                     }
                     g_liveEntities.erase(previous);
                     g_appliedActorAnimations.erase(packed);
+                    g_reportedActorAnimationIssues.erase(packed);
+                    g_appliedActorRotations.erase(packed);
                 }
                 g_liveEntities[packed] = replacement;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
@@ -1381,6 +1383,8 @@ static void FlushWorldCommands() {
                 }
                 g_liveEntities.erase(it);
                 g_appliedActorAnimations.erase(packed);
+                g_reportedActorAnimationIssues.erase(packed);
+                g_appliedActorRotations.erase(packed);
                 WriteLog("Removed live entity (S%d:#%llu).",
                          c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
             }
@@ -2205,7 +2209,16 @@ static void ApplyPendingActorRotations() {
             std::fabs(previous->second.rotation.x - item.rotation.x) >= 0.001f ||
             std::fabs(previous->second.rotation.y - item.rotation.y) >= 0.001f ||
             std::fabs(previous->second.rotation.z - item.rotation.z) >= 0.001f;
-        g_appliedActorRotations[item.key] = {item.entity, item.rotation};
+        const bool hasRotation = std::fabs(item.rotation.x) >= 0.001f ||
+                                 std::fabs(item.rotation.y) >= 0.001f ||
+                                 std::fabs(item.rotation.z) >= 0.001f;
+        if (hasRotation) {
+            g_appliedActorRotations[item.key] = {item.entity, item.rotation};
+        } else {
+            // A one-time zero orientation is enough; then let ped AI resume its
+            // normal heading instead of pinning the actor at zero forever.
+            g_appliedActorRotations.erase(item.key);
+        }
         if (changed) {
             WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
