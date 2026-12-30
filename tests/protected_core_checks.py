@@ -524,7 +524,7 @@ def main() -> int:
         "frame->modelling.pos.y",
         "frame->modelling.pos.z",
     ))
-    require_tokens(rotations, "first actor rotation preserves current RenderWare placement", (
+    require_tokens(rotations, "animated actor rotation uses saved map placement", (
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
         "const Vec3 placementPosition = item.keepAtMapPlacement",
         "item.placement",
