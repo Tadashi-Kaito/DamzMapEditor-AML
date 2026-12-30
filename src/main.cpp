@@ -2787,10 +2787,17 @@ static void ApplyPendingActorRotations() {
             }
         }
 
-        // Keep the entity's current placement invariant across either orientation
-        // API. This is especially important on the first click when its matrix is
-        // allocated; an orientation setter must never be able to move the actor.
-        const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);
+        // Root-motion animations can move the visible ped frame without updating
+        // CPlaceable's stored translation. Prefer the live RenderWare root-frame
+        // position so pressing Rotate does not snap an animated actor to its spawn
+        // coordinates. Use CPlaceable only when no valid frame position exists.
+        Vec3 liveFramePosition {};
+        const bool hasLiveFramePosition =
+            TryGetEntityRwFramePosition(item.entity, &liveFramePosition);
+        const Vec3 positionBeforeOrientation = hasLiveFramePosition
+            ? liveFramePosition : GetEntityPosition(item.entity);
+        const char* positionSource = hasLiveFramePosition
+            ? "RenderWare root frame" : "CPlaceable fallback";
         const float rx = item.rotation.x * kDegToRad;
         const float ry = item.rotation.y * kDegToRad;
         const float rz = item.rotation.z * kDegToRad;
@@ -2859,12 +2866,13 @@ static void ApplyPendingActorRotations() {
         if (changed) {
             const Vec3 appliedPosition = GetEntityPosition(item.entity);
             const MatrixLayout* appliedMatrix = placeable->matrix;
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d yawOnlySimple=%d api=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d yawOnlySimple=%d api=%s posSource=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
                      (!hadFullMatrix && placeable->matrix) ? 1 : 0,
                      yawOnlySimpleTransform ? 1 : 0,
                      orientationApi,
+                     positionSource,
                      rwMatrixSync ? 1 : 0,
                      positionCorrection.x, positionCorrection.y, positionCorrection.z,
                      appliedMatrix ? appliedMatrix->xy : 0.0f,
