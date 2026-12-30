@@ -161,11 +161,13 @@ def main() -> int:
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
     require_tokens(animations, "ApplyPendingActorAnimations", (
         "g_blendActorAnimation",
+        "g_addActorAnimation",
         "g_appliedActorAnimations",
+        "g_reportedActorAnimationIssues",
         "entity.anim.dict != \"stock\"",
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
-        "Re-blend after CGame::Process",
+        "AddAnimation fallback",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
     if "applied->second.revision == item.revision) continue;" in animations:
@@ -175,10 +177,30 @@ def main() -> int:
     require_tokens(rotations, "ApplyPendingActorRotations", (
         "EntityType::Actor",
         "g_allocatePlaceableMatrix",
+        "g_setPlaceableOrientation",
         "g_matrixSetRotate",
-        "GetEntityPosition(item.entity)",
-        "ApplyEntityTransform(item.entity",
+        "g_appliedActorRotations",
+        "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
+    ))
+
+    special_actor = extract_braced_block(source, "static bool IsSpecialActorModelId(")
+    require_tokens(special_actor, "special actor streaming classification", (
+        "modelId == 1 || modelId == 2",
+        "modelId >= kSpecialModelIdBase",
+        "modelId < kSpecialModelIdBase + kSpecialActorSlotCount",
+    ))
+
+    confirm = extract_braced_block(source, "g_callbacks.onConfirmCatalogSelection =")
+    require_order(confirm, "confirm only after live preview replacement", (
+        "selected->liveType != chosen.type",
+        "selected->liveModelId != chosen.modelId",
+        "const bool modelChanged",
+    ))
+    header = read_source("src/editor_state.h")
+    require_tokens(extract_braced_block(header, "struct MapEntity"), "runtime live model tracking", (
+        "int32_t liveModelId = -1;",
+        "EntityType liveType = EntityType::Object;",
     ))
 
     animation_callback = extract_braced_block(source, "g_callbacks.onApplyActorAnimation =")
@@ -189,6 +211,14 @@ def main() -> int:
         "++selected->anim.revision;",
         "SetSlotFlag(g_state.dirtySlots",
     ))
+
+    require_tokens(extract_braced_block(source, "static void ApplyEntityTransform("),
+                   "base entity transform remains available", (
+                       "g_matrixSetRotate",
+                       "matrix->tx = tx",
+                       "matrix->ty = ty",
+                       "matrix->tz = tz",
+                   ))
 
     print("protected_core_checks: PASS")
     return 0
