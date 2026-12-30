@@ -2404,58 +2404,75 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
         const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;
-        if (!g_streamingInfoArray) RefreshStreamingInfoPointer();
-        if (g_streamingInfoArray) {
-            const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];
-            if (animationInfo.status != 1) {
-                if (animationInfo.cdSize == 0) {
-                    if (!issueAlreadyReported) {
-                        WriteLog("WARN: actor animation IFP has no CD data group=%d block=%d model=%d (S%d:#%llu).",
-                                 groupId, animationBlockIndex, animationModelId,
-                                 item.key.ownerSlot,
-                                 static_cast<unsigned long long>(item.key.uid));
+        // The base ped.ifp is loaded directly by CAnimManager::LoadAnimFiles()
+        // during game initialization, not necessarily represented by a normal
+        // CStreamingInfo entry at RESOURCE_ID_IFP + blockIndex. Treat it as
+        // resident once GetAnimationBlockIndex("ped") succeeds; all other IFP
+        // blocks continue through the regular streaming checks below.
+        const bool isBuiltInPedBlock = std::strcmp(animationBlockName, "ped") == 0;
+        if (isBuiltInPedBlock) {
+            static bool loggedBuiltInPedBlock = false;
+            if (!loggedBuiltInPedBlock) {
+                WriteLog("ACTOR_ANIM_BLOCK built-in blockName=ped block=%d; using CAnimManager-loaded base ped.ifp.",
+                         animationBlockIndex);
+                loggedBuiltInPedBlock = true;
+            }
+        } else {
+            if (!g_streamingInfoArray) RefreshStreamingInfoPointer();
+            if (g_streamingInfoArray) {
+                const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];
+                if (animationInfo.status != 1) {
+                    if (animationInfo.cdSize == 0) {
+                        if (!issueAlreadyReported) {
+                            WriteLog("WARN: actor animation IFP has no CD data group=%d block=%d model=%d (S%d:#%llu).",
+                                     groupId, animationBlockIndex, animationModelId,
+                                     item.key.ownerSlot,
+                                     static_cast<unsigned long long>(item.key.uid));
+                            g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                        }
+                        continue;
+                    }
+                    if (g_requestModel) {
+                        const bool firstRequest =
+                            g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
+                            g_requestedActorAnimationBlocks.end();
+                        // RequestModel is safe to repeat while the streaming entry is
+                        // pending; the engine deduplicates the request and retains it.
+                        g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
+                        g_requestedActorAnimationBlocks[animationBlockIndex] = true;
+                        if (firstRequest) {
+                            WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d status=%u flags=0x%x.",
+                                     groupId, animationBlockName, animationBlockIndex, animationModelId,
+                                     static_cast<unsigned>(animationInfo.status),
+                                     kAnimationStreamingRequestFlags);
+                        }
+                    } else if (!issueAlreadyReported) {
+                        WriteLog("WARN: RequestModel unavailable for actor animation IFP group=%d block=%d model=%d.",
+                                 groupId, animationBlockIndex, animationModelId);
                         g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
                     }
                     continue;
                 }
+                if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
+                    WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d.",
+                             groupId, animationBlockName, animationBlockIndex, animationModelId);
+                }
+            } else {
                 if (g_requestModel) {
                     const bool firstRequest =
                         g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
                         g_requestedActorAnimationBlocks.end();
-                    // RequestModel is safe to repeat while the streaming entry is
-                    // pending; the engine deduplicates the request and retains it.
                     g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
                     g_requestedActorAnimationBlocks[animationBlockIndex] = true;
                     if (firstRequest) {
-                        WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d status=%u flags=0x%x.",
-                                 groupId, animationBlockName, animationBlockIndex, animationModelId,
-                                 static_cast<unsigned>(animationInfo.status),
-                                 kAnimationStreamingRequestFlags);
+                        WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d blockName=%s block=%d model=%d.",
+                                 groupId, animationBlockName, animationBlockIndex, animationModelId);
                     }
-                } else if (!issueAlreadyReported) {
-                    WriteLog("WARN: RequestModel unavailable for actor animation IFP group=%d block=%d model=%d.",
-                             groupId, animationBlockIndex, animationModelId);
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
                 }
                 continue;
             }
-            if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
-                WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d.",
-                         groupId, animationBlockName, animationBlockIndex, animationModelId);
-            }
-        } else {
-            if (g_requestModel) {
-                const bool firstRequest =
-                    g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
-                    g_requestedActorAnimationBlocks.end();
-                g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
-                g_requestedActorAnimationBlocks[animationBlockIndex] = true;
-                if (firstRequest) {
-                    WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d blockName=%s block=%d model=%d.",
-                             groupId, animationBlockName, animationBlockIndex, animationModelId);
-                }
-            }
-            continue;
+    
+    
         }
 
         const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
