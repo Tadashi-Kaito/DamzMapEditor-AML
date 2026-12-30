@@ -278,7 +278,16 @@ struct AppliedActorAnimation {
     int32_t animationId = -1;
     bool owned = false;
 };
+struct OwnedActorAnimationAssociation {
+    void* association = nullptr;
+    int32_t groupId = -1;
+    int32_t animationId = -1;
+};
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
+// Keep provenance for DAMZ-created associations while GTA is fading them out.
+// BlendAnimation may return the same still-linked association on the next apply.
+static std::unordered_map<void*, std::vector<OwnedActorAnimationAssociation>>
+    g_ownedActorAnimationAssociations;
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
 struct ActorAnimationRemovalLock {
     void* entity = nullptr;
@@ -1176,6 +1185,20 @@ static void ReleaseActorAnimationBlockRefs(void* actor) {
     g_actorAnimationBlockRefs.erase(held);
 }
 
+static void ForgetActorAnimationTracking(void* actor) {
+    if (!actor) return;
+    g_ownedActorAnimationAssociations.erase(actor);
+    for (auto it = g_appliedActorAnimations.begin(); it != g_appliedActorAnimations.end();) {
+        if (it->second.entity == actor) it = g_appliedActorAnimations.erase(it);
+        else ++it;
+    }
+    for (auto it = g_reportedActorAnimationIssues.begin();
+         it != g_reportedActorAnimationIssues.end();) {
+        if (it->second.entity == actor) it = g_reportedActorAnimationIssues.erase(it);
+        else ++it;
+    }
+}
+
 static bool DestroyGameEntity(const LiveEntity& live) {
     const auto releaseSpecialSlot = [&live]() {
         if (live.specialSlot >= 0) ReleaseSpecialActorSlot(live.specialSlot);
@@ -1197,6 +1220,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     if (!isValid(live.ptr)) {
         if (live.type == EntityType::Actor) {
             g_actorRenderTrace.erase(live.ptr);
+            ForgetActorAnimationTracking(live.ptr);
             ReleaseActorAnimationBlockRefs(live.ptr);
         }
         releaseSpecialSlot();
@@ -1211,6 +1235,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
         entityPrefix->randomSeed != live.randomSeed) {
         if (live.type == EntityType::Actor) {
             g_actorRenderTrace.erase(live.ptr);
+            ForgetActorAnimationTracking(live.ptr);
             ReleaseActorAnimationBlockRefs(live.ptr);
         }
         releaseSpecialSlot();
@@ -1227,7 +1252,10 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
     // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
-    if (live.type == EntityType::Actor) ReleaseActorAnimationBlockRefs(live.ptr);
+    if (live.type == EntityType::Actor) {
+        ForgetActorAnimationTracking(live.ptr);
+        ReleaseActorAnimationBlockRefs(live.ptr);
+    }
     releaseSpecialSlot();
     return true;
 }
@@ -2446,6 +2474,47 @@ static std::vector<void*> SnapshotActorAnimationAssociations(void* clump) {
     return associations;
 }
 
+static bool IsTrackedOwnedActorAnimation(void* actor, void* association) {
+    if (!actor || !association) return false;
+    const auto tracked = g_ownedActorAnimationAssociations.find(actor);
+    if (tracked == g_ownedActorAnimationAssociations.end()) return false;
+    return std::find_if(tracked->second.begin(), tracked->second.end(),
+        [association](const OwnedActorAnimationAssociation& item) {
+            return item.association == association;
+        }) != tracked->second.end();
+}
+
+static void RememberTrackedOwnedActorAnimation(const AppliedActorAnimation& applied) {
+    if (!applied.owned || !applied.entity || !applied.association) return;
+    auto& tracked = g_ownedActorAnimationAssociations[applied.entity];
+    const auto found = std::find_if(tracked.begin(), tracked.end(),
+        [&applied](const OwnedActorAnimationAssociation& item) {
+            return item.association == applied.association;
+        });
+    if (found == tracked.end()) {
+        tracked.push_back({applied.association, applied.groupId, applied.animationId});
+    } else {
+        found->groupId = applied.groupId;
+        found->animationId = applied.animationId;
+    }
+}
+
+static void PruneTrackedOwnedActorAnimations(void* actor, void* clump) {
+    if (!actor || !clump || !g_getFirstActorAnimation || !g_getNextActorAnimation)
+        return;
+    const auto tracked = g_ownedActorAnimationAssociations.find(actor);
+    if (tracked == g_ownedActorAnimationAssociations.end()) return;
+
+    const std::vector<void*> active = SnapshotActorAnimationAssociations(clump);
+    tracked->second.erase(
+        std::remove_if(tracked->second.begin(), tracked->second.end(),
+            [&active](const OwnedActorAnimationAssociation& item) {
+                return std::find(active.begin(), active.end(), item.association) == active.end();
+            }),
+        tracked->second.end());
+    if (tracked->second.empty()) g_ownedActorAnimationAssociations.erase(tracked);
+}
+
 static bool SetActorAnimationLoopFlag(void* association, bool loop) {
     if (!association) return false;
     auto* layout = static_cast<ActorAnimationAssociationLayout64*>(association);
@@ -2520,17 +2589,27 @@ static void ApplyPendingActorAnimations() {
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
 
+        const auto* actorPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
+        if (actorPrefix->rwObject) {
+            // Keep ownership only while the exact association remains linked to
+            // this actor. Never dereference a historical pointer after it is gone.
+            PruneTrackedOwnedActorAnimations(item.entity, actorPrefix->rwObject);
+        }
+
         if (item.removeRequested) {
             const auto appliedForRemoval = g_appliedActorAnimations.find(item.key);
             bool fadedOwnedAnimation = false;
             if (appliedForRemoval != g_appliedActorAnimations.end() &&
-                appliedForRemoval->second.entity == item.entity &&
-                appliedForRemoval->second.owned) {
-                const auto* entityPrefix =
-                    static_cast<const EntityPrefixLayout*>(item.entity);
-                if (entityPrefix->rwObject) {
+                appliedForRemoval->second.entity == item.entity) {
+                AppliedActorAnimation removalAnimation = appliedForRemoval->second;
+                removalAnimation.owned = removalAnimation.owned ||
+                    IsTrackedOwnedActorAnimation(item.entity, removalAnimation.association);
+                if (removalAnimation.owned && actorPrefix->rwObject) {
                     fadedOwnedAnimation = FadeTrackedActorAnimation(
-                        entityPrefix->rwObject, appliedForRemoval->second);
+                        actorPrefix->rwObject, removalAnimation);
+                    if (fadedOwnedAnimation) {
+                        RememberTrackedOwnedActorAnimation(removalAnimation);
+                    }
                 }
             }
             if (fadedOwnedAnimation) {
@@ -2763,8 +2842,11 @@ static void ApplyPendingActorAnimations() {
         const bool samePreviousAnimation = g_blendActorAnimation && hasPreviousApplied &&
             previousApplied.groupId == groupId && previousApplied.animationId == animationId;
         if (hasPreviousApplied && !wasAlreadyApplied && !samePreviousAnimation) {
-            if (previousApplied.owned) {
-                FadeTrackedActorAnimation(entityPrefix->rwObject, previousApplied);
+            previousApplied.owned = previousApplied.owned ||
+                IsTrackedOwnedActorAnimation(item.entity, previousApplied.association);
+            if (previousApplied.owned &&
+                FadeTrackedActorAnimation(entityPrefix->rwObject, previousApplied)) {
+                RememberTrackedOwnedActorAnimation(previousApplied);
             }
             g_appliedActorAnimations.erase(item.key);
         }
@@ -2792,14 +2874,17 @@ static void ApplyPendingActorAnimations() {
                 std::find(associationsBefore.begin(), associationsBefore.end(), association) !=
                 associationsBefore.end();
             const bool wasPreviouslyOwned =
-                hasPreviousApplied && previousApplied.association == association &&
-                previousApplied.owned;
+                (hasPreviousApplied && previousApplied.association == association &&
+                 previousApplied.owned) ||
+                IsTrackedOwnedActorAnimation(item.entity, association);
             const bool owned = (g_blendActorAnimation && !associationExistedBefore) ||
                                wasPreviouslyOwned ||
                                (!g_blendActorAnimation && g_addActorAnimation);
-            g_appliedActorAnimations[item.key] = {
+            const AppliedActorAnimation appliedAnimation {
                 item.entity, item.revision, association, groupId, animationId, owned
             };
+            g_appliedActorAnimations[item.key] = appliedAnimation;
+            if (owned) RememberTrackedOwnedActorAnimation(appliedAnimation);
             g_reportedActorAnimationIssues.erase(item.key);
             if (!wasAlreadyApplied) {
                 WriteLog("Applied stock actor animation via %s group=%d anim=%d loop=%d loopFlag=%d owned=%d "
@@ -3125,7 +3210,10 @@ static void AuditLiveActors() {
                      static_cast<unsigned>(renderTrace));
             // Only release when the pool validator positively confirms the ped
             // is gone. An unavailable validator (-1) is not proof of deletion.
-            if (poolValid == 0) ReleaseActorAnimationBlockRefs(ped);
+            if (poolValid == 0) {
+                ForgetActorAnimationTracking(ped);
+                ReleaseActorAnimationBlockRefs(ped);
+            }
             continue;
         }
 
