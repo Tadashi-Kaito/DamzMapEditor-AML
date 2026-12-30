@@ -2735,6 +2735,20 @@ static void ApplyPendingActorRotations() {
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
 
+        // Rotation is an edit command, not a per-frame transform controller.
+        // Reapplying CMatrix::SetRotate every frame resets translation and
+        // rewrites the actor's RenderWare frame while root-motion animations run.
+        // Apply only when the requested orientation actually changes; this lets
+        // walk/run animations move the ped naturally between editor rotations.
+        const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);
+        const bool unchangedRotation =
+            lastAppliedRotation != g_appliedActorRotations.end() &&
+            lastAppliedRotation->second.entity == item.entity &&
+            std::fabs(lastAppliedRotation->second.rotation.x - item.rotation.x) < 0.001f &&
+            std::fabs(lastAppliedRotation->second.rotation.y - item.rotation.y) < 0.001f &&
+            std::fabs(lastAppliedRotation->second.rotation.z - item.rotation.z) < 0.001f;
+        if (unchangedRotation) continue;
+
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
         const bool hadFullMatrix = placeable->matrix != nullptr;
         // Left/right rotation changes yaw only. Keep the ped on its existing
