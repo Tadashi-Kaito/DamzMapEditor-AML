@@ -159,6 +159,19 @@ def main() -> int:
     ))
 
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
+    require_tokens(source, "CAnimManager methods use enum-typed ARM64 symbols", (
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"',
+        '"_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"',
+        '"_ZN12CAnimManager22GetAnimationBlockIndexE12AssocGroupId"',
+    ))
+    for wrong_symbol in (
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"',
+        '"_ZN12CAnimManager12AddAnimationEP7RpClumpii"',
+        '"_ZN12CAnimManager22GetAnimationBlockIndexEi"',
+    ):
+        if wrong_symbol in source:
+            raise AssertionError(f"stale int-overload animation symbol remains: {wrong_symbol}")
+
     require_tokens(animations, "streamed actor animation block loading", (
         "g_getAnimationBlockIndex(groupId)",
         "kIfpModelIdBase + animationBlockIndex",

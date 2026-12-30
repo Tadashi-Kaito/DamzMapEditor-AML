@@ -3044,11 +3044,16 @@ ON_MOD_LOAD() {
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
         g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
+            aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClumpii"));
+            aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"));
         g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEi"));
+            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexE12AssocGroupId"));
+        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimationBlockIndex=%p).",
+                 reinterpret_cast<void*>(g_blendActorAnimation),
+                 reinterpret_cast<void*>(g_addActorAnimation),
+                 reinterpret_cast<void*>(g_getAnimationBlockIndex));
+
         g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
             aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));
 
