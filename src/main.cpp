@@ -336,6 +336,7 @@ static void** g_taskPoolGlobal = nullptr;
 static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
+static uintptr_t g_clumpOffsetSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
@@ -2474,6 +2475,126 @@ static std::vector<void*> SnapshotActorAnimationAssociations(void* clump) {
     return associations;
 }
 
+// Read-only validation of the Android 2.10 ARM64 RpAnimBlend clump plugin.
+// CAnimManager::BlendAnimation assumes this plugin data has already been initialized.
+// The game export RpAnimBlendClumpIsInitialized is not available on this build, so
+// validate its published ClumpOffset slot and the known ARM64 data header instead.
+static bool IsReadableRange(const void* pointer, size_t size) {
+    if (!pointer || size == 0) return false;
+    const uintptr_t taggedAddress = reinterpret_cast<uintptr_t>(pointer);
+    const uintptr_t address = taggedAddress & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
+    if (!address || address > UINTPTR_MAX - size) return false;
+    const uintptr_t rangeEnd = address + size;
+
+    FILE* maps = fopen("/proc/self/maps", "r");
+    if (!maps) return false;
+
+    bool readable = false;
+    char line[512];
+    while (fgets(line, sizeof(line), maps)) {
+        unsigned long long start = 0, end = 0;
+        char permissions[5] = {};
+        if (sscanf(line, "%llx-%llx %4s", &start, &end, permissions) == 3 &&
+            permissions[0] == 'r' &&
+            address >= static_cast<uintptr_t>(start) &&
+            rangeEnd <= static_cast<uintptr_t>(end)) {
+            readable = true;
+            break;
+        }
+    }
+    fclose(maps);
+    return readable;
+}
+
+static bool SafeReadMemory(void* destination, const void* source, size_t size) {
+    if (!destination || !IsReadableRange(source, size)) return false;
+    memcpy(destination, source, size);
+    return true;
+}
+
+// Failure stages are logged numerically so a device log can distinguish an
+// unsupported RenderWare object from an uninitialized animation plugin:
+// 1=bad clump pointer, 2=not rpCLUMP, 3=ClumpOffset missing, 4=bad offset,
+// 5=animation plugin data missing, 6=frame count unreadable, 7=bad frame count,
+// 8=frame array missing/unreadable.
+static bool IsActorAnimationClumpReady(void* clump, int32_t* frameCountOut,
+                                       int* failureStageOut) {
+    if (frameCountOut) *frameCountOut = -1;
+    if (failureStageOut) *failureStageOut = 0;
+
+    uint8_t rwType = 0xFF;
+    if (!SafeReadMemory(&rwType, clump, sizeof(rwType))) {
+        if (failureStageOut) *failureStageOut = 1;
+        return false;
+    }
+    if (rwType != 2) {
+        if (failureStageOut) *failureStageOut = 2;
+        return false;
+    }
+
+    int32_t clumpOffset = -1;
+    if (!g_clumpOffsetSymbolAddress ||
+        !SafeReadMemory(&clumpOffset,
+                        reinterpret_cast<const void*>(g_clumpOffsetSymbolAddress),
+                        sizeof(clumpOffset))) {
+        if (failureStageOut) *failureStageOut = 3;
+        return false;
+    }
+    if (clumpOffset < 0 || clumpOffset > 0x100000) {
+        if (failureStageOut) *failureStageOut = 4;
+        return false;
+    }
+
+    const uintptr_t clumpAddress =
+        reinterpret_cast<uintptr_t>(clump) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
+    if (!clumpAddress || clumpAddress > UINTPTR_MAX -
+            static_cast<uintptr_t>(clumpOffset) - sizeof(void*)) {
+        if (failureStageOut) *failureStageOut = 4;
+        return false;
+    }
+
+    void* blendData = nullptr;
+    const void* pluginSlot =
+        reinterpret_cast<const void*>(clumpAddress + static_cast<uintptr_t>(clumpOffset));
+    if (!SafeReadMemory(&blendData, pluginSlot, sizeof(blendData)) || !blendData) {
+        if (failureStageOut) *failureStageOut = 5;
+        return false;
+    }
+
+    const uintptr_t dataAddress =
+        reinterpret_cast<uintptr_t>(blendData) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
+    if (!dataAddress || dataAddress > UINTPTR_MAX - 32u) {
+        if (failureStageOut) *failureStageOut = 6;
+        return false;
+    }
+
+    // CAnimBlendClumpData ARM64 header: 16-byte RwLLLink, int32 frame count
+    // at +16, padding, then AnimBlendFrameData* at +24.
+    int32_t frameCount = -1;
+    if (!SafeReadMemory(&frameCount,
+                        reinterpret_cast<const void*>(dataAddress + 16u),
+                        sizeof(frameCount))) {
+        if (failureStageOut) *failureStageOut = 6;
+        return false;
+    }
+    if (frameCount <= 0 || frameCount > 256) {
+        if (failureStageOut) *failureStageOut = 7;
+        return false;
+    }
+
+    void* frameArray = nullptr;
+    if (!SafeReadMemory(&frameArray,
+                        reinterpret_cast<const void*>(dataAddress + 24u),
+                        sizeof(frameArray)) ||
+        !frameArray || !IsReadableRange(frameArray, sizeof(uintptr_t))) {
+        if (failureStageOut) *failureStageOut = 8;
+        return false;
+    }
+
+    if (frameCountOut) *frameCountOut = frameCount;
+    return true;
+}
+
 static bool IsTrackedOwnedActorAnimation(void* actor, void* association) {
     if (!actor || !association) return false;
     const auto tracked = g_ownedActorAnimationAssociations.find(actor);
@@ -2849,6 +2970,20 @@ static void ApplyPendingActorAnimations() {
                 WriteLog("WARN: actor animation skipped; RpClump is null (entity=%p S%d:#%llu).",
                          item.entity, item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+
+        int32_t clumpFrameCount = -1;
+        int clumpFailureStage = 0;
+        if (!IsActorAnimationClumpReady(entityPrefix->rwObject,
+                                         &clumpFrameCount, &clumpFailureStage)) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: actor animation blocked; RpAnimBlend clump is not ready "
+                         "(clump=%p stage=%d group=%d anim=%d S%d:#%llu).",
+                         entityPrefix->rwObject, clumpFailureStage, groupId, animationId,
+                         item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
                 g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
             continue;
@@ -3601,6 +3736,7 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE");
         g_streamingInfoArrayBaseSymbolAddress =
             aml->GetSym(gameLib, "_ZN14CStreamingInfo13ms_pArrayBaseE");
+        g_clumpOffsetSymbolAddress = aml->GetSym(gameLib, "ClumpOffset");
         RefreshStreamingInfoPointer();
         WriteLog("Streaming info initial check (tableSymbol=%p baseSymbol=%p array=%p); retrying after game initialization.",
                  reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
