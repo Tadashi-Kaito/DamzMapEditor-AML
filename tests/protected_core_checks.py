@@ -117,7 +117,7 @@ screen_marker = extract(MAIN, "static void DrawSelectionScreenMarker(")
 expect(screen_marker, "projected screen-space selection marker", (
     "g_calcScreenCoors", "selected->pos", "selected->gameEntity",
     "ImGui::GetForegroundDrawList()", "AddCircle", "AddRectFilled",
-    "MODEL ID", "CalcScreenCoors(worldPos",
+    "MODEL ID", "!g_calcScreenCoors(worldPos",
 ))
 swap = extract(MAIN, "static EGLBoolean HookedEglSwapBuffers(")
 expect(swap, "screen marker render phase", (
