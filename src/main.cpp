@@ -61,6 +61,7 @@ constexpr int32_t kIfpModelIdBase = 25575;
 constexpr int32_t kIfpModelBlockCount = 180;
 constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORITY_REQUEST
 constexpr uint16_t kAnimationLoopedFlag = 0x2u;
+constexpr uint16_t kAnimationFinishAutoRemoveFlag = 0x8u;
 constexpr size_t kMaxActorAnimationAssociations = 512;
 
 struct QueuedTouch {
@@ -196,6 +197,27 @@ struct ActorAnimationBlockLayout64 {
     int32_t numAnims;
     int32_t firstAssocGroup;
 };
+// ARM64 CAnimBlendHierarchy layout: the IFP block owns the animation range;
+// GetAnimation(name, block) returns an entry from this array.
+struct ActorAnimationHierarchyLayout64 {
+    uint32_t hashKey;
+    uint32_t padding0;
+    void* sequences;
+    uint16_t sequenceCount;
+    uint8_t runningCompressed;
+    uint8_t padding1;
+    int32_t animationBlockId;
+    float totalTime;
+    int32_t field14;
+};
+static_assert(offsetof(ActorAnimationHierarchyLayout64, sequences) == 0x08,
+              "Unexpected ARM64 CAnimBlendHierarchy sequence pointer offset");
+static_assert(offsetof(ActorAnimationHierarchyLayout64, sequenceCount) == 0x10,
+              "Unexpected ARM64 CAnimBlendHierarchy sequence count offset");
+static_assert(offsetof(ActorAnimationHierarchyLayout64, animationBlockId) == 0x14,
+              "Unexpected ARM64 CAnimBlendHierarchy block id offset");
+static_assert(sizeof(ActorAnimationHierarchyLayout64) == 0x20,
+              "Unexpected ARM64 CAnimBlendHierarchy size");
 struct EntityPrefixLayout {
     PlaceableLayout placeable;
     void* rwObject;
@@ -247,6 +269,8 @@ using AnimBlockRefFn = void (*)(int32_t);
 using GetAnimationBlockNameFn = const char* (*)(int32_t);
 using GetAnimationBlockIndexFn = int32_t (*)(const char*);
 using GetAnimationBlockFn = void* (*)(const char*);
+using GetActorAnimationHierarchyFn = void* (*)(const char*, const void*);
+using BlendActorAnimationHierarchyFn = void* (*)(void*, void*, int32_t, float);
 using IsObjectInCdImageFn = bool (*)(int32_t);
 using GetActorAnimationAssociationByNameFn = void* (*)(int32_t, const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
@@ -352,6 +376,7 @@ struct AppliedActorAnimation {
     void* association = nullptr;
     int32_t groupId = -1;
     int32_t animationId = -1;
+    void* hierarchy = nullptr;
     bool owned = false;
 };
 struct OwnedActorAnimationAssociation {
@@ -426,6 +451,8 @@ static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
 static GetAnimationBlockFn g_getAnimationBlock = nullptr;
+static GetActorAnimationHierarchyFn g_getActorAnimationHierarchy = nullptr;
+static BlendActorAnimationHierarchyFn g_blendActorAnimationHierarchy = nullptr;
 static IsObjectInCdImageFn g_isObjectInCdImage = nullptr;
 static GetActorAnimationAssociationByNameFn g_getActorAnimationAssociationByName = nullptr;
 static AnimBlockRefFn g_addAnimBlockRef = nullptr;
@@ -2879,10 +2906,15 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
-        if (!g_blendActorAnimation && !g_addActorAnimation) {
+        const bool legacyStockKey = item.library == "stock";
+        if ((!legacyStockKey &&
+             (!g_getActorAnimationHierarchy || !g_blendActorAnimationHierarchy)) ||
+            (legacyStockKey && !g_blendActorAnimation && !g_addActorAnimation)) {
             static bool loggedMissingAnimationApi = false;
             if (!loggedMissingAnimationApi) {
-                WriteLog("WARN: actor animation APIs unavailable (BlendAnimation=%p AddAnimation=%p).",
+                WriteLog("WARN: actor animation APIs unavailable (GetAnimation=%p BlendHierarchy=%p BlendGroup=%p AddAnimation=%p).",
+                         reinterpret_cast<void*>(g_getActorAnimationHierarchy),
+                         reinterpret_cast<void*>(g_blendActorAnimationHierarchy),
                          reinterpret_cast<void*>(g_blendActorAnimation),
                          reinterpret_cast<void*>(g_addActorAnimation));
                 loggedMissingAnimationApi = true;
@@ -2922,7 +2954,6 @@ static void ApplyPendingActorAnimations() {
             wasAlreadyApplied = false;
         }
 
-        const bool legacyStockKey = item.library == "stock";
         int32_t groupId = -1;
         int32_t animationId = -1;
         std::string animationBlockStorage;
@@ -2974,15 +3005,17 @@ static void ApplyPendingActorAnimations() {
         // Legacy map files store groupId:globalAnimationId. New presets store
         // the open.mp library + animation name and resolve them against GTA's
         // native CAnimBlendStaticAssociation table after that IFP is streamed.
-        if (!g_getAnimationBlockName || !g_getAnimationBlockIndex ||
-            (!legacyStockKey && !g_getActorAnimationAssociationByName)) {
+        if (!g_getAnimationBlockIndex || !g_getAnimationBlock ||
+            (legacyStockKey && !g_getAnimationBlockName) ||
+            (!legacyStockKey &&
+             (!g_getActorAnimationHierarchy || !g_blendActorAnimationHierarchy))) {
             if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager block-name/index APIs unavailable "
-                         "(GetAnimBlockName=%p GetAnimationBlockIndex=%p) for group=%d (S%d:#%llu).",
-                         reinterpret_cast<void*>(g_getAnimationBlockName),
+                WriteLog("WARN: CAnimManager animation-block/hierarchy APIs unavailable "
+                         "(GetAnimBlockIndex=%p GetAnimBlock=%p GetAnimation=%p BlendHierarchy=%p).",
                          reinterpret_cast<void*>(g_getAnimationBlockIndex),
-                         groupId, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
+                         reinterpret_cast<void*>(g_getAnimationBlock),
+                         reinterpret_cast<void*>(g_getActorAnimationHierarchy),
+                         reinterpret_cast<void*>(g_blendActorAnimationHierarchy));
                 g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
             continue;
@@ -3022,11 +3055,11 @@ static void ApplyPendingActorAnimations() {
         bool animationBlockLoaded = isBuiltInPedBlock;
         bool animationBlockStateKnown = isBuiltInPedBlock;
         ActorAnimationBlockLayout64 blockLayout {};
-        if (!isBuiltInPedBlock && g_getAnimationBlock) {
-            void* animationBlock = g_getAnimationBlock(animationBlockName);
-            if (animationBlock &&
-                IsReadableRange(animationBlock, sizeof(ActorAnimationBlockLayout64)) &&
-                SafeReadMemory(&blockLayout, animationBlock, sizeof(blockLayout))) {
+        void* animationBlock = g_getAnimationBlock(animationBlockName);
+        if (animationBlock &&
+            IsReadableRange(animationBlock, sizeof(ActorAnimationBlockLayout64)) &&
+            SafeReadMemory(&blockLayout, animationBlock, sizeof(blockLayout))) {
+            if (!isBuiltInPedBlock) {
                 animationBlockLoaded = blockLayout.loaded != 0;
                 animationBlockStateKnown = true;
             }
@@ -3038,6 +3071,16 @@ static void ApplyPendingActorAnimations() {
             const StreamingInfoLayout* candidate = &g_streamingInfoArray[animationModelId];
             if (IsReadableRange(candidate, sizeof(StreamingInfoLayout)))
                 rawAnimationInfo = candidate;
+        }
+
+        if (!animationBlock) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: CAnimManager::GetAnimationBlock returned null for library=%s index=%d (S%d:#%llu).",
+                         animationBlockName, animationBlockIndex, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
         }
 
         if (isBuiltInPedBlock) {
@@ -3129,60 +3172,32 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
+        void* animationHierarchy = nullptr;
         if (!legacyStockKey) {
-            bool foundNamedAssociation = false;
-            for (int32_t candidateGroup = 0; candidateGroup < 118; ++candidateGroup) {
-                const char* candidateBlock = g_getAnimationBlockName(candidateGroup);
-                if (!candidateBlock || !candidateBlock[0]) continue;
+            WriteLog("ACTOR_ANIM_HIERARCHY before-name-query library=%s block=%p blockIndex=%d name=%s actor=%p clump=%p (S%d:#%llu).",
+                     animationBlockName, animationBlock, animationBlockIndex,
+                     item.encoded.c_str(), item.entity, entityPrefix->rwObject,
+                     item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+            animationHierarchy =
+                g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock);
+            WriteLog("ACTOR_ANIM_HIERARCHY after-name-query library=%s name=%s hierarchy=%p.",
+                     animationBlockName, item.encoded.c_str(), animationHierarchy);
 
-                const auto equalIgnoreCase = [](const char* left, const char* right) {
-                    if (!left || !right) return false;
-                    while (*left && *right) {
-                        unsigned char a = static_cast<unsigned char>(*left++);
-                        unsigned char b = static_cast<unsigned char>(*right++);
-                        if (a >= 'A' && a <= 'Z') a = static_cast<unsigned char>(a - 'A' + 'a');
-                        if (b >= 'A' && b <= 'Z') b = static_cast<unsigned char>(b - 'A' + 'a');
-                        if (a != b) return false;
-                    }
-                    return *left == '\0' && *right == '\0';
-                };
-                if (!equalIgnoreCase(candidateBlock, animationBlockName)) continue;
-
-                WriteLog("ACTOR_ANIM_LOOKUP before-name-query group=%d library=%s name=%s actor=%p clump=%p (S%d:#%llu).",
-                         candidateGroup, animationBlockName, item.encoded.c_str(),
-                         item.entity, entityPrefix->rwObject, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                void* staticAssociation =
-                    g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str());
-                WriteLog("ACTOR_ANIM_LOOKUP after-name-query group=%d name=%s association=%p.",
-                         candidateGroup, item.encoded.c_str(), staticAssociation);
-                if (!staticAssociation ||
-                    !IsReadableRange(staticAssociation,
-                                     sizeof(ActorAnimationStaticAssociationLayout64))) {
-                    continue;
-                }
-
-                ActorAnimationStaticAssociationLayout64 staticLayout {};
-                if (!SafeReadMemory(&staticLayout, staticAssociation, sizeof(staticLayout)))
-                    continue;
-                if (staticLayout.groupId != candidateGroup ||
-                    staticLayout.animationId < 0 || staticLayout.animationId >= 2500 ||
-                    !staticLayout.hierarchy) {
-                    continue;
-                }
-
-                groupId = staticLayout.groupId;
-                // m_AnimId is GTA's global AnimationId, not a library-local index.
-                // Pass it unchanged with the resolved association group to BlendAnimation.
-                animationId = staticLayout.animationId;
-                foundNamedAssociation = true;
-                break;
-            }
-
-            if (!foundNamedAssociation) {
+            ActorAnimationHierarchyLayout64 hierarchyLayout {};
+            if (!animationHierarchy ||
+                !IsReadableRange(animationHierarchy, sizeof(ActorAnimationHierarchyLayout64)) ||
+                !SafeReadMemory(&hierarchyLayout, animationHierarchy, sizeof(hierarchyLayout)) ||
+                !hierarchyLayout.sequences ||
+                hierarchyLayout.sequenceCount == 0 ||
+                hierarchyLayout.sequenceCount > 256 ||
+                hierarchyLayout.animationBlockId != animationBlockIndex) {
                 if (!issueAlreadyReported) {
-                    WriteLog("WARN: open.mp animation not found in loaded GTA association groups library=%s name=%s (S%d:#%llu).",
-                             animationBlockName, item.encoded.c_str(), item.key.ownerSlot,
+                    WriteLog("WARN: animation name not found or hierarchy invalid library=%s name=%s hierarchy=%p sequences=%u blockId=%d expectedBlock=%d (S%d:#%llu).",
+                             animationBlockName, item.encoded.c_str(), animationHierarchy,
+                             static_cast<unsigned>(hierarchyLayout.sequenceCount),
+                             hierarchyLayout.animationBlockId, animationBlockIndex,
+                             item.key.ownerSlot,
                              static_cast<unsigned long long>(item.key.uid));
                     g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
                 }
@@ -3190,8 +3205,12 @@ static void ApplyPendingActorAnimations() {
             }
         }
 
-        const bool samePreviousAnimation = g_blendActorAnimation && hasPreviousApplied &&
-            previousApplied.groupId == groupId && previousApplied.animationId == animationId;
+        const bool samePreviousAnimation = hasPreviousApplied &&
+            (animationHierarchy
+                ? previousApplied.hierarchy == animationHierarchy
+                : (g_blendActorAnimation &&
+                   previousApplied.groupId == groupId &&
+                   previousApplied.animationId == animationId));
         if (hasPreviousApplied && !wasAlreadyApplied && !samePreviousAnimation) {
             previousApplied.owned = previousApplied.owned ||
                 IsTrackedOwnedActorAnimation(item.entity, previousApplied.association);
@@ -3206,15 +3225,28 @@ static void ApplyPendingActorAnimations() {
             SnapshotActorAnimationAssociations(entityPrefix->rwObject);
         void* association = nullptr;
         const char* animationApi = "none";
-        if (g_blendActorAnimation) {
-            WriteLog("ACTOR_ANIM_APPLY before-blend group=%d anim=%d clump=%p loop=%d (S%d:#%llu).",
+        if (animationHierarchy && g_blendActorAnimationHierarchy) {
+            const int32_t hierarchyFlags = item.loop
+                ? static_cast<int32_t>(kAnimationLoopedFlag)
+                : static_cast<int32_t>(kAnimationFinishAutoRemoveFlag);
+            WriteLog("ACTOR_ANIM_APPLY before-hierarchy-blend library=%s name=%s hierarchy=%p flags=0x%x clump=%p (S%d:#%llu).",
+                     animationBlockName, item.encoded.c_str(), animationHierarchy,
+                     static_cast<unsigned>(hierarchyFlags), entityPrefix->rwObject,
+                     item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
+            association = g_blendActorAnimationHierarchy(
+                entityPrefix->rwObject, animationHierarchy, hierarchyFlags, 4.0f);
+            WriteLog("ACTOR_ANIM_APPLY after-hierarchy-blend library=%s name=%s association=%p.",
+                     animationBlockName, item.encoded.c_str(), association);
+            animationApi = "BlendAnimation(hierarchy)";
+        } else if (legacyStockKey && g_blendActorAnimation) {
+            WriteLog("ACTOR_ANIM_APPLY before-group-blend group=%d anim=%d clump=%p loop=%d (S%d:#%llu).",
                      groupId, animationId, entityPrefix->rwObject, item.loop ? 1 : 0,
                      item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
             association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
-            WriteLog("ACTOR_ANIM_APPLY after-blend group=%d anim=%d association=%p.",
+            WriteLog("ACTOR_ANIM_APPLY after-group-blend group=%d anim=%d association=%p.",
                      groupId, animationId, association);
-            animationApi = "BlendAnimation";
-        } else if (!wasAlreadyApplied && g_addActorAnimation) {
+            animationApi = "BlendAnimation(group)";
+        } else if (legacyStockKey && !wasAlreadyApplied && g_addActorAnimation) {
             association = g_addActorAnimation(entityPrefix->rwObject, groupId, animationId);
             animationApi = "AddAnimation fallback";
         }
@@ -3233,11 +3265,15 @@ static void ApplyPendingActorAnimations() {
                 (hasPreviousApplied && previousApplied.association == association &&
                  previousApplied.owned) ||
                 IsTrackedOwnedActorAnimation(item.entity, association);
-            const bool owned = (g_blendActorAnimation && !associationExistedBefore) ||
+            const bool usedBlendAnimation =
+                (animationHierarchy && g_blendActorAnimationHierarchy) ||
+                (!animationHierarchy && legacyStockKey && g_blendActorAnimation);
+            const bool owned = (usedBlendAnimation && !associationExistedBefore) ||
                                wasPreviouslyOwned ||
-                               (!g_blendActorAnimation && g_addActorAnimation);
+                               (!usedBlendAnimation && legacyStockKey && g_addActorAnimation);
             const AppliedActorAnimation appliedAnimation {
-                item.entity, item.revision, association, groupId, animationId, owned
+                item.entity, item.revision, association, groupId, animationId,
+                animationHierarchy, owned
             };
             g_appliedActorAnimations[item.key] = appliedAnimation;
             if (owned) RememberTrackedOwnedActorAnimation(appliedAnimation);
@@ -3973,6 +4009,10 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
         g_getAnimationBlock = reinterpret_cast<GetAnimationBlockFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager17GetAnimationBlockEPKc"));
+        g_getActorAnimationHierarchy = reinterpret_cast<GetActorAnimationHierarchyFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"));
+        g_blendActorAnimationHierarchy = reinterpret_cast<BlendActorAnimationHierarchyFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"));
         g_isObjectInCdImage = reinterpret_cast<IsObjectInCdImageFn>(
             aml->GetSym(gameLib, "_ZN10CStreaming17IsObjectInCdImageEi"));
         g_getActorAnimationAssociationByName =
@@ -3989,8 +4029,10 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_getAnimationBlockIndex),
                  reinterpret_cast<void*>(g_addAnimBlockRef),
                  reinterpret_cast<void*>(g_removeAnimBlockRef));
-        WriteLog("Actor animation IFP APIs (GetAnimationBlock=%p IsObjectInCdImage=%p).",
+        WriteLog("Actor animation IFP APIs (GetAnimationBlock=%p GetAnimationByName=%p BlendHierarchy=%p IsObjectInCdImage=%p).",
                  reinterpret_cast<void*>(g_getAnimationBlock),
+                 reinterpret_cast<void*>(g_getActorAnimationHierarchy),
+                 reinterpret_cast<void*>(g_blendActorAnimationHierarchy),
                  reinterpret_cast<void*>(g_isObjectInCdImage));
         WriteLog("Actor animation name resolver (GetAnimAssociationByName=%p).",
                  reinterpret_cast<void*>(g_getActorAnimationAssociationByName));
