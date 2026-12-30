@@ -2843,7 +2843,7 @@ ON_MOD_LOAD() {
         g_getBuildingPool = reinterpret_cast<GetBuildingPoolFn>(
             aml->GetSym(gameLib, "_Z15GetBuildingPoolv"));
         g_getEntityColModel = reinterpret_cast<GetEntityColModelFn>(
-            aml->GetSym(gameLib, "_ZNK7CEntity10GetColModelEv"));
+            aml->GetSym(gameLib, "_ZNK7CEntity11GetColModelEv"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
