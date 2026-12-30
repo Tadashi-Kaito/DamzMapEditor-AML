@@ -1927,7 +1927,11 @@ static void UpdateSelectionMarker() {
     bool visible = false;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
-        if (g_state.hasSelection) {
+        if (g_state.worldTargetValid) {
+            markerPos = g_state.worldTargetPos;
+            markerPos.z += 1.2f;
+            visible = true;
+        } else if (g_state.hasSelection) {
             const auto selected = std::find_if(g_state.entities.begin(), g_state.entities.end(),
                 [](const MapEntity& entity) { return entity.key == g_state.selectedKey; });
             if (selected != g_state.entities.end() && selected->gameEntity) {
@@ -1939,11 +1943,6 @@ static void UpdateSelectionMarker() {
                 markerPos.z += lift;
                 visible = true;
             }
-        }
-        if (!visible && g_state.worldTargetValid) {
-            markerPos = g_state.worldTargetPos;
-            markerPos.z += 1.2f;
-            visible = true;
         }
     }
 
