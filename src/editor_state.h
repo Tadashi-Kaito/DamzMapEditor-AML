@@ -41,6 +41,7 @@ struct Vec3 {
     float z = 0.0f;
 };
 
+// Legacy map-file compatibility only. The mapping editor does not apply animations.
 struct AnimMetadata {
     std::string dict;
     std::string name;
@@ -218,9 +219,6 @@ struct EditorState {
     bool mappingKeyboardShift = false;
     int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
     int32_t actorGenderFilter = 0; // 0 = All, 1 = Male, 2 = Female, 3 = Special
-    int32_t actorAnimationCategory = 0; // selected category in the actor animation browser
-    int32_t actorEditorTab = 0; // 0 = Transformasi, 1 = Animasi
-    char actorAnimationSearch[64] = {};
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
     bool searchKeyboardOpen = false;

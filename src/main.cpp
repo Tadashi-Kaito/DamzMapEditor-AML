@@ -2436,41 +2436,6 @@ static void SetupCallbacks() {
         RefreshSlotList();
     };
 
-    g_callbacks.onApplyActorAnimation = [](const EntityKey& key, const char* dict,
-                                           const char* name, bool loop) {
-        if (!g_state.hasSelection || !(g_state.selectedKey == key)) return;
-        MapEntity* selected = FindSelectedEntity();
-        if (!selected || selected->type != EntityType::Actor || !dict || !name) {
-            g_state.lastStatus = "Pilih aktor terlebih dahulu untuk menerapkan animasi.";
-            return;
-        }
-        selected->anim.dict = dict;
-        selected->anim.name = name;
-        selected->anim.loop = loop;
-        selected->anim.removeRequested = false;
-        ++selected->anim.revision;
-        if (selected->anim.revision == 0) selected->anim.revision = 1;
-        SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
-        g_state.lastStatus = "Animasi aktor masuk antrean: " + selected->anim.name;
-        WriteLog("Queued stock actor animation %s loop=%d for (S%d:#%llu).",
-                 selected->anim.name.c_str(), loop ? 1 : 0, key.ownerSlot,
-                 static_cast<unsigned long long>(key.uid));
-    };
-
-    g_callbacks.onRemoveActorAnimation = [](const EntityKey& key) {
-        if (!g_state.hasSelection || !(g_state.selectedKey == key)) return;
-        MapEntity* selected = FindSelectedEntity();
-        if (!selected || selected->type != EntityType::Actor ||
-            selected->anim.name.empty() || selected->anim.removeRequested) return;
-        selected->anim.removeRequested = true;
-        ++selected->anim.revision;
-        if (selected->anim.revision == 0) selected->anim.revision = 1;
-        SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
-        g_state.lastStatus = "Menghapus animasi aktor...";
-        WriteLog("Queued actor animation removal for (S%d:#%llu).",
-                 key.ownerSlot, static_cast<unsigned long long>(key.uid));
-    };
-
     g_callbacks.onDeleteSelected = []() {
         if (g_state.hasSelection) {
             const EntityKey target = g_state.selectedKey;
@@ -3495,23 +3460,9 @@ static void ApplyPendingActorRotations() {
             const auto applied = g_appliedActorRotations.find(entity.key);
             const bool wasControlled = applied != g_appliedActorRotations.end() &&
                                        applied->second.entity == entity.gameEntity;
-            const bool hasAnimation =
-                !entity.anim.dict.empty() && !entity.anim.name.empty();
-            bool keepAtMapPlacement = hasAnimation;
-            Vec3 placementPosition = entity.pos;
-            const auto removalLock = g_actorAnimationRemovalLocks.find(entity.key);
-            if (removalLock != g_actorAnimationRemovalLocks.end()) {
-                if (removalLock->second.entity == entity.gameEntity &&
-                    NowMs() < removalLock->second.expiresAtMs) {
-                    keepAtMapPlacement = true;
-                    placementPosition = removalLock->second.position;
-                } else {
-                    g_actorAnimationRemovalLocks.erase(removalLock);
-                }
-            }
-            if (!hasRotation && !wasControlled && !keepAtMapPlacement) continue;
+            if (!hasRotation && !wasControlled) continue;
             pending.push_back({entity.key, entity.gameEntity, entity.rot,
-                               placementPosition, keepAtMapPlacement});
+                               entity.pos, false});
         }
     }
 
@@ -3802,7 +3753,6 @@ static void HookedGameProcess() {
 
     if (hasPlayer) {
         FlushWorldCommands();
-        ApplyPendingActorAnimations();
         ApplyPendingActorRotations();
         UpdateSelectionMarker();
         AuditLiveActors();

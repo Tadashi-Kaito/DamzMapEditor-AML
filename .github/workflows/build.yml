@@ -42,8 +42,8 @@ jobs:
       - name: Run protected core lifecycle checks
         run: python3 tests/protected_core_checks.py
 
-      - name: Run exhaustive actor animation catalog audit
-        run: python3 tests/actor_animation_catalog_tests.py
+      - name: Verify mapping-only feature boundary
+        run: python3 tests/mapping_only_boundary_tests.py
 
       - name: Setup Android NDK r26d
         uses: nttld/setup-ndk@v1
