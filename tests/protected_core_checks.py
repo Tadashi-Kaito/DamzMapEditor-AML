@@ -154,7 +154,8 @@ world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
 expect(world_tick, "World Editor game-thread lifecycle", (
     "g_worldPickRequested.exchange", "g_worldDeleteRequested.exchange",
     "g_worldUndoRequested.exchange", "SaveWorldRemovalRecords",
-    "g_worldRemove(entity)", "g_worldAdd(g_worldUndoBuilding)",
+    "g_worldRemove(entity)", "g_worldUndoStack.back()",
+    "g_worldUndoStack.pop_back()", "g_worldAdd(undo.entity)",
     "g_isBuildingPointerValid", "g_state.worldRemovedCount",
 ))
 expect(MAIN, "persistent removal storage", (
