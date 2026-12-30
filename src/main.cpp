@@ -80,8 +80,15 @@ enum class WorldCmdType {
 struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
-    int32_t modelId = 0;
+    int32_t modelId = 0; // GTA engine model ID (base ID for SA-MP virtual objects)
     uint16_t randomSeed = 0;
+    void* ownedRwFrame = nullptr; // non-null for a cloned SA-MP simple-model atomic
+};
+
+struct SampModelAsset {
+    int32_t txdSlot = -1;
+    void* templateAtomic = nullptr;
+    void* templateFrame = nullptr;
 };
 
 struct WorldRemovalRecord {
@@ -108,6 +115,10 @@ struct WorldCommand {
     uint16_t modelLoadAttempts = 0;
     bool modelRequestIssued = false;
     uint64_t generation = 0; // nonzero for replaceable live catalog previews
+    std::string source = "sa_stock";
+    int32_t baseModelId = -1;
+    std::string dffFile;
+    std::string txdFile;
 };
 
 /*
@@ -187,6 +198,26 @@ static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEnt
 static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
+
+struct RwLLLinkLayout { void* next; void* previous; };
+struct RwObjectHasFrameLayout {
+    RwObjectLayout object;
+    RwLLLinkLayout frameLink;
+    void* sync;
+};
+struct RpAtomicCallbackPrefixLayout {
+    RwObjectHasFrameLayout object;
+    void* resourceEntry;
+    void* geometry;
+    float boundingSphere[4];
+    float worldBoundingSphere[4];
+    void* clump;
+    RwLLLinkLayout clumpLink;
+    void* renderCallBack;
+};
+static_assert(offsetof(RpAtomicCallbackPrefixLayout, renderCallBack) == 112,
+              "Unexpected ARM64 RenderWare RpAtomic callback offset");
+constexpr size_t kSampAtomicCallbackOffset = 112;
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
@@ -209,6 +240,24 @@ using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using CalcScreenCoorsFn      = bool (*)(const Vec3&, Vec3*, float*, float*, bool, bool);
+using TxdAddSlotFn           = int32_t (*)(const char*, const char*, bool);
+using TxdFindSlotFn          = int32_t (*)(const char*);
+using TxdLoadFn              = bool (*)(int32_t, const char*);
+using TxdRemoveSlotFn        = void (*)(int32_t);
+using TxdSetCurrentFn        = void (*)(int32_t, const char*);
+using TxdStackFn             = void (*)();
+using RwStreamOpenFn         = void* (*)(int32_t, int32_t, const void*);
+using RwStreamFindChunkFn    = bool (*)(void*, uint32_t, uint32_t*, uint32_t*);
+using RwStreamCloseFn        = bool (*)(void*, void*);
+using RpClumpStreamReadFn    = void* (*)(void*);
+using RpClumpDestroyFn       = void (*)(void*);
+using RpGetFirstAtomicFn     = void* (*)(void*);
+using RpAtomicCloneFn        = void* (*)(void*);
+using RpAtomicDestroyFn      = bool (*)(void*);
+using RwFrameCreateFn        = void* (*)();
+using RwFrameDestroyFn       = bool (*)(void*);
+using RpAtomicSetFrameFn     = void* (*)(void*, void*);
+using EntityDeleteRwObjectFn = void (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -219,6 +268,7 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
+static std::unordered_map<int32_t, SampModelAsset> g_sampModelAssets;
 static bool g_selectionMarkerVisible = false;
 static Vec3 g_lastSelectionMarkerPosition {};
 static std::string g_logPath;
@@ -266,6 +316,25 @@ static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static CalcScreenCoorsFn      g_calcScreenCoors = nullptr;
+static TxdAddSlotFn           g_txdAddSlot = nullptr;
+static TxdFindSlotFn          g_txdFindSlot = nullptr;
+static TxdLoadFn              g_txdLoad = nullptr;
+static TxdRemoveSlotFn        g_txdRemoveSlot = nullptr;
+static TxdSetCurrentFn        g_txdSetCurrent = nullptr;
+static TxdStackFn             g_txdPushCurrent = nullptr;
+static TxdStackFn             g_txdPopCurrent = nullptr;
+static RwStreamOpenFn         g_rwStreamOpen = nullptr;
+static RwStreamFindChunkFn    g_rwStreamFindChunk = nullptr;
+static RwStreamCloseFn        g_rwStreamClose = nullptr;
+static RpClumpStreamReadFn    g_rpClumpStreamRead = nullptr;
+static RpClumpDestroyFn       g_rpClumpDestroy = nullptr;
+static RpGetFirstAtomicFn     g_getFirstAtomic = nullptr;
+static RpAtomicCloneFn        g_rpAtomicClone = nullptr;
+static RpAtomicDestroyFn      g_rpAtomicDestroy = nullptr;
+static RwFrameCreateFn        g_rwFrameCreate = nullptr;
+static RwFrameDestroyFn       g_rwFrameDestroy = nullptr;
+static RpAtomicSetFrameFn     g_rpAtomicSetFrame = nullptr;
+static void*                  g_atomicDefaultRenderCallBack = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
