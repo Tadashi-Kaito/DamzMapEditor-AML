@@ -1210,132 +1210,242 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float dimensionStep = 0.05f * state.dimensionSpeed;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-
         const ImVec2 axisButton(halfW, 38.0f * s);
-        ImGui::TextColored(kAccent, "GERAKAN");
-        ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
-        TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
-        ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek.");
-        if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
-        if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Maju", axisButton)) { ent->pos.y += moveStep; changed = true; }
-        if (TouchRepeatButton("Turun", axisButton)) { ent->pos.z -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Naik", axisButton)) { ent->pos.z += moveStep; changed = true; }
 
-        ImGui::Spacing();
-        ImGui::TextColored(kAccent, "ROTASI");
-        ImGui::TextDisabled("Kecepatan rotasi: %.1fx (0.1–20.0x)", state.rotateSpeed);
-        TouchSliderFloat("##rotate_speed", &state.rotateSpeed, 0.1f, 20.0f, "%.1fx");
-        ImGui::TextDisabled("Tekan dan tahan untuk memutar objek.");
-        if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
-        if (TouchRepeatButton("Miring kiri", axisButton)) { ent->rot.y -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Miring kanan", axisButton)) { ent->rot.y += rotateStep; changed = true; }
-        if (TouchRepeatButton("Putar kiri", axisButton)) { ent->rot.z -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
+        const auto drawMovementControls = [&]() {
+            ImGui::TextColored(kAccent, "GERAKAN");
+            ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
+            TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
+            ImGui::TextDisabled("Tekan dan tahan untuk menggeser aktor/objek.");
+            if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
+            if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Maju", axisButton)) { ent->pos.y += moveStep; changed = true; }
+            if (TouchRepeatButton("Turun", axisButton)) { ent->pos.z -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Naik", axisButton)) { ent->pos.z += moveStep; changed = true; }
+        };
 
-        if (ent->type == EntityType::Object) {
+        const auto drawRotationControls = [&]() {
             ImGui::Spacing();
-            ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
-            ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
-            TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
-            ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
-            if (TouchRepeatButton("Perkecil", axisButton)) {
-                ent->scale = std::max(0.1f, ent->scale - scaleStep);
-                changed = true;
+            ImGui::TextColored(kAccent, "ROTASI");
+            ImGui::TextDisabled("Kecepatan rotasi: %.1fx (0.1–20.0x)", state.rotateSpeed);
+            TouchSliderFloat("##rotate_speed", &state.rotateSpeed, 0.1f, 20.0f, "%.1fx");
+            ImGui::TextDisabled("Tekan dan tahan untuk mengubah arah hadap.");
+            if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
+            if (TouchRepeatButton("Miring kiri", axisButton)) { ent->rot.y -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Miring kanan", axisButton)) { ent->rot.y += rotateStep; changed = true; }
+            if (TouchRepeatButton("Putar kiri", axisButton)) { ent->rot.z -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
+        };
+
+        if (isActor) {
+            const float tabGap = ImGui::GetStyle().ItemSpacing.x;
+            const float tabWidth = (ImGui::GetContentRegionAvail().x - tabGap) * 0.5f;
+            if (DrawSegTab("TRANSFORMASI", state.actorEditorTab == 0,
+                           state.uiOpacity, 38.0f * s, tabWidth)) {
+                state.actorEditorTab = 0;
             }
             ImGui::SameLine();
-            if (TouchRepeatButton("Perbesar", axisButton)) {
-                ent->scale = std::min(10.0f, ent->scale + scaleStep);
-                changed = true;
+            if (DrawSegTab("ANIMASI", state.actorEditorTab == 1,
+                           state.uiOpacity, 38.0f * s, tabWidth)) {
+                state.actorEditorTab = 1;
             }
-
             ImGui::Spacing();
-            ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
-            ImGui::TextDisabled("Kecepatan dimensi: %.1fx (0.1–20.0x)", state.dimensionSpeed);
-            TouchSliderFloat("##dimension_speed", &state.dimensionSpeed, 0.1f, 20.0f, "%.1fx");
-            ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
-            ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
-                                ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
+            ImGui::Separator();
 
-            if (TouchRepeatButton("Panjang -", axisButton)) {
-                ent->axisScale.y = std::max(0.1f, ent->axisScale.y - dimensionStep);
-                changed = true;
+            if (state.actorEditorTab == 0) {
+                drawMovementControls();
+
+                const bool animationActive =
+                    ent->anim.dict == "stock" && !ent->anim.name.empty();
+                if (animationActive) {
+                    ImGui::TextColored(kMuted,
+                        "Hapus animasi terlebih dahulu untuk membuka kontrol rotasi.");
+                }
+                ImGui::BeginDisabled(animationActive || ent->anim.removeRequested);
+                drawRotationControls();
+                if (TouchButton("RESET ROTASI", ImVec2(-1.0f, 36.0f * s))) {
+                    ent->rot = {};
+                    changed = true;
+                }
+                ImGui::EndDisabled();
+            } else {
+                ImGui::TextColored(kAccent, "ANIMASI AKTOR");
+                ImGui::TextDisabled("Pilih animasi untuk aktor ini. Animasi sekali jalan tidak diulang otomatis.");
+
+                const bool animationActive =
+                    ent->anim.dict == "stock" && !ent->anim.name.empty();
+                const ActorAnimationPreset* activePreset = nullptr;
+                if (animationActive) {
+                    for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
+                        if (ent->anim.dict == preset.dict && ent->anim.name == preset.name) {
+                            activePreset = &preset;
+                            break;
+                        }
+                    }
+                    ImGui::BeginChild("##actor_active_animation", ImVec2(0.0f, 82.0f * s),
+                                      true, ImGuiWindowFlags_NoScrollbar);
+                    ImGui::TextColored(kSuccess, "ANIMASI AKTIF");
+                    ImGui::TextWrapped("%s",
+                        activePreset ? activePreset->label : ent->anim.name.c_str());
+                    ImGui::TextDisabled("Mode: %s",
+                        ent->anim.loop ? "Berulang" : "Sekali jalan");
+                    ImGui::EndChild();
+
+                    const bool removalPending = ent->anim.removeRequested;
+                    const float deleteAlpha = std::clamp(state.uiOpacity + 0.15f, 0.55f, 0.96f);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        WithAlpha(ImVec4(0.38f, 0.10f, 0.13f, 1.0f), deleteAlpha));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                        WithAlpha(ImVec4(0.55f, 0.13f, 0.17f, 1.0f), 0.96f));
+                    ImGui::PushStyleColor(ImGuiCol_Text, kText);
+                    ImGui::BeginDisabled(removalPending || !cb.onRemoveActorAnimation);
+                    const char* removeLabel = removalPending
+                        ? "MENGHAPUS ANIMASI..." : "HAPUS ANIMASI";
+                    if (TouchButton(removeLabel, ImVec2(-1.0f, 42.0f * s)) &&
+                        cb.onRemoveActorAnimation) {
+                        cb.onRemoveActorAnimation(ent->key);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::PopStyleColor(3);
+                } else {
+                    ImGui::BeginChild("##actor_active_animation_empty",
+                                      ImVec2(0.0f, 62.0f * s), true,
+                                      ImGuiWindowFlags_NoScrollbar);
+                    ImGui::TextDisabled("Belum ada animasi yang digunakan.");
+                    ImGui::TextDisabled("Pilih salah satu animasi dari daftar di bawah.");
+                    ImGui::EndChild();
+                }
+
+                ImGui::Spacing();
+                ImGui::TextColored(kAccent, "CARI ANIMASI");
+                TouchInputTextWithHint("##actor_animation_search",
+                    "Ketik nama animasi...", state.actorAnimationSearch,
+                    sizeof(state.actorAnimationSearch));
+
+                const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
+                const float categoryWidth =
+                    (ImGui::GetContentRegionAvail().x - categoryGap * 2.0f) / 3.0f;
+                for (int category = 0; category < 6; ++category) {
+                    if (category > 0 && (category % 3) != 0) ImGui::SameLine();
+                    if (TouchSelectable(ActorAnimationCategoryName(category),
+                                        state.actorAnimationCategory == category,
+                                        0, ImVec2(categoryWidth, 34.0f * s))) {
+                        state.actorAnimationCategory = category;
+                    }
+                }
+
+                std::string query = state.actorAnimationSearch;
+                std::transform(query.begin(), query.end(), query.begin(),
+                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                size_t resultCount = 0;
+                for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
+                    if (preset.category != state.actorAnimationCategory) continue;
+                    std::string label = preset.label;
+                    std::string code = preset.name;
+                    std::transform(label.begin(), label.end(), label.begin(),
+                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    std::transform(code.begin(), code.end(), code.begin(),
+                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    if (!query.empty() && label.find(query) == std::string::npos &&
+                        code.find(query) == std::string::npos) continue;
+                    ++resultCount;
+                }
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("%zu animasi ditemukan • %s",
+                    resultCount, ActorAnimationCategoryName(state.actorAnimationCategory));
+                bool hasVisiblePreset = false;
+                for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
+                    if (preset.category != state.actorAnimationCategory) continue;
+                    std::string label = preset.label;
+                    std::string code = preset.name;
+                    std::transform(label.begin(), label.end(), label.begin(),
+                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    std::transform(code.begin(), code.end(), code.begin(),
+                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    if (!query.empty() && label.find(query) == std::string::npos &&
+                        code.find(query) == std::string::npos) continue;
+
+                    hasVisiblePreset = true;
+                    const bool selectedPreset = ent->anim.dict == preset.dict &&
+                                                ent->anim.name == preset.name &&
+                                                !ent->anim.removeRequested;
+                    std::string rowLabel = preset.label;
+                    rowLabel += preset.loop ? "  [BERULANG]" : "  [SEKALI JALAN]";
+                    if (selectedPreset) rowLabel += "  [AKTIF]";
+                    if (TouchSelectable(rowLabel.c_str(), selectedPreset, 0,
+                                        ImVec2(0.0f, 40.0f * s))) {
+                        if (cb.onApplyActorAnimation) {
+                            cb.onApplyActorAnimation(ent->key, preset.dict, preset.name,
+                                                     preset.loop);
+                        }
+                    }
+                }
+                if (!hasVisiblePreset) {
+                    ImGui::TextDisabled("Tidak ada animasi yang cocok. Coba kata kunci lain atau pilih kategori berbeda.");
+                }
             }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Panjang +", axisButton)) {
-                ent->axisScale.y = std::min(10.0f, ent->axisScale.y + dimensionStep);
-                changed = true;
-            }
-            if (TouchRepeatButton("Lebar -", axisButton)) {
-                ent->axisScale.x = std::max(0.1f, ent->axisScale.x - dimensionStep);
-                changed = true;
-            }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Lebar +", axisButton)) {
-                ent->axisScale.x = std::min(10.0f, ent->axisScale.x + dimensionStep);
-                changed = true;
-            }
-            if (TouchRepeatButton("Tinggi -", axisButton)) {
-                ent->axisScale.z = std::max(0.1f, ent->axisScale.z - dimensionStep);
-                changed = true;
-            }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Tinggi +", axisButton)) {
-                ent->axisScale.z = std::min(10.0f, ent->axisScale.z + dimensionStep);
-                changed = true;
+        } else {
+            drawMovementControls();
+            drawRotationControls();
+
+            if (ent->type == EntityType::Object) {
+                ImGui::Spacing();
+                ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
+                ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
+                TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
+                ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
+                if (TouchRepeatButton("Perkecil", axisButton)) {
+                    ent->scale = std::max(0.1f, ent->scale - scaleStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Perbesar", axisButton)) {
+                    ent->scale = std::min(10.0f, ent->scale + scaleStep);
+                    changed = true;
+                }
+
+                ImGui::Spacing();
+                ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
+                ImGui::TextDisabled("Kecepatan dimensi: %.1fx (0.1–20.0x)", state.dimensionSpeed);
+                TouchSliderFloat("##dimension_speed", &state.dimensionSpeed, 0.1f, 20.0f, "%.1fx");
+                ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
+                ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
+                                    ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
+
+                if (TouchRepeatButton("Panjang -", axisButton)) {
+                    ent->axisScale.y = std::max(0.1f, ent->axisScale.y - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Panjang +", axisButton)) {
+                    ent->axisScale.y = std::min(10.0f, ent->axisScale.y + dimensionStep);
+                    changed = true;
+                }
+                if (TouchRepeatButton("Lebar -", axisButton)) {
+                    ent->axisScale.x = std::max(0.1f, ent->axisScale.x - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Lebar +", axisButton)) {
+                    ent->axisScale.x = std::min(10.0f, ent->axisScale.x + dimensionStep);
+                    changed = true;
+                }
+                if (TouchRepeatButton("Tinggi -", axisButton)) {
+                    ent->axisScale.z = std::max(0.1f, ent->axisScale.z - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Tinggi +", axisButton)) {
+                    ent->axisScale.z = std::min(10.0f, ent->axisScale.z + dimensionStep);
+                    changed = true;
+                }
             }
         }
 
         if (changed && cb.onTransformChanged) cb.onTransformChanged(*ent);
-
-        if (isActor) {
-            ImGui::Separator();
-            ImGui::TextColored(kAccent, "ANIMASI AKTOR");
-            ImGui::TextDisabled("Gerakan sekali jalan tidak diputar ulang otomatis.");
-
-            const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
-            const float categoryWidth = (ImGui::GetContentRegionAvail().x - categoryGap) * 0.5f;
-            for (int category = 0; category < 6; ++category) {
-                if (category > 0 && (category % 2) != 0) ImGui::SameLine();
-                if (TouchSelectable(ActorAnimationCategoryName(category),
-                                    state.actorAnimationCategory == category,
-                                    0, ImVec2(categoryWidth, 34.0f * s))) {
-                    state.actorAnimationCategory = category;
-                }
-            }
-
-            ImGui::Spacing();
-            ImGui::TextDisabled("Kategori: %s", ActorAnimationCategoryName(state.actorAnimationCategory));
-            bool hasPresets = false;
-            for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
-                if (preset.category != state.actorAnimationCategory) continue;
-                hasPresets = true;
-                const bool selectedPreset = ent->anim.dict == preset.dict &&
-                                            ent->anim.name == preset.name;
-                if (TouchSelectable(preset.label, selectedPreset, 0,
-                                    ImVec2(0.0f, 36.0f * s))) {
-                    if (cb.onApplyActorAnimation) {
-                        cb.onApplyActorAnimation(ent->key, preset.dict, preset.name, preset.loop);
-                    }
-                }
-            }
-            if (!hasPresets) ImGui::TextDisabled("Belum ada animasi pada kategori ini.");
-            if (!ent->anim.name.empty()) {
-                const char* activeLabel = nullptr;
-                for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
-                    if (ent->anim.dict == preset.dict && ent->anim.name == preset.name) {
-                        activeLabel = preset.label;
-                        break;
-                    }
-                }
-                ImGui::TextColored(kSuccess, "Aktif: %s",
-                                   activeLabel ? activeLabel : ent->anim.name.c_str());
-            } else {
-                ImGui::TextDisabled("Belum ada animasi yang dipilih.");
-            }
-        }
 
         ImGui::Spacing();
         const float btnH = 42.0f * s;
