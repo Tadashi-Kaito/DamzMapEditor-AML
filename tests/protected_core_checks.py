@@ -210,17 +210,20 @@ def main() -> int:
         if wrong_symbol in source:
             raise AssertionError(f"stale int-overload animation symbol remains: {wrong_symbol}")
 
-    require_tokens(animations, "streamed actor animation block loading uses engine-owned state", (
+    require_tokens(animations, "streamed actor animation block loading follows CAnimManager streaming", (
         "g_getAnimationBlockName(groupId)",
         "g_getAnimationBlockIndex(animationBlockName)",
         "kIfpModelIdBase + animationBlockIndex",
         "g_getAnimationBlock(animationBlockName)",
         "blockLayout.loaded != 0",
         "g_isObjectInCdImage(animationModelId)",
+        "archiveReported",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
-        "ACTOR_ANIM_BLOCK requested",
+        "ACTOR_ANIM_BLOCK request-submitted",
         "ACTOR_ANIM_BLOCK ready",
     ))
+    if "hasArchiveEntry && g_requestModel" in animations or "archiveReported && g_requestModel" in animations:
+        raise AssertionError("IFP archive metadata must remain diagnostic and must not gate RequestModel")
     animation_stream_path_index = animations.find(
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;")
     if animation_stream_path_index < 0:
@@ -231,7 +234,7 @@ def main() -> int:
         "const bool isBuiltInPedBlock =",
         "void* animationBlock = g_getAnimationBlock(animationBlockName);",
         "if (!animationBlock)",
-        "const bool hasArchiveEntry = g_isObjectInCdImage",
+        "const bool archiveReported = g_isObjectInCdImage",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
@@ -250,7 +253,18 @@ def main() -> int:
         "if (isBuiltInPedBlock)",
         "using CAnimManager-loaded base ped.ifp.",
         "else if (!animationBlockLoaded)",
-        "g_isObjectInCdImage(animationModelId)",
+        "const bool archiveReported =",
+        "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
+    ))
+    require_tokens(animations, "runtime actor animation progress diagnostics", (
+        "ACTOR_ANIM_PLAYBACK started",
+        "ACTOR_ANIM_PLAYBACK tick",
+        "ACTOR_ANIM_PLAYBACK stalled",
+        "ACTOR_ANIM_PLAYBACK zero-blend",
+        "ACTOR_ANIM_PLAYBACK finished",
+        "playback.currentTime",
+        "playback.blendAmount",
+        "previousApplied.lastProgressFrame",
     ))
     require_tokens(animations, "ApplyPendingActorAnimations", (
         "g_blendActorAnimation",
