@@ -50,33 +50,36 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
 
 
-## World Editor (stock static map buildings)
+## World Editor (Model ID + exact instance selection)
 
-The **Dunia** tab raycasts from the active game camera and previews a group of
-stock static `CBuilding` entities. Group discovery combines the entity's
-explicit LOD-parent chain with collision-model bounding boxes. A geometric
-component is included only when its projected footprint strongly overlaps a
-group member and its vertical bounds meet or approach; the scan is bounded to
-nearby pool entries and aborts rather than deleting a group larger than 32 parts.
-The UI displays the detected part count before confirmation.
+The **Dunia** tab accepts a stock GTA model ID and uses the active camera raycast
+to preview only the `CBuilding` instance currently under the crosshair. A Model ID
+identifies an asset type, not a unique placement: many trees, fences, lamps, or
+building pieces can share the same model ID. A requested ID must match the actual
+raycast hit before the marker is shown.
 
-- Removal calls `CWorld::Remove` for each verified group member. It does not
-  destroy pool-owned buildings or free building-pool slots.
-- The deletion list is stored in `world_removals.csv` as atomic group transactions
-  (group ID + model ID + world position). Version-1 single-record files remain
-  readable; new files use version 2. Matching members are filtered by the
-  `CWorld::Add` hook after streaming/reload.
-- **Urungkan Grup Terakhir** clears every record in the most recently removed
-  group and re-adds the exact pool instances when they are still resident. After
-  a game restart the saved group is still removed from the world; undo clears
-  the complete transaction, and the buildings return as their area streams in.
-- Dynamic `CObject` instances, mission objects, vehicles, and editor mapping
-  entities remain outside this first World Editor implementation.
+- **Tampilkan Objek ID Ini** marks one exact instance, not every placement using
+  that ID. The selected identity includes model ID, world position, and the
+  entity's random seed.
+- **Tambahkan Instance ke Grup** stages the exact raycast instance. To remove a
+  multi-part structure, aim at each component, enter that component's model ID,
+  preview it, and explicitly add it to the same group. The UI shows the staged
+  instance count before deletion. Duplicate staging of the same instance is blocked.
+- **Hapus Grup** removes only the staged pointers after re-validating their model
+  IDs, positions, random seeds, and building-pool validity on the game thread.
+  It never expands a deletion to every world instance with the same model ID.
+- Removed placements are stored in `world_removals.csv` as a group transaction
+  (`group ID + model ID + random seed + world position`). New files use version 3;
+  version 1 and 2 files remain readable. The `CWorld::Add` filter checks the same
+  per-instance identity when placements are streamed back into the world.
+- **Kosongkan Grup** discards staged selections without deleting anything.
+  **Urungkan Grup Terakhir** clears the last saved group; after a restart the
+  affected entities return as the area streams again.
+- The World Editor targets stock static `CBuilding` entities. Dynamic `CObject`
+  instances, mission objects, vehicles, and editor mapping entities remain
+  outside this first implementation.
 
-Pool enumeration and collision-bound APIs must resolve successfully before a
-world target can be selected. If either is unavailable or a target's collision
-bounds cannot be verified, the editor refuses the deletion instead of silently
-falling back to removing one component.
-
-The World Editor engine callbacks run on the GTA game thread. Host tests and the
-ARM64 CI build do not replace validation inside GTA SA 2.10 on a device.
+This design intentionally avoids relying on the `GetBuildingPool` and
+`CEntity::GetColModel` exports because they are not resolved in the tested game
+environment. It also avoids treating the model ID as a unique instance identifier.
+Host tests and ARM64 CI do not replace validation inside GTA SA 2.10 on a device.
