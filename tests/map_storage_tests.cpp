@@ -206,6 +206,33 @@ int main() {
           loaded.back().axisScale.z == 1.0f,
           "missing legacy axis scale defaults to unchanged dimensions");
     UnloadSlotFromWorld(11, loaded);
+
+    {
+        std::ofstream legacyAnimations(MakeSlotPath(mapsDir, 15),
+                                       std::ios::binary | std::ios::trunc);
+        legacyAnimations << R"json({"slot":15,"coord_space":"world","entities":[
+          {"uid":1,"type":"actor","model_id":280,"pos":[0,0,0],"rot":[0,0,0],
+           "anim":{"dict":"stock","name":"0:148"}},
+          {"uid":2,"type":"actor","model_id":280,"pos":[1,0,0],"rot":[0,0,0],
+           "anim":{"dict":"stock","name":"0:150"}},
+          {"uid":3,"type":"actor","model_id":280,"pos":[2,0,0],"rot":[0,0,0],
+           "anim":{"dict":"stock","name":"0:148","loop":true}},
+          {"uid":4,"type":"actor","model_id":280,"pos":[3,0,0],"rot":[0,0,0],
+           "anim":{"dict":"stock","name":"0:150","loop":false}}
+        ]})json";
+    }
+    std::vector<MapEntity> legacyAnimationsLoaded;
+    Check(LoadSlotIntoWorld(mapsDir, 15, legacyAnimationsLoaded, nullptr, &error),
+          "legacy stock actor animations without loop metadata remain compatible");
+    Check(legacyAnimationsLoaded.size() == 4 &&
+          !legacyAnimationsLoaded[0].anim.loop &&
+          legacyAnimationsLoaded[1].anim.loop,
+          "legacy one-shot transitions infer non-looping while stock idles remain looping");
+    Check(legacyAnimationsLoaded[2].anim.loop &&
+          !legacyAnimationsLoaded[3].anim.loop,
+          "explicit saved loop policies override legacy animation inference");
+    UnloadSlotFromWorld(15, legacyAnimationsLoaded);
+    std::remove(MakeSlotPath(mapsDir, 15).c_str());
     {
         std::ofstream unicodeMap(MakeSlotPath(mapsDir, 12), std::ios::binary | std::ios::trunc);
         unicodeMap << R"json({"slot":12,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"label":"\u0042andung","pos":[0,0,0],"rot":[0,0,0]}]})json";
