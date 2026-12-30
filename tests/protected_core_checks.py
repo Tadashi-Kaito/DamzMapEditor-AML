@@ -286,7 +286,7 @@ def main() -> int:
     ))
     require_order(animations, "resolve open.mp library/name only after block and clump readiness", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
-        "if (animationInfo.status != 1)",
+        "else if (!animationBlockLoaded)",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "IsActorAnimationClumpReady(entityPrefix->rwObject",
         "g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str())",
