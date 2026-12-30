@@ -33,19 +33,38 @@ int main() {
     const auto actors = catalog.Filter(2, "");
     const auto vehicles = catalog.Filter(3, "");
     Check(objects.size() == 14309, "complete stock object catalog has 14,309 unique model IDs");
-    Check(actors.size() == 299, "complete stock PEDS.IDE catalog has 299 model IDs");
+    Check(actors.size() == 312,
+          "actor catalog includes 299 PEDS.IDE rows plus 13 documented special-only names");
     Check(vehicles.size() == 212, "complete stock vehicle catalog has 212 model IDs");
     Check(!objects.empty() && !actors.empty() && !vehicles.empty(),
           "all three entity categories are present after loading the stock data");
 
     std::set<int32_t> actorIds;
+    std::set<int32_t> extraSpecialIds;
+    int stockActorCount = 0;
     for (const CatalogEntry& entry : actors) {
-        Check(entry.type == EntityType::Actor && entry.source == "sa_stock",
-              "stock ped catalog contains stock actor rows only");
+        Check(entry.type == EntityType::Actor,
+              "actor catalog contains actor rows only");
         Check(entry.pedType >= 0 && entry.pedType <= 31,
               "ped type metadata is present and within GTA's ePedType range");
-        Check(actorIds.insert(entry.modelId).second, "stock ped model IDs are unique");
+        if (entry.source == "sa_stock") {
+            ++stockActorCount;
+            Check(actorIds.insert(entry.modelId).second, "stock ped model IDs are unique");
+        } else if (entry.source == "sa_special") {
+            Check(entry.modelId >= 300 && entry.modelId <= 312,
+                  "extra special actor uses an editor-only ID outside GTA's native ped IDs");
+            Check(IsSpecialActorModelName(entry.modelName),
+                  "extra special actor names match the SCM special-actor list");
+            Check(entry.pedType == 23,
+                  "special actor entries use PED_TYPE_SPECIAL");
+            Check(extraSpecialIds.insert(entry.modelId).second,
+                  "extra special actor editor IDs are unique");
+        } else {
+            Check(false, "actor catalog uses a recognized stock or special source");
+        }
     }
+    Check(stockActorCount == 299 && extraSpecialIds.size() == 13,
+          "catalog retains 299 stock actors and adds 13 named special actors");
     Check(actorIds.count(0) == 1 && actorIds.count(299) == 1,
           "stock ped catalog includes CJ and Claude endpoints");
     int maleActors = 0;
@@ -74,11 +93,12 @@ int main() {
                 break;
         }
     }
-    Check(maleActors == 187 && femaleActors == 78 && specialActors == 34,
-          "all 299 stock actors are partitioned by gender and the documented special-actor model names");
+    Check(maleActors == 187 && femaleActors == 78 && specialActors == 47,
+          "all 312 actor entries are partitioned by gender and the complete documented special-actor list");
     Check(foundFemaleWfyri && foundSpecialMaccer && foundSpecialClaude &&
-          foundSpecialAndre && foundSpecialKendl && foundSpecialCJ,
-          "WFYRI stays female while CJ, Maccer, Claude, Andre and female Kendl are special");
+          foundSpecialAndre && foundSpecialKendl && foundSpecialCJ &&
+          extraSpecialIds.count(300) == 1 && extraSpecialIds.count(312) == 1,
+          "WFYRI stays female; CJ, named story actors, female Kendl and all 13 extra special actors are grouped as special");
     Check(actorIds.count(74) == 0,
           "undefined PEDS.IDE model ID 74 is not fabricated");
     for (int32_t id = 0; id <= 299; ++id) {
