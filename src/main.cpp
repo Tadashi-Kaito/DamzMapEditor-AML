@@ -200,7 +200,6 @@ static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamin
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 
-struct RwLLLinkLayout { void* next; void* previous; };
 struct RwObjectHasFrameLayout {
     RwObjectLayout object;
     RwLLLinkLayout frameLink;
