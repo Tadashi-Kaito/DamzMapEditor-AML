@@ -244,8 +244,11 @@ def main() -> int:
         "g_addActorAnimation",
         "g_appliedActorAnimations",
         "g_reportedActorAnimationIssues",
-        "hasStockAnimation",
-        "entity.anim.dict == \"stock\"",
+        "hasActorAnimation",
+        "!entity.anim.dict.empty()",
+        "item.library == \"stock\"",
+        "g_getActorAnimationAssociationByName",
+        "ActorAnimationStaticAssociationLayout64",
         "item.removeRequested",
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
@@ -268,6 +271,20 @@ def main() -> int:
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
         "SetActorAnimationLoopFlag(association, item.loop)",
         "loopFlagSet",
+    ))
+    require_tokens(source, "Android 2.10 static association lookup ABI", (
+        '"_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"',
+        "offsetof(ActorAnimationStaticAssociationLayout64, animationId) == 0x0A",
+        "offsetof(ActorAnimationStaticAssociationLayout64, groupId) == 0x0C",
+        "offsetof(ActorAnimationStaticAssociationLayout64, hierarchy) == 0x18",
+    ))
+    require_order(animations, "resolve open.mp library/name only after block and clump readiness", (
+        "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
+        "if (animationInfo.status != 1)",
+        "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
+        "IsActorAnimationClumpReady(entityPrefix->rwObject",
+        "g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str())",
+        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
     require_tokens(source, "safe animation association replacement", (
         "g_getFirstActorAnimation",
@@ -613,39 +630,34 @@ def main() -> int:
     ))
     ui_source = read_source("src/editor_ui.cpp")
     preset_struct = extract_braced_block(ui_source, "struct ActorAnimationPreset")
-    require_tokens(preset_struct, "actor animation presets carry repeat policy", ("bool loop;",))
-    preset_array = extract_braced_block(ui_source, "static const ActorAnimationPreset kActorAnimationPresets[]")
-    require_tokens(preset_array, "actor animation presets pass repeat policy", ("false}", "true}"))
-    require_tokens(preset_array, "actor animation presets use GTA global IDs", (
-        '"0:12"', '"0:145"', '"0:147"', '"0:148"', '"0:150"',
-        '"0:135"', '"0:138"', '"0:151"', '"0:168"', '"33:223"',
-        '"0:13"', '"0:14"', '"0:153"', '"1:192"', '"1:193"',
-        '"54:0"', '"54:1"', '"54:2"', '"54:3"', '"54:4"', '"54:5"',
-        '"0:141"', '"0:142"', '"0:143"', '"0:164"', '"0:165"'
+    require_tokens(preset_struct, "actor animation presets carry repeat policy and library/name", (
+        "const char* library;",
+        "const char* name;",
+        "bool loop;",
     ))
-    if '"51:' in preset_array or '"50:' in preset_array:
-        raise AssertionError("actor animation catalog must not expose unverified animation groups")
-    require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"', '"Reaksi"'))
-    require_tokens(ui_source, "reaction category is included in the UI filter", (
+    preset_array = extract_braced_block(ui_source, "static const ActorAnimationPreset kActorAnimationPresets[]")
+    require_tokens(preset_array, "open.mp library/name catalog categories", (
+        '"Attractors"', '"Stepsit_in"', '"Stepsit_loop"', '"Stepsit_out"',
+        '"BEACH"', '"Lay_Bac_Loop"', '"benchpress"', '"gym_bp_geton"',
+        '"DANCING"', '"dance_loop"', '"SCRATCHING"', '"PARK"',
+        '"Tai_Chi_Loop"', '"POOR"', '"WINWASH_Start"', '"SHOP"',
+        '"SHP_Serve_Loop"', '"ped"', '"ATM"', '"IDLE_stance"',
+    ))
+    if '"_O"' in preset_array:
+        raise AssertionError("object-only animation names must not be exposed to actors")
+    require_tokens(ui_source, "actor animation category labels are neutral and complete", (
+        '"Duduk"', '"Mengobrol"', '"Gerakan"', '"Santai"',
+        '"Gestur"', '"Tarian"', '"Aktivitas"',
         "category >= 0 && category < 7",
         "for (int category = 0; category < 7; ++category)",
     ))
-    require_tokens(preset_array, "one-shot transitions are not reasserted as loops", (
-        '"0:13", false}', '"0:153", false}', '"1:192", false}', '"1:193", false}',
-        '"0:141", false}', '"0:142", false}', '"0:143", false}',
-        '"0:164", false}', '"0:165", false}',
-        '"54:4", false}', '"54:5", false}'
-    ))
-    require_tokens(preset_array, "idle and tread clips use looping playback", (
-        '"0:14", true}', '"54:0", true}', '"54:1", true}', '"54:2", true}', '"54:3", true}'
-    ))
-    require_tokens(ui_source, "all added animations use the built-in ped animation blocks", (
-        '54, 0', '54, 1', '54, 2', '54, 3', '54, 4', '54, 5',
-        '1, 192', '1, 193', '0, 153', '0, 13', '0, 14'
-    ))
-    require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
-        "preset.dict, preset.name,",
+    require_tokens(ui_source, "actor animation UI callback uses library and name", (
+        "preset.library, preset.name,",
         "preset.loop",
+    ))
+    require_tokens(ui_source, "actor animation search covers library and animation name", (
+        'std::string code = std::string(preset.library) + " " + preset.name;',
+        "code.find(query)",
     ))
     require_tokens(ui_source, "actor editor has separate transform and animation tabs", (
         'DrawSegTab("TRANSFORMASI"',
