@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Strict regression audit for DAMZ's curated open.mp actor-animation catalog."""
+
+from collections import Counter
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_PATH = ROOT / "src" / "editor_ui.cpp"
+
+EXPECTED_CSV = """0,Attractors,Stepsit_in,false
+0,Attractors,Stepsit_loop,true
+0,Attractors,Stepsit_out,false
+0,BEACH,Lay_Bac_Loop,true
+0,BEACH,ParkSit_M_loop,true
+0,BEACH,ParkSit_W_loop,true
+0,BEACH,SitnWait_loop_W,true
+0,BEACH,bather,true
+1,MISC,Idle_Chat_02,true
+1,ped,IDLE_chat,true
+2,ped,getup,false
+2,ped,getup_front,false
+2,ped,JOG_femaleA,true
+2,ped,JOG_maleA,true
+3,ON_LOOKERS,lkaround_in,false
+3,ON_LOOKERS,lkaround_loop,true
+3,ON_LOOKERS,lkaround_out,false
+3,ON_LOOKERS,lkup_in,false
+3,ON_LOOKERS,lkup_loop,true
+3,ON_LOOKERS,lkup_out,false
+3,MISC,Plyrlean_loop,true
+3,ped,IDLE_stance,true
+3,ped,IDLE_tired,true
+4,COP_AMBIENT,Coplook_in,false
+4,COP_AMBIENT,Coplook_loop,true
+4,COP_AMBIENT,Coplook_nod,true
+4,COP_AMBIENT,Coplook_out,false
+4,COP_AMBIENT,Coplook_shake,true
+4,COP_AMBIENT,Coplook_think,true
+4,COP_AMBIENT,Coplook_watch,true
+4,ON_LOOKERS,lkup_point,false
+4,ON_LOOKERS,Pointup_in,false
+4,ON_LOOKERS,Pointup_loop,true
+4,ON_LOOKERS,Pointup_out,false
+4,ON_LOOKERS,Pointup_shout,true
+4,ON_LOOKERS,point_in,false
+4,ON_LOOKERS,point_loop,true
+4,ON_LOOKERS,point_out,false
+4,ON_LOOKERS,shout_01,true
+4,ON_LOOKERS,shout_02,true
+4,ON_LOOKERS,shout_in,false
+4,ON_LOOKERS,shout_loop,true
+4,ON_LOOKERS,shout_out,false
+4,ON_LOOKERS,wave_in,false
+4,ON_LOOKERS,wave_loop,true
+4,ON_LOOKERS,wave_out,false
+4,MISC,plyr_shkhead,false
+4,ped,gum_eat,true
+4,ped,IDLE_taxi,true
+4,MISC,Hiker_Pose_L,true
+4,MISC,Hiker_Pose,true
+5,DANCING,bd_clap,true
+5,DANCING,bd_clap1,false
+5,DANCING,dance_loop,true
+5,DANCING,DAN_Down_A,true
+5,DANCING,DAN_Left_A,true
+5,DANCING,DAN_Loop_A,true
+5,DANCING,DAN_Right_A,true
+5,DANCING,DAN_Up_A,true
+5,DANCING,dnce_M_a,true
+5,DANCING,dnce_M_b,true
+5,DANCING,dnce_M_c,true
+5,DANCING,dnce_M_d,true
+5,DANCING,dnce_M_e,true
+5,SCRATCHING,scdldlp,true
+5,SCRATCHING,scdlulp,true
+5,SCRATCHING,scdrdlp,true
+5,SCRATCHING,scdrulp,true
+5,SCRATCHING,sclng_l,true
+5,SCRATCHING,sclng_r,true
+5,SCRATCHING,scmid_l,true
+5,SCRATCHING,scmid_r,true
+5,SCRATCHING,scshrtl,true
+5,SCRATCHING,scshrtr,true
+5,SCRATCHING,sc_ltor,false
+5,SCRATCHING,sc_rtol,false
+6,PARK,Tai_Chi_in,false
+6,PARK,Tai_Chi_Loop,true
+6,PARK,Tai_Chi_Out,false
+7,ped,ATM,true
+7,POOR,WINWASH_Start,false
+7,POOR,WINWASH_Wash2Beg,false
+7,SHOP,SHP_Serve_Start,false
+7,SHOP,SHP_Serve_Idle,true
+7,SHOP,SHP_Serve_Loop,true
+7,SHOP,SHP_Serve_End,true
+7,benchpress,gym_bp_geton,false
+7,benchpress,gym_bp_down,false
+7,benchpress,gym_bp_up_A,false
+7,benchpress,gym_bp_up_B,false
+7,benchpress,gym_bp_up_smooth,false
+7,benchpress,gym_bp_getoff,false
+7,benchpress,gym_bp_celebrate,true"""
+
+EXPECTED_CATEGORIES = [
+    "Duduk",
+    "Mengobrol",
+    "Gerakan",
+    "Santai",
+    "Gestur",
+    "Tarian",
+    "Aktivitas",
+    "Kontekstual",
+]
+
+def fail(message: str) -> None:
+    print(f"actor_animation_catalog_tests: FAIL: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+def main() -> int:
+    source = SOURCE_PATH.read_text(encoding="utf-8")
+    match = re.search(
+        r"static const ActorAnimationPreset kActorAnimationPresets\[\]\s*=\s*\{(.*?)\n\};",
+        source,
+        re.S,
+    )
+    if not match:
+        fail("catalog array could not be located")
+
+    row_pattern = re.compile(
+        r'^\s*\{(\d+),\s*"([^"]+)",\s*"([A-Za-z0-9_]+)",\s*"([A-Za-z0-9_]+)",\s*(true|false)\s*\},?\s*$',
+        re.M,
+    )
+    rows = row_pattern.findall(match.group(1))
+    if not rows:
+        fail("catalog parser did not find any complete entries")
+
+    actual = {}
+    labels = []
+    for category_s, label, library, name, loop_s in rows:
+        category = int(category_s)
+        if category not in range(len(EXPECTED_CATEGORIES)):
+            fail(f"invalid category {category} for {library}:{name}")
+        if not label.strip():
+            fail(f"empty Indonesian label for {library}:{name}")
+        if len(library) > 15 or len(name) > 31:
+            fail(f"name exceeds runtime token capacity: {library}:{name}")
+        key = (category, library, name)
+        if key in actual:
+            fail(f"duplicate animation entry: {library}:{name}")
+        actual[key] = (loop_s == "true")
+        labels.append(label.casefold())
+        if name.endswith("_O"):
+            fail(f"object-only animation exposed to actor browser: {library}:{name}")
+
+    duplicate_labels = [label for label, count in Counter(labels).items() if count > 1]
+    if duplicate_labels:
+        fail(f"duplicate visible labels: {duplicate_labels}")
+
+    expected = {}
+    for line in EXPECTED_CSV.splitlines():
+        category_s, library, name, loop_s = line.split(",")
+        expected[(int(category_s), library, name)] = (loop_s == "true")
+
+    missing = sorted(set(expected) - set(actual))
+    unexpected = sorted(set(actual) - set(expected))
+    if missing:
+        fail(f"missing verified entries: {missing}")
+    if unexpected:
+        fail(f"unreviewed entries were added: {unexpected}")
+
+    loop_mismatches = sorted(
+        (key, expected[key], actual[key])
+        for key in expected
+        if expected[key] != actual[key]
+    )
+    if loop_mismatches:
+        fail(f"wrong loop flags (expected, actual): {loop_mismatches}")
+
+    category_counts = Counter(category for category, _, _ in actual)
+    if set(category_counts) != set(range(8)):
+        fail(f"category coverage mismatch: {dict(category_counts)}")
+    if len(actual) != 93:
+        fail(f"expected 93 reviewed entries, found {len(actual)}")
+
+    # Keep every prop-dependent sequence out of the ordinary actor categories.
+    contextual = {
+        ("ped", "ATM"),
+        ("POOR", "WINWASH_Start"),
+        ("POOR", "WINWASH_Wash2Beg"),
+        ("SHOP", "SHP_Serve_Start"),
+        ("SHOP", "SHP_Serve_Idle"),
+        ("SHOP", "SHP_Serve_Loop"),
+        ("SHOP", "SHP_Serve_End"),
+        ("benchpress", "gym_bp_geton"),
+        ("benchpress", "gym_bp_down"),
+        ("benchpress", "gym_bp_up_A"),
+        ("benchpress", "gym_bp_up_B"),
+        ("benchpress", "gym_bp_up_smooth"),
+        ("benchpress", "gym_bp_getoff"),
+        ("benchpress", "gym_bp_celebrate"),
+    }
+    actual_contextual = {
+        (library, name)
+        for category, library, name in actual
+        if category == 7
+    }
+    if actual_contextual != contextual:
+        fail(
+            "context-specific clips must be exactly the 14 ATM/window/shop/benchpress entries"
+        )
+
+    category_block = re.search(
+        r"static const char\* ActorAnimationCategoryName\(int category\)\s*\{(.*?)\n\}",
+        source,
+        re.S,
+    )
+    if not category_block:
+        fail("category name function was not found")
+    category_names = re.findall(r'"([^"]+)"', category_block.group(1))
+    if category_names != EXPECTED_CATEGORIES:
+        fail(f"category labels differ from audited set: {category_names}")
+    if "category < 8" not in source:
+        fail("UI does not iterate all eight animation categories")
+    if "state.actorAnimationCategory == 7" not in source or "aktor tidak otomatis" not in source:
+        fail("contextual category warning is missing")
+
+    print(
+        "actor_animation_catalog_tests: PASS "
+        f"({len(actual)} entries; " +
+        ", ".join(f"{EXPECTED_CATEGORIES[i]}={category_counts[i]}" for i in range(8)) +
+        ")"
+    )
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
