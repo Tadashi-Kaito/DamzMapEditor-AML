@@ -378,6 +378,13 @@ struct AppliedActorAnimation {
     int32_t animationId = -1;
     void* hierarchy = nullptr;
     bool owned = false;
+    float lastCurrentTime = 0.0f;
+    uint64_t lastProgressFrame = 0;
+    uint64_t lastAuditFrame = 0;
+    bool playbackSampleInitialized = false;
+    bool playbackStallLogged = false;
+    bool playbackFadeLogged = false;
+    bool playbackFinishedLogged = false;
 };
 struct OwnedActorAnimationAssociation {
     void* association = nullptr;
@@ -398,7 +405,8 @@ struct ActorAnimationRemovalLock {
 static std::unordered_map<EntityKey, ActorAnimationRemovalLock, EntityKeyHash>
     g_actorAnimationRemovalLocks;
 // Avoid repeating the informational log while an IFP block streams in.
-static std::unordered_map<int32_t, bool> g_requestedActorAnimationBlocks;
+static std::unordered_map<int32_t, uint64_t> g_requestedActorAnimationBlocks;
+static uint64_t g_actorAnimationAuditFrame = 0;
 struct AppliedActorRotation { void* entity = nullptr; Vec3 rotation {}; };
 static std::unordered_map<EntityKey, AppliedActorRotation, EntityKeyHash> g_appliedActorRotations;
 static bool g_selectionMarkerVisible = false;
@@ -2818,6 +2826,7 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
 }
 
 static void ApplyPendingActorAnimations() {
+    const uint64_t auditFrame = ++g_actorAnimationAuditFrame;
     struct PendingAnimation {
         EntityKey key {};
         void* entity = nullptr;
@@ -2937,18 +2946,110 @@ static void ApplyPendingActorAnimations() {
 
         // One-shots are never restarted. A looping clip is also left alone while
         // its association remains linked; only restore it if GTA has removed it.
+        // Sample the live association first so runtime logs prove whether the
+        // clip is advancing, completing, fading, or remaining stuck.
         if (wasAlreadyApplied) {
-            if (!item.loop) continue;
             const auto* currentEntity = static_cast<const EntityPrefixLayout*>(item.entity);
-            if (!currentEntity->rwObject ||
-                !g_getFirstActorAnimation || !g_getNextActorAnimation) continue;
-            const std::vector<void*> activeAssociations =
-                SnapshotActorAnimationAssociations(currentEntity->rwObject);
-            if (previousApplied.association &&
-                std::find(activeAssociations.begin(), activeAssociations.end(),
-                          previousApplied.association) != activeAssociations.end()) {
-                continue;
+            bool associationStillLinked = false;
+            if (currentEntity->rwObject &&
+                g_getFirstActorAnimation && g_getNextActorAnimation) {
+                const std::vector<void*> activeAssociations =
+                    SnapshotActorAnimationAssociations(currentEntity->rwObject);
+                associationStillLinked = previousApplied.association &&
+                    std::find(activeAssociations.begin(), activeAssociations.end(),
+                              previousApplied.association) != activeAssociations.end();
+
+                if (associationStillLinked &&
+                    IsReadableRange(previousApplied.association,
+                                    sizeof(ActorAnimationAssociationLayout64))) {
+                    ActorAnimationAssociationLayout64 playback {};
+                    if (SafeReadMemory(&playback, previousApplied.association,
+                                       sizeof(playback))) {
+                        if (!previousApplied.playbackSampleInitialized) {
+                            previousApplied.playbackSampleInitialized = true;
+                            previousApplied.lastCurrentTime = playback.currentTime;
+                            previousApplied.lastProgressFrame = auditFrame;
+                            previousApplied.lastAuditFrame = auditFrame;
+                            WriteLog("ACTOR_ANIM_PLAYBACK started assoc=%p time=%.4f blend=%.4f "
+                                     "blendDelta=%.4f speed=%.4f flags=0x%x loop=%d (S%d:#%llu).",
+                                     previousApplied.association, playback.currentTime,
+                                     playback.blendAmount, playback.blendDelta, playback.speed,
+                                     static_cast<unsigned>(playback.flags), item.loop ? 1 : 0,
+                                     item.key.ownerSlot,
+                                     static_cast<unsigned long long>(item.key.uid));
+                        } else if (auditFrame - previousApplied.lastAuditFrame >= 15) {
+                            if (std::isfinite(playback.currentTime) &&
+                                std::fabs(playback.currentTime -
+                                          previousApplied.lastCurrentTime) > 0.0005f) {
+                                previousApplied.lastProgressFrame = auditFrame;
+                                previousApplied.playbackStallLogged = false;
+                            }
+                            previousApplied.lastCurrentTime = playback.currentTime;
+                            previousApplied.lastAuditFrame = auditFrame;
+
+                            float hierarchyTotalTime = -1.0f;
+                            ActorAnimationHierarchyLayout64 hierarchyLayout {};
+                            if (previousApplied.hierarchy &&
+                                IsReadableRange(previousApplied.hierarchy,
+                                                sizeof(ActorAnimationHierarchyLayout64)) &&
+                                SafeReadMemory(&hierarchyLayout, previousApplied.hierarchy,
+                                               sizeof(hierarchyLayout))) {
+                                hierarchyTotalTime = hierarchyLayout.totalTime;
+                            }
+
+                            if (!item.loop && hierarchyTotalTime > 0.0f &&
+                                playback.currentTime >= hierarchyTotalTime - 0.05f &&
+                                !previousApplied.playbackFinishedLogged) {
+                                previousApplied.playbackFinishedLogged = true;
+                                WriteLog("ACTOR_ANIM_PLAYBACK finished assoc=%p time=%.4f total=%.4f "
+                                         "blend=%.4f flags=0x%x (S%d:#%llu).",
+                                         previousApplied.association, playback.currentTime,
+                                         hierarchyTotalTime, playback.blendAmount,
+                                         static_cast<unsigned>(playback.flags), item.key.ownerSlot,
+                                         static_cast<unsigned long long>(item.key.uid));
+                            } else if (playback.blendAmount <= 0.001f &&
+                                       !previousApplied.playbackFadeLogged) {
+                                previousApplied.playbackFadeLogged = true;
+                                WriteLog("ACTOR_ANIM_PLAYBACK zero-blend assoc=%p time=%.4f "
+                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x "
+                                         "(S%d:#%llu).",
+                                         previousApplied.association, playback.currentTime,
+                                         playback.blendAmount, playback.blendDelta, playback.speed,
+                                         static_cast<unsigned>(playback.flags), item.key.ownerSlot,
+                                         static_cast<unsigned long long>(item.key.uid));
+                            } else if (item.loop &&
+                                       auditFrame - previousApplied.lastProgressFrame >= 90 &&
+                                       !previousApplied.playbackStallLogged) {
+                                previousApplied.playbackStallLogged = true;
+                                WriteLog("ACTOR_ANIM_PLAYBACK stalled assoc=%p time=%.4f "
+                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x "
+                                         "lastProgressFrame=%llu frame=%llu (S%d:#%llu).",
+                                         previousApplied.association, playback.currentTime,
+                                         playback.blendAmount, playback.blendDelta, playback.speed,
+                                         static_cast<unsigned>(playback.flags),
+                                         static_cast<unsigned long long>(previousApplied.lastProgressFrame),
+                                         static_cast<unsigned long long>(auditFrame),
+                                         item.key.ownerSlot,
+                                         static_cast<unsigned long long>(item.key.uid));
+                            } else if (auditFrame % 120 == 0) {
+                                WriteLog("ACTOR_ANIM_PLAYBACK tick assoc=%p time=%.4f total=%.4f "
+                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x loop=%d "
+                                         "(S%d:#%llu).",
+                                         previousApplied.association, playback.currentTime,
+                                         hierarchyTotalTime, playback.blendAmount,
+                                         playback.blendDelta, playback.speed,
+                                         static_cast<unsigned>(playback.flags), item.loop ? 1 : 0,
+                                         item.key.ownerSlot,
+                                         static_cast<unsigned long long>(item.key.uid));
+                            }
+                        }
+                    }
+                }
             }
+            g_appliedActorAnimations[item.key] = previousApplied;
+
+            if (!item.loop) continue;
+            if (associationStillLinked) continue;
             g_appliedActorAnimations.erase(item.key);
             hasPreviousApplied = false;
             wasAlreadyApplied = false;
@@ -3092,45 +3193,43 @@ static void ApplyPendingActorAnimations() {
                 loggedBuiltInPedBlock = true;
             }
         } else if (!animationBlockLoaded) {
-            // Prefer the engine's archive lookup. Only fall back to the raw
-            // streaming-info mirror when this symbol is unavailable.
-            const bool hasArchiveEntry = g_isObjectInCdImage
+            // Mirror CAnimManager::StreamAnimBlock: request the IFP model even
+            // when IsObjectInCdImage/raw CStreamingInfo report no archive entry.
+            // Those metadata mirrors are diagnostic only on this Android build;
+            // using them as a hard gate leaves non-ped blocks permanently unloaded.
+            const bool archiveReported = g_isObjectInCdImage
                 ? g_isObjectInCdImage(animationModelId)
                 : (rawAnimationInfo && rawAnimationInfo->cdSize != 0);
-            if (hasArchiveEntry && g_requestModel) {
-                const bool firstRequest =
-                    g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
-                    g_requestedActorAnimationBlocks.end();
+            if (g_requestModel) {
+                const auto requestLog = g_requestedActorAnimationBlocks.find(animationBlockIndex);
+                const bool firstRequest = requestLog == g_requestedActorAnimationBlocks.end();
+                const bool reportRequest = firstRequest ||
+                    auditFrame - requestLog->second >= 120;
                 g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
-                g_requestedActorAnimationBlocks[animationBlockIndex] = true;
-                if (firstRequest) {
-                    WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d "
-                             "blockLoaded=%d blockStateKnown=%d cdImage=%d rawStatus=%d rawCdSize=%u flags=0x%x.",
+                if (reportRequest) {
+                    g_requestedActorAnimationBlocks[animationBlockIndex] = auditFrame;
+                    WriteLog("ACTOR_ANIM_BLOCK request-submitted group=%d blockName=%s block=%d model=%d "
+                             "loaded=%d stateKnown=%d archiveReported=%d rawStatus=%d rawCdSize=%u "
+                             "flags=0x%x frame=%llu.",
                              groupId, animationBlockName, animationBlockIndex, animationModelId,
                              static_cast<int>(animationBlockLoaded),
                              static_cast<int>(animationBlockStateKnown),
-                             static_cast<int>(hasArchiveEntry),
+                             static_cast<int>(archiveReported),
                              rawAnimationInfo ? static_cast<int>(rawAnimationInfo->status) : -1,
                              rawAnimationInfo ? rawAnimationInfo->cdSize : 0u,
-                             kAnimationStreamingRequestFlags);
+                             kAnimationStreamingRequestFlags,
+                             static_cast<unsigned long long>(auditFrame));
                 }
             } else if (!issueAlreadyReported) {
-                WriteLog("WARN: actor animation IFP unavailable group=%d blockName=%s block=%d model=%d "
-                         "blockLoaded=%d blockStateKnown=%d cdImage=%d isObjectInCdImageApi=%p "
-                         "getAnimationBlockApi=%p rawTable=%p rawStatus=%d rawCdSize=%u (S%d:#%llu).",
+                WriteLog("WARN: actor animation streaming API unavailable; cannot request IFP "
+                         "group=%d blockName=%s block=%d model=%d (S%d:#%llu).",
                          groupId, animationBlockName, animationBlockIndex, animationModelId,
-                         static_cast<int>(animationBlockLoaded),
-                         static_cast<int>(animationBlockStateKnown),
-                         static_cast<int>(hasArchiveEntry),
-                         reinterpret_cast<void*>(g_isObjectInCdImage),
-                         reinterpret_cast<void*>(g_getAnimationBlock),
-                         const_cast<void*>(static_cast<const void*>(g_streamingInfoArray)),
-                         rawAnimationInfo ? static_cast<int>(rawAnimationInfo->status) : -1,
-                         rawAnimationInfo ? rawAnimationInfo->cdSize : 0u,
                          item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
                 g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
+            // CGame::Process runs streaming work on the next tick. Wait until
+            // CAnimBlock::loaded is set before resolving a hierarchy by name.
             continue;
         } else if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
             WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d loaded=%d refs=%d.",
