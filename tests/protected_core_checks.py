@@ -410,6 +410,32 @@ def main() -> int:
     if "g_updateRwMatrix" in source:
         raise AssertionError("inline CEntity::UpdateRwMatrix must not be resolved as an exported symbol")
 
+    logger = extract_braced_block(source, "static void WriteLog(")
+    require_tokens(logger, "session log continues appending within one run", (
+        'std::fopen(g_logPath.c_str(), "a")',
+        'std::fprintf(f, "[%s] %s\\n", ts, msg)',
+        "std::fclose(f);",
+    ))
+
+    log_session = extract_braced_block(source, "static bool BeginLogSession()")
+    require_tokens(log_session, "session log resets only once at plugin startup", (
+        "if (g_logSessionStarted) return true;",
+        'std::fopen(g_logPath.c_str(), "w")',
+        "g_logSessionStarted = true;",
+        "=== New GTA SA session ===",
+        "std::fflush(f)",
+        "std::fclose(f)",
+    ))
+
+    log_init = extract_braced_block(source, "static void InitDataDirectories()")
+    require_order(log_init, "start a new log session after root directory is ready", (
+        "if (!EnsureDirTree(root, &error))",
+        'g_logPath = root + "/DamzMapEditor.log";',
+        "BeginLogSession()",
+        'const std::array<std::string, 5> directories',
+        'WriteLog("Using Android_unprotected map directory:',
+    ))
+
     print("protected_core_checks: PASS")
     return 0
 
