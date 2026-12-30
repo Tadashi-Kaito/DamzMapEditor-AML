@@ -95,14 +95,14 @@ EXPECTED_CSV = """0,Attractors,Stepsit_in,false
 7,SHOP,SHP_Serve_Start,false
 7,SHOP,SHP_Serve_Idle,true
 7,SHOP,SHP_Serve_Loop,true
-7,SHOP,SHP_Serve_End,true
+7,SHOP,SHP_Serve_End,false
 7,benchpress,gym_bp_geton,false
 7,benchpress,gym_bp_down,false
 7,benchpress,gym_bp_up_A,false
 7,benchpress,gym_bp_up_B,false
 7,benchpress,gym_bp_up_smooth,false
 7,benchpress,gym_bp_getoff,false
-7,benchpress,gym_bp_celebrate,true"""
+7,benchpress,gym_bp_celebrate,false"""
 
 EXPECTED_CATEGORIES = [
     "Duduk",
@@ -207,6 +207,14 @@ def main() -> int:
         for category, library, name in actual
         if category == 7
     }
+    expected_one_shots = {
+        ("SHOP", "SHP_Serve_End"),
+        ("benchpress", "gym_bp_celebrate"),
+    }
+    for library, name in expected_one_shots:
+        key = next((k for k in actual if k[1] == library and k[2] == name), None)
+        if key is None or actual[key]:
+            fail(f"contextual ending animation must be one-shot: {library}:{name}")
     if actual_contextual != contextual:
         fail(
             "context-specific clips must be exactly the 14 ATM/window/shop/benchpress entries"
