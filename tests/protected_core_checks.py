@@ -197,6 +197,19 @@ def main() -> int:
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
+    require_tokens(animations, "built-in ped IFP readiness bypass", (
+        'std::strcmp(animationBlockName, "ped") == 0',
+        "if (isBuiltInPedBlock)",
+        "CAnimManager::LoadAnimFiles()",
+        "using CAnimManager-loaded base ped.ifp.",
+    ))
+    require_order(animations, "base ped IFP bypasses unrelated streaming metadata", (
+        'std::strcmp(animationBlockName, "ped") == 0',
+        "if (isBuiltInPedBlock)",
+        "using CAnimManager-loaded base ped.ifp.",
+        "const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];",
+        "if (animationInfo.status != 1)",
+    ))
     require_tokens(animations, "ApplyPendingActorAnimations", (
         "g_blendActorAnimation",
         "g_addActorAnimation",
