@@ -256,10 +256,6 @@ static std::vector<WorldUndoEntry> g_worldSelectedGroup;
 static WorldUndoEntry g_worldPreviewCandidate {};
 static bool g_worldPreviewCandidateValid = false;
 static uint32_t g_nextWorldRemovalGroupId = 1;
-static void* g_worldSelectedBuilding = nullptr;
-static int32_t g_worldSelectedModelId = -1;
-static uint16_t g_worldSelectedRandomSeed = 0;
-static Vec3 g_worldSelectedPosition {};
 static std::atomic<bool> g_worldPickRequested{false};
 static std::atomic<int32_t> g_worldRequestedModelId{-1};
 static std::atomic<bool> g_worldAddTargetRequested{false};
@@ -918,7 +914,6 @@ static void LoadWorldRemovalRecords() {
     g_worldSelectedGroup.clear();
     g_worldPreviewCandidate = {};
     g_worldPreviewCandidateValid = false;
-    g_worldSelectedBuilding = nullptr;
     g_nextWorldRemovalGroupId = 1;
 
     const std::string path = WorldRemovalFilePath();
@@ -2071,8 +2066,7 @@ static void ProcessWorldEditorCommands() {
         g_worldSelectedGroup.clear();
         g_worldPreviewCandidate = {};
         g_worldPreviewCandidateValid = false;
-        g_worldSelectedBuilding = nullptr;
-        {
+            {
             std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = false;
             g_state.worldTargetModelId = -1;
@@ -2091,7 +2085,6 @@ static void ProcessWorldEditorCommands() {
         if (PickWorldBuilding(requestedModelId, &candidate, &pickError)) {
             g_worldPreviewCandidate = candidate;
             g_worldPreviewCandidateValid = true;
-            g_worldSelectedBuilding = candidate.entity;
             std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = true;
             g_state.worldTargetModelId = candidate.record.modelId;
@@ -2107,8 +2100,7 @@ static void ProcessWorldEditorCommands() {
         } else {
             g_worldPreviewCandidate = {};
             g_worldPreviewCandidateValid = false;
-            g_worldSelectedBuilding = nullptr;
-            std::lock_guard<std::mutex> lock(g_stateMutex);
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = false;
             g_state.worldTargetModelId = -1;
             g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
@@ -2139,8 +2131,7 @@ static void ProcessWorldEditorCommands() {
         if (!valid) {
             g_worldPreviewCandidate = {};
             g_worldPreviewCandidateValid = false;
-            g_worldSelectedBuilding = nullptr;
-            std::lock_guard<std::mutex> lock(g_stateMutex);
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = false;
             g_state.lastStatus =
                 "Target berubah/tidak valid. Tampilkan ulang sebelum menambahkannya.";
@@ -2168,8 +2159,7 @@ static void ProcessWorldEditorCommands() {
                          candidate.record.pos.z, g_worldSelectedGroup.size());
                 g_worldPreviewCandidate = {};
                 g_worldPreviewCandidateValid = false;
-                g_worldSelectedBuilding = nullptr;
-                std::lock_guard<std::mutex> lock(g_stateMutex);
+                            std::lock_guard<std::mutex> lock(g_stateMutex);
                 g_state.worldTargetValid = false;
                 g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
                 g_state.lastStatus = "Bagian ditambahkan. Arahkan kamera ke bagian berikutnya atau hapus grup.";
@@ -2245,8 +2235,7 @@ static void ProcessWorldEditorCommands() {
                         g_worldSelectedGroup.clear();
                         g_worldPreviewCandidate = {};
                         g_worldPreviewCandidateValid = false;
-                        g_worldSelectedBuilding = nullptr;
-                        {
+                                            {
                             std::lock_guard<std::mutex> lock(g_stateMutex);
                             g_state.worldTargetValid = false;
                             g_state.worldTargetModelId = -1;
