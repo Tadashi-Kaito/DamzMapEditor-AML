@@ -2286,13 +2286,24 @@ static void ApplyPendingActorRotations() {
             live->second.type != EntityType::Actor) continue;
 
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
-        // Ask CPlaceable to apply the complete orientation rather than
-        // changing only the RenderWare matrix. The entity's matrix is
-        // allocated on the game thread if it has not been created yet.
+        // AllocateMatrix only attaches a matrix; unlike GetMatrix(), it does
+        // not copy the existing simple-transform position into that matrix.
+        // Preserve the placement before allocating so the first actor rotation
+        // cannot silently move the ped to world origin.
         if (!placeable->matrix && g_allocatePlaceableMatrix) {
+            const float placementX = placeable->transform.x;
+            const float placementY = placeable->transform.y;
+            const float placementZ = placeable->transform.z;
             g_allocatePlaceableMatrix(item.entity);
             placeable = static_cast<PlaceableLayout*>(item.entity);
-            if (!placeable->matrix) {
+            if (placeable->matrix) {
+                placeable->matrix->tx = placementX;
+                placeable->matrix->ty = placementY;
+                placeable->matrix->tz = placementZ;
+                WriteLog("ACTOR_ROTATION matrix allocated; placement transferred from simple transform pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+                         placementX, placementY, placementZ, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+            } else {
                 WriteLog("WARN: actor AllocateMatrix left matrix null (S%d:#%llu).",
                          item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
@@ -2303,9 +2314,18 @@ static void ApplyPendingActorRotations() {
         const float ry = item.rotation.y * kDegToRad;
         const float rz = item.rotation.z * kDegToRad;
         if (g_setPlaceableOrientation) {
+            // CPlaceable::SetOrientation preserves matrix translation internally.
             g_setPlaceableOrientation(item.entity, rx, ry, rz);
         } else if (placeable->matrix && g_matrixSetRotate) {
+            // CMatrix::SetRotate resets its translation to (0,0,0). Mirror
+            // CPlaceable::SetOrientation by restoring the position afterwards.
+            const float tx = placeable->matrix->tx;
+            const float ty = placeable->matrix->ty;
+            const float tz = placeable->matrix->tz;
             g_matrixSetRotate(placeable->matrix, rx, ry, rz);
+            placeable->matrix->tx = tx;
+            placeable->matrix->ty = ty;
+            placeable->matrix->tz = tz;
             placeable->transform.heading = rz;
         } else {
             // Last-resort heading-only path. X/Y cannot be represented without
