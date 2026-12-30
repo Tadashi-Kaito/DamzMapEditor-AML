@@ -651,9 +651,9 @@ def main() -> int:
         raise AssertionError("object-only animation names must not be exposed to actors")
     require_tokens(ui_source, "actor animation category labels are neutral and complete", (
         '"Duduk"', '"Mengobrol"', '"Gerakan"', '"Santai"',
-        '"Gestur"', '"Tarian"', '"Aktivitas"',
-        "category >= 0 && category < 7",
-        "for (int category = 0; category < 7; ++category)",
+        '"Gestur"', '"Tarian"', '"Aktivitas"', '"Kontekstual"',
+        "category >= 0 && category < 8",
+        "for (int category = 0; category < 8; ++category)",
     ))
     require_tokens(ui_source, "actor animation UI callback uses library and name", (
         "preset.library, preset.name,",
