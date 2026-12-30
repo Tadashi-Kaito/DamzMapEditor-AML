@@ -1165,7 +1165,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                     changed = true;
                 }
             }
-        }
 
         if (changed && cb.onTransformChanged) cb.onTransformChanged(*ent);
 

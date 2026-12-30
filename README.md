@@ -13,7 +13,7 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 - Perlindungan slot: spawn dan save hanya aktif untuk mapping yang sudah di-Load. Slot ditandai [L] jika dimuat dan * jika memiliki perubahan belum disimpan. Load ulang/Unload ditolak ketika ada perubahan yang belum disimpan, agar data tidak hilang.
 - Performa: daftar katalog dan entitas mapping memakai clipping/cache; antrean spawn/transform/penghapusan dibatasi dua perintah per game tick. Posisi mapping yang dimuat dipertahankan persis; snap ke tanah hanya diterapkan pada spawn baru dari katalog.
 - Lifecycle UI: status GL dipulihkan setelah render dan renderer ImGui dibuat ulang ketika EGL context game berubah.
-- Entitas: 14.309 objek stock dan 212 kendaraan stock (ID 400-611, termasuk mobil, motor, sepeda, boat, heli, pesawat, kereta, dan trailer). Ped menyimpan metadata ePedType untuk proses spawn.
+- Entitas: 14.309 objek stock dan 212 kendaraan stock (ID 400-611, termasuk mobil, motor, sepeda, boat, heli, pesawat, kereta, dan trailer). Hanya objek dan kendaraan yang didukung; fitur aktor/ped telah dihapus.
 
 Data perangkat utama: `/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/` (fallback: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/`).
 - `maps/` — file JSON hasil mapping, memakai nama yang diberikan saat membuat mapping (contoh `Kota_Bandung.json`).

@@ -1520,7 +1520,7 @@ static void SetupCallbacks() {
         // After confirming a model, Cancel in the transform panel only reverts
         // transform edits; it must keep this confirmed model in the world.
         g_state.backup = { true, selected->key, selected->pos, selected->rot,
-                           selected->scale, selected->axisScale, selected->anim,
+                           selected->scale, selected->axisScale,
                            selected->type, selected->modelId, selected->label,
                            selected->source, wasDirty };
         g_state.transformControlsVisible = true;
