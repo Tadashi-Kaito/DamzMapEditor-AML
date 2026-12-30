@@ -281,15 +281,15 @@ def main() -> int:
         "entity.anim.name.clear();",
         "entity.anim.removeRequested = false;",
     ))
+    if "kAnimationBlendAutoRemoveFlag" in source or "g_setActorAnimationFlag" in source:
+        raise AssertionError("animation freeze-last-frame flag must not be misused as auto-remove")
+
+    rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
     require_tokens(rotations, "animation removal retains placement briefly while fading", (
         "g_actorAnimationRemovalLocks.find(entity.key)",
         "NowMs() < removalLock->second.expiresAtMs",
         "placementPosition = removalLock->second.position",
     ))
-    if "kAnimationBlendAutoRemoveFlag" in source or "g_setActorAnimationFlag" in source:
-        raise AssertionError("animation freeze-last-frame flag must not be misused as auto-remove")
-
-    rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
     require_tokens(rotations, "ApplyPendingActorRotations", (
         "EntityType::Actor",
         "g_allocatePlaceableMatrix",
@@ -299,6 +299,7 @@ def main() -> int:
         "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
         "const bool hasAnimation = entity.anim.dict == \"stock\" && !entity.anim.name.empty();",
+        "bool keepAtMapPlacement = hasAnimation;",
         "placementPosition, keepAtMapPlacement",
         "const auto removalLock = g_actorAnimationRemovalLocks.find(entity.key);",
         "NowMs() < removalLock->second.expiresAtMs",
