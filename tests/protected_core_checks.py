@@ -230,10 +230,24 @@ def main() -> int:
         "g_getNextActorAnimation",
         "g_setActorAnimationBlend",
         "g_setActorAnimationFlag",
+        "if (g_setActorAnimationFlag)",
         "kAnimationBlendAutoRemoveFlag",
         "previousApplied.association",
         "associationExistedBefore",
         "native associations will not be removed",
+        "SetBlend alone is sufficient to fade",
+    ))
+    require_tokens(source, "stock animation group index validation", (
+        "StockActorAnimationCountForGroup",
+        "case 0:  return 191",
+        "case 33: return 10",
+        "case 47: return 5",
+        "case 48: return 16",
+        "case 49: return 4",
+        "case 52: return 29",
+        "case 53: return 3",
+        "RemapLegacyStockActorAnimationId",
+        "animationId >= groupAnimationCount",
     ))
     if "RpAnimBlendClumpRemoveAllAssociations" in source:
         raise AssertionError("animation replacement must not remove all native GTA associations")
@@ -395,6 +409,12 @@ def main() -> int:
     require_tokens(preset_struct, "actor animation presets carry repeat policy", ("bool loop;",))
     preset_array = extract_braced_block(ui_source, "static const ActorAnimationPreset kActorAnimationPresets[]")
     require_tokens(preset_array, "actor animation presets pass repeat policy", ("false}", "true}"))
+    require_tokens(preset_array, "actor animation preset IDs use verified local indices", (
+        '"0:12"', '"0:145"', '"47:0"', '"48:10"', '"49:0"', '"52:0"', '"53:2"', '"33:9"'
+    ))
+    if '"51:' in preset_array or '"50:' in preset_array:
+        raise AssertionError("actor animation catalog must not expose unverified animation groups")
+    require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"'))
     require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
         "preset.name, preset.loop",
     ))
