@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <sys/stat.h>
 #include <sstream>
 
 namespace damz::mapedit {
@@ -87,6 +88,50 @@ bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
     if (!readOkay) return false;
 
     return LoadCatalogText(content);
+}
+
+bool EntityCatalog::LoadSampObjectManifest(const std::string& path,
+                                           const std::string& modelsDirectory,
+                                           const std::string& texturesDirectory) {
+    EntityCatalog parsed;
+    if (!parsed.LoadCustomCatalogFile(path)) return false;
+
+    size_t loaded = 0;
+    for (const CatalogEntry& entry : parsed.All()) {
+        if (entry.type != EntityType::Object || entry.source != "samp_local" ||
+            entry.modelId > -1000 || entry.modelId < -30000 ||
+            entry.baseModelId < 0 || entry.baseModelId >= 20000 ||
+            !IsSafeAssetBasename(entry.dffFile, ".dff") ||
+            !IsSafeAssetBasename(entry.txdFile, ".txd")) {
+            continue;
+        }
+
+        struct stat dffStat {};
+        struct stat txdStat {};
+        const std::string dffPath = modelsDirectory + "/" + entry.dffFile;
+        const std::string txdPath = texturesDirectory + "/" + entry.txdFile;
+        if (::stat(dffPath.c_str(), &dffStat) != 0 ||
+            !S_ISREG(dffStat.st_mode) || dffStat.st_size <= 0 ||
+            ::stat(txdPath.c_str(), &txdStat) != 0 ||
+            !S_ISREG(txdStat.st_mode) || txdStat.st_size <= 0) {
+            continue;
+        }
+
+        const auto existing = std::find_if(entries_.begin(), entries_.end(),
+            [&](const CatalogEntry& current) {
+                return current.type == entry.type &&
+                       current.modelId == entry.modelId &&
+                       current.source == entry.source;
+            });
+        if (existing != entries_.end()) {
+            *existing = entry;
+        } else {
+            entries_.push_back(entry);
+        }
+        ++loaded;
+    }
+
+    return loaded > 0;
 }
 
 bool EntityCatalog::LoadCatalogText(const std::string& content) {
