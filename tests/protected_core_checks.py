@@ -106,7 +106,12 @@ game = extract(MAIN, "static void HookedGameProcess()")
 expect(game, "game tick", ("FlushWorldCommands();", "UpdateSelectionMarker();"))
 absent(game, "game tick", ("ApplyPendingActorRotations", "AuditLiveActors"))
 marker = extract(MAIN, "static void UpdateSelectionMarker()")
-expect(marker, "selection marker", ("kSelectionMarkerId", "g_placeMarkerCone"))
+expect(marker, "selection marker", (
+    "kSelectionMarkerId", "g_placeMarkerCone",
+    "GetEntityPosition(selected->gameEntity)",
+    "g_isObjectPointerValid", "g_isVehiclePointerValid",
+    "static_cast<uint8_t>(1)", "255, 230, 48, 255",
+))
 absent(marker, "selection marker", ("EntityType::Actor",))
 
 callbacks = extract(MAIN, "static void SetupCallbacks()")
