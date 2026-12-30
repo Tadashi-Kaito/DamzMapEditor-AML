@@ -848,8 +848,8 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada model yang cocok. Pilih kategori lain atau atur ulang pencarian.");
         if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
-            state.catalogCategoryFilter[0] = '\\0';
-            state.searchQuery[0] = '\\0';
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
             cache.query.clear();
             cache.category.clear();
