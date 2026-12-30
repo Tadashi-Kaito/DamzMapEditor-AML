@@ -405,11 +405,17 @@ def main() -> int:
     require_tokens(preset_array, "actor animation presets pass repeat policy", ("false}", "true}"))
     require_tokens(preset_array, "actor animation presets use GTA global IDs", (
         '"0:12"', '"0:145"', '"0:147"', '"0:148"', '"0:150"',
-        '"0:135"', '"0:138"', '"0:151"', '"0:168"', '"33:223"'
+        '"0:135"', '"0:138"', '"0:151"', '"0:168"', '"33:223"',
+        '"0:13"', '"0:14"', '"0:153"', '"1:191"', '"1:192"',
+        '"54:311"', '"54:312"', '"54:313"', '"54:314"', '"54:315"', '"54:316"'
     ))
     if '"51:' in preset_array or '"50:' in preset_array:
         raise AssertionError("actor animation catalog must not expose unverified animation groups")
     require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"'))
+    require_tokens(ui_source, "all added animations use the built-in ped animation blocks", (
+        '54, 311', '54, 312', '54, 313', '54, 314', '54, 315', '54, 316',
+        '1, 191', '1, 192', '0, 153', '0, 13', '0, 14'
+    ))
     require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
         "preset.name, preset.loop",
     ))
