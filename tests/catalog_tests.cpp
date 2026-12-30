@@ -1,9 +1,12 @@
 #include "catalog.h"
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 
 using namespace damz::mapedit;
 
@@ -76,6 +79,39 @@ int main() {
           "SA-MP virtual object manifest preserves negative ID, base ID and asset files");
     Check(custom.Filter(1, "-30001").empty() && custom.Filter(1, "-2001").empty(),
           "SA-MP virtual object ID range and asset filenames are validated");
+
+    char sampRootTemplate[] = "/tmp/damz-samp-catalog-XXXXXX";
+    char* sampRootRaw = ::mkdtemp(sampRootTemplate);
+    Check(sampRootRaw != nullptr, "create temporary SA-MP asset directory");
+    const std::string sampRoot = sampRootRaw;
+    const std::string modelsDir = sampRoot + "/models";
+    const std::string texturesDir = sampRoot + "/textures";
+    Check(::mkdir(modelsDir.c_str(), 0775) == 0 &&
+          ::mkdir(texturesDir.c_str(), 0775) == 0,
+          "create temporary SA-MP models and textures folders");
+    {
+        std::ofstream dff(modelsDir + "/wallzzz.dff", std::ios::binary);
+        dff << "dff";
+        std::ofstream txd(texturesDir + "/wallzzz.txd", std::ios::binary);
+        txd << "txd";
+        std::ofstream manifest(sampRoot + "/objects.csv");
+        manifest << "object,-2000,Wall,SA-MP Custom,samp_local,land,wall,wall,19379,wallzzz.dff,wallzzz.txd\\n"
+                 << "object,-2001,Missing,SA-MP Custom,samp_local,land,missing,missing,19379,missing.dff,missing.txd\\n";
+    }
+    EntityCatalog sampManifest;
+    Check(sampManifest.LoadSampObjectManifest(sampRoot + "/objects.csv",
+                                               modelsDir, texturesDir),
+          "load SA-MP manifest when its DFF and TXD assets exist");
+    const auto availableSampObjects = sampManifest.Filter(1, "");
+    Check(availableSampObjects.size() == 1 &&
+          availableSampObjects[0].modelId == -2000,
+          "SA-MP manifest hides rows whose local DFF or TXD file is missing");
+    ::unlink((modelsDir + "/wallzzz.dff").c_str());
+    ::unlink((texturesDir + "/wallzzz.txd").c_str());
+    ::unlink((sampRoot + "/objects.csv").c_str());
+    ::rmdir(modelsDir.c_str());
+    ::rmdir(texturesDir.c_str());
+    ::rmdir(sampRoot.c_str());
 
     std::cout << "catalog_tests: PASS\n";
     return 0;
