@@ -107,25 +107,6 @@ struct WorldUndoGroup {
     std::vector<WorldUndoEntry> entries;
 };
 
-struct BuildingPoolEntityLayout {
-    EntityPrefixLayout prefix;
-    void* references = nullptr;
-    void* streamingLink = nullptr;
-    uint16_t scanCode = 0;
-    uint8_t iplIndex = 0;
-    int8_t areaCode = 0;
-    uint32_t lodPadding = 0;
-    void* lod = nullptr;
-    uint8_t lodChildren = 0;
-    int8_t lodChildrenRendered = 0;
-    uint8_t entityInfo = 0;
-    uint8_t reserved[5] {};
-};
-static_assert(offsetof(BuildingPoolEntityLayout, lod) == 0x50,
-              "Unexpected ARM64 CEntity LOD pointer offset");
-static_assert(sizeof(BuildingPoolEntityLayout) == 0x60,
-              "Unexpected ARM64 CBuilding pool slot size");
-
 struct WorldCommand {
     WorldCmdType cmd = WorldCmdType::Spawn;
     EntityKey key {};
@@ -215,6 +196,25 @@ static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation 
 static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
 static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
+
+struct BuildingPoolEntityLayout {
+    EntityPrefixLayout prefix;
+    void* references = nullptr;
+    void* streamingLink = nullptr;
+    uint16_t scanCode = 0;
+    uint8_t iplIndex = 0;
+    int8_t areaCode = 0;
+    uint32_t lodPadding = 0;
+    void* lod = nullptr;
+    uint8_t lodChildren = 0;
+    int8_t lodChildrenRendered = 0;
+    uint8_t entityInfo = 0;
+    uint8_t reserved[5] {};
+};
+static_assert(offsetof(BuildingPoolEntityLayout, lod) == 0x50,
+              "Unexpected ARM64 CEntity LOD pointer offset");
+static_assert(sizeof(BuildingPoolEntityLayout) == 0x60,
+              "Unexpected ARM64 CBuilding pool slot size");
 static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
