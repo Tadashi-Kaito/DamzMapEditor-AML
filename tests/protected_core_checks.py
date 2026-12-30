@@ -84,11 +84,13 @@ expect(flush, "command queue and preview guard", (
     "EnqueueWorldCommand(c)", "kModelStreamTimeoutFrames",
 ))
 expect(flush, "object spawn", (
-    "g_cobjectCreate(c.modelId, true)", "g_worldAdd(gameEnt)",
+    "GetEngineModelId(c)", "g_cobjectCreate(engineModelId, true)",
+    "EnsureSampModelTemplate(c)", "CreateSampAtomicInstance(c.modelId",
+    "g_worldAdd(gameEnt)",
     "CreateRwObject", "kEntityVisibleMask", "kEntityBackfaceCulledMask",
 ))
 expect(flush, "vehicle spawn", (
-    "g_createCarForScript(c.modelId, spawnPos, 0)",
+    "g_createCarForScript(engineModelId, spawnPos, 0)",
     "GetEntityPosition(gameEnt)", "isVehicle",
 ))
 ordered(flush, "replacement is created before old entity is removed", (
@@ -110,6 +112,7 @@ expect(marker, "selection marker", (
     "kSelectionMarkerId", "g_placeMarkerCone",
     "GetEntityPosition(selected->gameEntity)",
     "g_isObjectPointerValid", "g_isVehiclePointerValid",
+    "markerEngineModelId", "actualModelId == markerEngineModelId",
     "static_cast<uint8_t>(1)", "255, 230, 48, 255",
 ))
 absent(marker, "selection marker", ("EntityType::Actor",))
