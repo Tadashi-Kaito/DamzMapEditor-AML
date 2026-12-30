@@ -2908,6 +2908,18 @@ static void ApplyPendingActorAnimations() {
         int32_t animationId = -1;
         std::string animationBlockStorage;
         if (legacyStockKey) {
+            // This legacy preset previously made preview actors enter a skinned-frame
+            // crash path on the tested Android build. Keep reading other old keys,
+            // but refuse this known unstable clip even when it is present in a saved map.
+            if (item.encoded == "0:153") {
+                if (!issueAlreadyReported) {
+                    WriteLog("WARN: rejected legacy actor animation key 0:153 (known unstable clip) (S%d:#%llu).",
+                             item.key.ownerSlot,
+                             static_cast<unsigned long long>(item.key.uid));
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
+            }
             if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
                 groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 2500) {
                 if (!issueAlreadyReported) {
