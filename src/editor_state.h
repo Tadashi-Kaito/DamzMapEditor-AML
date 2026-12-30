@@ -170,6 +170,7 @@ struct EditorState {
     int32_t worldTargetModelId = -1;
     Vec3 worldTargetPos {};
     size_t worldRemovedCount = 0;
+    size_t worldTargetGroupCount = 0;
     bool worldRemovalReady = false;
 
     // Selection & transform focus mode
