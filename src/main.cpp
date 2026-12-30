@@ -2348,7 +2348,8 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
         static bool loggedMissingFadeApi = false;
         if (!loggedMissingFadeApi) {
             WriteLog("WARN: safe actor-animation fade unavailable "
-                     "(first=%p next=%p setBlend=%p); previous editor animation cannot be faded.",
+                     "(first=%p next=%p setBlend=%p); previous editor animation cannot be faded; "
+                     "native associations will not be removed.",
                      reinterpret_cast<void*>(g_getFirstActorAnimation),
                      reinterpret_cast<void*>(g_getNextActorAnimation),
                      reinterpret_cast<void*>(g_setActorAnimationBlend));
