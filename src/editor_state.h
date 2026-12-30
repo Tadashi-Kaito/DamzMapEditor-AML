@@ -19,6 +19,7 @@ enum class UiMode {
 enum class RailTab {
     Maps = 0,
     Catalog,
+    World,
     Edit
 };
 
@@ -163,6 +164,13 @@ struct EditorState {
     int32_t selectedCatalogIndex = -1; // catalog choice in the main catalog list
     int32_t pendingCatalogIndex = -1;  // temporary model candidate in the dedicated picker
     bool modelWorldSpawned = false;    // selected entity has been queued/created in the game world
+
+    // World Editor only targets stock static CBuilding map entities.
+    bool worldTargetValid = false;
+    int32_t worldTargetModelId = -1;
+    Vec3 worldTargetPos {};
+    size_t worldRemovedCount = 0;
+    bool worldRemovalReady = false
 
     // Selection & transform focus mode
     bool hasSelection = false;
