@@ -245,7 +245,6 @@ static Vec3 g_worldSelectedPosition {};
 static void* g_worldUndoBuilding = nullptr;
 static int32_t g_worldUndoModelId = -1;
 static uint16_t g_worldUndoRandomSeed = 0;
-static Vec3 g_worldUndoPosition {};
 static std::atomic<bool> g_worldPickRequested{false};
 static std::atomic<bool> g_worldDeleteRequested{false};
 static std::atomic<bool> g_worldUndoRequested{false};
@@ -920,7 +919,8 @@ static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
     if (!outModelId || !outRandomSeed || !outPosition || !outEntity ||
         !g_findPlayerPed || !g_findPlayerCoors || !g_theCamera ||
         !g_find3rdPersonCamTargetVector || !g_processLineOfSight ||
-        !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove) return false;
+        !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove ||
+        !g_origWorldAdd || !g_worldAdd) return false;
     void* player = g_findPlayerPed(-1);
     if (!player) return false;
     const Vec3 playerPos = g_findPlayerCoors(-1);
@@ -2026,7 +2026,6 @@ static void ProcessWorldEditorCommands() {
                     g_worldUndoBuilding = entity;
                     g_worldUndoModelId = g_worldSelectedModelId;
                     g_worldUndoRandomSeed = g_worldSelectedRandomSeed;
-                    g_worldUndoPosition = g_worldSelectedPosition;
                     WriteLog("World Editor removed building model=%d at %.2f,%.2f,%.2f (records=%zu).",
                              record.modelId, record.pos.x, record.pos.y, record.pos.z,
                              g_worldRemovalRecords.size());
