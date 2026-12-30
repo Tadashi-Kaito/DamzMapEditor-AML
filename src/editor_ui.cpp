@@ -57,43 +57,95 @@ struct ActorAnimationPreset {
 };
 
 static const char* ActorAnimationCategoryName(int category) {
-    static const char* names[] = { "Duduk", "Mengobrol", "Menari", "Santai", "Gestur", "Bertarung" };
+    static const char* names[] = { "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Bertarung" };
     return (category >= 0 && category < 6) ? names[category] : names[0];
 }
 
+// AnimationId is a local index inside its AssocGroupId, not a global clip number.
+// Keep this catalog limited to verified, non-combat idle/social/gesture choices;
+// the actor animation runtime validates the per-group index before calling GTA.
 static const ActorAnimationPreset kActorAnimationPresets[] = {
-    {0, "Duduk - mulai duduk", 0, 148, "stock", "0:148", false},
+    // Duduk: built-in ped poses plus safe ambient sitting variants.
+    {0, "Mulai duduk", 0, 148, "stock", "0:148", false},
     {0, "Duduk santai", 0, 150, "stock", "0:150", true},
     {0, "Bangun dari duduk", 0, 149, "stock", "0:149", false},
-    {0, "Duduk di kursi (varian)", 53, 310, "stock", "53:310", true},
-    {1, "Mengobrol biasa", 0, 12, "stock", "0:12", true},
+    {0, "Duduk di undakan - mulai", 53, 0, "stock", "53:0", false},
+    {0, "Duduk di undakan - pose", 53, 2, "stock", "53:2", true},
+    {0, "Bangun dari undakan", 53, 1, "stock", "53:1", false},
+    {0, "Duduk di pantai (pria)", 47, 0, "stock", "47:0", true},
+    {0, "Duduk di pantai (wanita)", 47, 2, "stock", "47:2", true},
+    {0, "Duduk menunggu", 47, 4, "stock", "47:4", true},
+    {0, "Pose duduk pantai A", 48, 10, "stock", "48:10", true},
+    {0, "Pose duduk pantai B", 48, 11, "stock", "48:11", true},
+    {0, "Pose duduk pantai C", 48, 12, "stock", "48:12", true},
+    {0, "Pose duduk pantai wanita A", 48, 13, "stock", "48:13", true},
+    {0, "Pose duduk pantai wanita B", 48, 14, "stock", "48:14", true},
+    {0, "Pose duduk pantai wanita C", 48, 15, "stock", "48:15", true},
+
+    // Mengobrol: idle talk, phone transitions, and ambient conversation gestures.
+    {1, "Mengobrol santai", 0, 12, "stock", "0:12", true},
+    {1, "Mulai menelepon", 0, 145, "stock", "0:145", false},
     {1, "Berbicara lewat telepon", 0, 147, "stock", "0:147", true},
-    {1, "Obrolan geng A", 52, 279, "stock", "52:279", true},
-    {1, "Obrolan geng B", 52, 280, "stock", "52:280", true},
-    {1, "Obrolan geng C", 52, 281, "stock", "52:281", true},
-    {1, "Obrolan geng D", 52, 282, "stock", "52:282", true},
-    {2, "Menari A", 51, 272, "stock", "51:272", true},
-    {2, "Menari B", 51, 273, "stock", "51:273", true},
-    {2, "Menari C", 51, 274, "stock", "51:274", true},
-    {2, "Menari D", 51, 275, "stock", "51:275", true},
-    {2, "Menari E", 51, 276, "stock", "51:276", true},
-    {2, "Menari F", 51, 277, "stock", "51:277", true},
-    {2, "Menari G", 51, 278, "stock", "51:278", true},
-    {3, "Berbaring di pantai (pria)", 47, 239, "stock", "47:239", true},
-    {3, "Berbaring di pantai (wanita)", 47, 241, "stock", "47:241", true},
-    {3, "Berjemur santai A", 48, 254, "stock", "48:254", true},
-    {3, "Berjemur santai B", 48, 255, "stock", "48:255", true},
-    {3, "Gaya santai A", 49, 261, "stock", "49:261", true},
-    {3, "Gaya santai B", 49, 262, "stock", "49:262", true},
-    {4, "Bersulang / memberi salam", 52, 289, "stock", "52:289", true},
-    {4, "Salam geng B", 52, 290, "stock", "52:290", true},
-    {4, "Merokok", 52, 300, "stock", "52:300", true},
-    {4, "Minum", 52, 299, "stock", "52:299", true},
-    {4, "Sorakan massa", 50, 267, "stock", "50:267", true},
-    {5, "Serangan tangan A", 33, 214, "stock", "33:214", false},
-    {5, "Serangan tangan B", 33, 215, "stock", "33:215", false},
-    {5, "Serangan tangan C", 33, 216, "stock", "33:216", false},
-    {5, "Sikap bertarung", 33, 223, "stock", "33:223", true},
+    {1, "Selesai menelepon", 0, 146, "stock", "0:146", false},
+    {1, "Obrolan santai A", 52, 0, "stock", "52:0", true},
+    {1, "Obrolan santai B", 52, 1, "stock", "52:1", true},
+    {1, "Obrolan santai C", 52, 2, "stock", "52:2", true},
+    {1, "Obrolan santai D", 52, 3, "stock", "52:3", true},
+    {1, "Obrolan santai E", 52, 4, "stock", "52:4", true},
+    {1, "Obrolan santai F", 52, 5, "stock", "52:5", true},
+    {1, "Obrolan santai G", 52, 6, "stock", "52:6", true},
+    {1, "Obrolan santai H", 52, 7, "stock", "52:7", true},
+
+    // Gerakan: short built-in movements and relaxed stretch/idles.
+    {2, "Menggaruk kepala", 0, 135, "stock", "0:135", false},
+    {2, "Berputar 180 derajat", 0, 136, "stock", "0:136", false},
+    {2, "Berbelok kiri", 0, 137, "stock", "0:137", false},
+    {2, "Berbelok kanan", 0, 138, "stock", "0:138", false},
+    {2, "Peregangan badan", 49, 0, "stock", "49:0", true},
+    {2, "Melihat waktu", 49, 1, "stock", "49:1", true},
+    {2, "Gerakan bahu", 49, 2, "stock", "49:2", true},
+    {2, "Peregangan kaki", 49, 3, "stock", "49:3", true},
+
+    // Santai: stable standing, tired, lying, and leaning poses.
+    {3, "Berdiri santai", 0, 3, "stock", "0:3", true},
+    {3, "Berdiri kelelahan", 0, 10, "stock", "0:10", true},
+    {3, "Berbaring santai", 47, 1, "stock", "47:1", true},
+    {3, "Mulai berbaring", 48, 1, "stock", "48:1", false},
+    {3, "Selesai berbaring", 48, 6, "stock", "48:6", false},
+    {3, "Mulai bersandar", 52, 24, "stock", "52:24", false},
+    {3, "Bersandar santai", 52, 25, "stock", "52:25", true},
+    {3, "Selesai bersandar", 52, 26, "stock", "52:26", false},
+
+    // Gestur and facial expressions. One-shot gestures are not reasserted each tick.
+    {4, "Menggunakan ATM", 0, 151, "stock", "0:151", false},
+    {4, "Ekspresi terkejut A", 0, 154, "stock", "0:154", true},
+    {4, "Ekspresi terkejut B", 0, 155, "stock", "0:155", true},
+    {4, "Ekspresi penasaran", 0, 156, "stock", "0:156", true},
+    {4, "Ekspresi tegang A", 0, 157, "stock", "0:157", true},
+    {4, "Ekspresi tegang B", 0, 158, "stock", "0:158", true},
+    {4, "Ekspresi tegang C", 0, 159, "stock", "0:159", true},
+    {4, "Ekspresi berbicara", 0, 160, "stock", "0:160", true},
+    {4, "Ekspresi mulut", 0, 161, "stock", "0:161", true},
+    {4, "Gestur tangan", 0, 162, "stock", "0:162", false},
+    {4, "Gestur tangan (varian)", 0, 163, "stock", "0:163", false},
+    {4, "Akhiri obrolan A", 0, 166, "stock", "0:166", false},
+    {4, "Akhiri obrolan B", 0, 167, "stock", "0:167", false},
+    {4, "Akhiri obrolan C", 0, 168, "stock", "0:168", false},
+    {4, "Jabat tangan A", 52, 10, "stock", "52:10", false},
+    {4, "Jabat tangan B", 52, 11, "stock", "52:11", false},
+    {4, "Jabat tangan C", 52, 12, "stock", "52:12", false},
+    {4, "Jabat tangan D", 52, 13, "stock", "52:13", false},
+    {4, "Jabat tangan E", 52, 14, "stock", "52:14", false},
+    {4, "Jabat tangan F", 52, 15, "stock", "52:15", false},
+    {4, "Jabat tangan G", 52, 16, "stock", "52:16", false},
+    {4, "Salaman varian A", 52, 17, "stock", "52:17", false},
+    {4, "Salaman varian B", 52, 18, "stock", "52:18", false},
+    {4, "Salaman varian C", 52, 19, "stock", "52:19", false},
+    {4, "Undangan - setuju", 52, 27, "stock", "52:27", false},
+    {4, "Undangan - menolak", 52, 28, "stock", "52:28", false},
+
+    // Keep the requested fighting idle pose; do not mix it with a previous pose.
+    {5, "Pose bertarung", 33, 9, "stock", "33:9", true},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
