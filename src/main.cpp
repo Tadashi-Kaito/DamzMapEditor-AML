@@ -1823,6 +1823,10 @@ static void SetupCallbacks() {
                     WorldCommand spawn { WorldCmdType::Spawn, entity.key, entity.type,
                                          entity.modelId, entity.pos, entity.rot, entity.scale };
                     spawn.axisScale = entity.axisScale;
+                    spawn.source = entity.source;
+                    spawn.baseModelId = entity.baseModelId;
+                    spawn.dffFile = entity.dffFile;
+                    spawn.txdFile = entity.txdFile;
                     EnqueueWorldCommand(spawn);
                 }
             }
@@ -1946,6 +1950,9 @@ static void SetupCallbacks() {
         ent.modelId = entry.modelId;
         ent.label = entry.name;
         ent.source = entry.source;
+        ent.baseModelId = entry.baseModelId;
+        ent.dffFile = entry.dffFile;
+        ent.txdFile = entry.txdFile;
         ent.pos = spawnPos;
         ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
@@ -1961,12 +1968,19 @@ static void SetupCallbacks() {
         g_state.modelWorldSpawned = true; // preview spawn is queued below
         g_state.transformControlsVisible = false;
         g_state.selectedCatalogIndex = -1;
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale,
+                           ent.axisScale, ent.type, ent.modelId, ent.label,
+                           ent.source, wasDirty, ent.baseModelId, ent.dffFile,
+                           ent.txdFile };
 
         WorldCommand preview { WorldCmdType::Spawn, ent.key, ent.type,
                                ent.modelId, ent.pos, ent.rot, ent.scale };
         preview.snapToGround = true;
         preview.axisScale = ent.axisScale;
+        preview.source = ent.source;
+        preview.baseModelId = ent.baseModelId;
+        preview.dffFile = ent.dffFile;
+        preview.txdFile = ent.txdFile;
         preview.generation = ent.worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
@@ -2014,6 +2028,9 @@ static void SetupCallbacks() {
         selected->modelId = entry.modelId;
         selected->label = entry.name;
         selected->source = entry.source;
+        selected->baseModelId = entry.baseModelId;
+        selected->dffFile = entry.dffFile;
+        selected->txdFile = entry.txdFile;
         ++selected->worldSpawnGeneration;
         if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
         WorldCommand preview { WorldCmdType::Spawn, selected->key,
@@ -2023,6 +2040,10 @@ static void SetupCallbacks() {
         // ground snapping enabled for the newest candidate in the queue.
         preview.snapToGround = (selected->gameEntity == nullptr);
         preview.axisScale = selected->axisScale;
+        preview.source = selected->source;
+        preview.baseModelId = selected->baseModelId;
+        preview.dffFile = selected->dffFile;
+        preview.txdFile = selected->txdFile;
         preview.generation = selected->worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
@@ -2044,8 +2065,11 @@ static void SetupCallbacks() {
 
         const CatalogEntry chosen =
             g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
+        const int32_t chosenEngineModelId =
+            chosen.source == "samp_local" && chosen.modelId < 0
+                ? chosen.baseModelId : chosen.modelId;
         if (!selected->gameEntity || selected->liveType != chosen.type ||
-            selected->liveModelId != chosen.modelId) {
+            selected->liveModelId != chosenEngineModelId) {
             g_state.lastStatus = "Preview model belum berhasil dimuat. Tunggu sampai aktor/model berubah, lalu tekan Pilih lagi.";
             WriteLog("Picker confirm blocked: requested type=%d model=%d, live type=%d model=%d ptr=%p (S%d:#%llu).",
                      static_cast<int>(chosen.type), chosen.modelId,
@@ -2056,7 +2080,10 @@ static void SetupCallbacks() {
         }
         const bool modelChanged = selected->type != chosen.type ||
                                   selected->modelId != chosen.modelId ||
-                                  selected->source != chosen.source;
+                                  selected->source != chosen.source ||
+                                  selected->baseModelId != chosen.baseModelId ||
+                                  selected->dffFile != chosen.dffFile ||
+                                  selected->txdFile != chosen.txdFile;
         const bool wasDirty = g_state.backup.valid
             ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
@@ -2065,6 +2092,9 @@ static void SetupCallbacks() {
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
             selected->source = chosen.source;
+            selected->baseModelId = chosen.baseModelId;
+            selected->dffFile = chosen.dffFile;
+            selected->txdFile = chosen.txdFile;
         }
 
         if (!g_state.modelWorldSpawned || modelChanged) {
@@ -2077,6 +2107,10 @@ static void SetupCallbacks() {
             }
             preview.snapToGround = (selected->gameEntity == nullptr);
             preview.axisScale = selected->axisScale;
+            preview.source = selected->source;
+            preview.baseModelId = selected->baseModelId;
+            preview.dffFile = selected->dffFile;
+            preview.txdFile = selected->txdFile;
             preview.generation = selected->worldSpawnGeneration;
             EnqueueWorldCommand(preview);
         }
@@ -2088,7 +2122,8 @@ static void SetupCallbacks() {
         g_state.backup = { true, selected->key, selected->pos, selected->rot,
                            selected->scale, selected->axisScale,
                            selected->type, selected->modelId, selected->label,
-                           selected->source, wasDirty };
+                           selected->source, wasDirty, selected->baseModelId,
+                           selected->dffFile, selected->txdFile };
         g_state.transformControlsVisible = true;
         g_state.lastStatus = "Model dipasang: " + selected->label +
                              ". Atur posisi dan ukuran objek.";
@@ -2328,8 +2363,7 @@ static void DrawSelectionScreenMarker(float displayW, float displayH) {
                 // The preview's cached position is refreshed from the live
                 // CEntity after spawn and on every transform update.
                 worldPos = selected->pos;
-                modelId = selected->liveModelId >= 0
-                    ? selected->liveModelId : selected->modelId;
+                modelId = selected->modelId; // show SA-MP virtual IDs, not the stock collision base
                 const float modelHeight =
                     std::max(0.1f, selected->axisScale.z) *
                     std::max(0.1f, selected->scale);
@@ -2434,6 +2468,8 @@ static void UpdateSelectionMarker() {
                 markerEntityType = selected->type;
                 markerModelId = selected->liveModelId >= 0
                     ? selected->liveModelId : selected->modelId;
+                if (selected->source == "samp_local" && selected->modelId < 0)
+                    markerModelId = selected->modelId;
                 livePointer = selected->gameEntity != nullptr;
 
                 if (livePointer) {
