@@ -2840,6 +2840,10 @@ ON_MOD_LOAD() {
         g_theCamera = reinterpret_cast<void*>(aml->GetSym(gameLib, "TheCamera"));
         g_ignoreEntity = reinterpret_cast<void**>(
             aml->GetSym(gameLib, "_ZN6CWorld13pIgnoreEntityE"));
+        g_getBuildingPool = reinterpret_cast<GetBuildingPoolFn>(
+            aml->GetSym(gameLib, "_Z15GetBuildingPoolv"));
+        g_getEntityColModel = reinterpret_cast<GetEntityColModelFn>(
+            aml->GetSym(gameLib, "_ZNK7CEntity10GetColModelEv"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
@@ -2883,11 +2887,13 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_setPlaceableOrientation),
                  reinterpret_cast<void*>(g_allocatePlaceableMatrix),
                  reinterpret_cast<void*>(g_updateRwFrame));
-        WriteLog("World Editor symbols: buildingValid=%p cameraVector=%p lineOfSight=%p camera=%p ignoreEntity=%p.",
+        WriteLog("World Editor symbols: buildingValid=%p cameraVector=%p lineOfSight=%p camera=%p ignoreEntity=%p buildingPool=%p entityColModel=%p.",
                  reinterpret_cast<void*>(g_isBuildingPointerValid),
                  reinterpret_cast<void*>(g_find3rdPersonCamTargetVector),
                  reinterpret_cast<void*>(g_processLineOfSight), g_theCamera,
-                 reinterpret_cast<void*>(g_ignoreEntity));
+                 reinterpret_cast<void*>(g_ignoreEntity),
+                 reinterpret_cast<void*>(g_getBuildingPool),
+                 reinterpret_cast<void*>(g_getEntityColModel));
 
         const uintptr_t worldAddAddr = aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity");
         if (worldAddAddr && g_isBuildingPointerValid) {
