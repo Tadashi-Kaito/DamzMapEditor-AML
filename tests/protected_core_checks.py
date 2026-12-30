@@ -269,6 +269,19 @@ def main() -> int:
         "placeable->matrix->tx = positionBeforeOrientation.x;",
         "CMatrix::SetRotate resets its translation",
     ))
+    require_tokens(rotations, "actor rotation is applied only when the requested angle changes", (
+        "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
+        "const bool unchangedRotation =",
+        "lastAppliedRotation->second.entity == item.entity",
+        "if (unchangedRotation) continue;",
+    ))
+    require_order(rotations, "unchanged actor rotation is skipped before touching the actor matrix", (
+        "if (live == g_liveEntities.end() || live->second.ptr != item.entity",
+        "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
+        "if (unchangedRotation) continue;",
+        "auto* placeable = static_cast<PlaceableLayout*>(item.entity);",
+    ))
+
     require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
         "const bool yawOnlySimpleTransform",
         "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
