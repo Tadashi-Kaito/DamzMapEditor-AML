@@ -1294,7 +1294,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 const ActorAnimationPreset* activePreset = nullptr;
                 if (animationActive) {
                     for (const ActorAnimationPreset& preset : kActorAnimationPresets) {
-                        if (ent->anim.dict == preset.dict && ent->anim.name == preset.name) {
+                        if (ent->anim.dict == preset.library && ent->anim.name == preset.name) {
                             activePreset = &preset;
                             break;
                         }
