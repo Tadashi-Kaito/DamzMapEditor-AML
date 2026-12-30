@@ -247,6 +247,8 @@ def main() -> int:
         "hasActorAnimation",
         "!entity.anim.dict.empty()",
         "item.library == \"stock\"",
+        'item.encoded == "0:153"',
+        "rejected legacy actor animation key 0:153",
         "g_getActorAnimationAssociationByName",
         "ActorAnimationStaticAssociationLayout64",
         "item.removeRequested",
