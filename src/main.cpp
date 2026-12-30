@@ -1313,6 +1313,18 @@ static bool EnsureSampModelTemplate(const WorldCommand& command) {
         return false;
     }
 
+    const bool hasStockBaseObject = std::any_of(
+        g_catalog.All().begin(), g_catalog.All().end(),
+        [&](const CatalogEntry& entry) {
+            return entry.type == EntityType::Object &&
+                   entry.source == "sa_stock" &&
+                   entry.modelId == command.baseModelId;
+        });
+    if (!hasStockBaseObject) {
+        WriteLog("SA-MP base model %d is not a known stock object model.", command.baseModelId);
+        return false;
+    }
+
     const auto cached = g_sampModelAssets.find(command.modelId);
     if (cached != g_sampModelAssets.end()) return true;
     constexpr size_t kMaxCachedSampModels = 24;
@@ -2451,7 +2463,8 @@ static void UpdateSelectionMarker() {
     bool selectedFound = false;
     bool livePointer = false;
     bool liveValid = false;
-    int32_t markerModelId = -1;
+    int32_t markerModelId = -1; // displayed model ID (virtual ID for SA-MP)
+    int32_t markerEngineModelId = -1; // actual CEntity model index (stock base for SA-MP)
     EntityType markerEntityType = EntityType::Object;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
@@ -2466,10 +2479,9 @@ static void UpdateSelectionMarker() {
             if (selected != g_state.entities.end()) {
                 selectedFound = true;
                 markerEntityType = selected->type;
-                markerModelId = selected->liveModelId >= 0
+                markerModelId = selected->modelId;
+                markerEngineModelId = selected->liveModelId >= 0
                     ? selected->liveModelId : selected->modelId;
-                if (selected->source == "samp_local" && selected->modelId < 0)
-                    markerModelId = selected->modelId;
                 livePointer = selected->gameEntity != nullptr;
 
                 if (livePointer) {
@@ -2484,7 +2496,7 @@ static void UpdateSelectionMarker() {
                     const auto* livePrefix =
                         static_cast<const EntityPrefixLayout*>(selected->gameEntity);
                     const int32_t actualModelId = livePrefix->modelIndex;
-                    liveValid = actualModelId == markerModelId;
+                    liveValid = actualModelId == markerEngineModelId;
                     if (liveValid) {
                         // Read the live GTA entity transform, not the editor's
                         // cached placement. This keeps the beacon attached to
