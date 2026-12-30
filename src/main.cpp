@@ -198,6 +198,8 @@ using UpdateEntityFn        = void (*)(void*);
 using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
+using RenderEntityFn         = void (*)(void*);
+using EntityGetOnScreenFn    = bool (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -255,6 +257,11 @@ static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
+static RenderEntityFn         g_origPedRender = nullptr;
+static RenderEntityFn         g_origEntityRender = nullptr;
+static EntityGetOnScreenFn    g_getEntityOnScreen = nullptr;
+static std::unordered_map<void*, uint8_t> g_actorRenderTrace;
+static uint64_t g_actorAuditFrame = 0;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -925,6 +932,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // the game may have removed a ped/vehicle externally (death/destruction).
     if (!isValid) return false;
     if (!isValid(live.ptr)) {
+        if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
         releaseSpecialSlot();
         return true;
     }
@@ -935,6 +943,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
     if (entityPrefix->modelIndex != live.modelId ||
         entityPrefix->randomSeed != live.randomSeed) {
+        if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
         releaseSpecialSlot();
         return true;
     }
@@ -945,6 +954,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
 
     g_worldRemove(live.ptr);
     g_worldRemoveRefs(live.ptr);
+    if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
     // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
     // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
@@ -1432,6 +1442,7 @@ static void FlushWorldCommands() {
                     g_appliedActorRotations.erase(packed);
                 }
                 g_liveEntities[packed] = replacement;
+                if (c.type == EntityType::Actor) g_actorRenderTrace[gameEnt] = 0;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
@@ -2330,6 +2341,67 @@ static void ApplyPendingActorRotations() {
     }
 }
 
+static void HookedPedRender(void* ped) {
+    const auto trace = g_actorRenderTrace.find(ped);
+    if (trace != g_actorRenderTrace.end() && (trace->second & 0x01u) == 0) {
+        trace->second |= 0x01u;
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(ped);
+        const Vec3 pos = GetEntityPosition(ped);
+        WriteLog("ACTOR_RENDER CPed::Render entered ptr=%p model=%d visible=%d rwObject=%p pos=(%.2f,%.2f,%.2f).",
+                 ped, static_cast<int>(prefix->modelIndex),
+                 (prefix->flags & kEntityVisibleMask) ? 1 : 0,
+                 prefix->rwObject, pos.x, pos.y, pos.z);
+    }
+    if (g_origPedRender) reinterpret_cast<RenderEntityFn>(g_origPedRender)(ped);
+}
+
+static void HookedEntityRender(void* entity) {
+    const auto trace = g_actorRenderTrace.find(entity);
+    if (trace != g_actorRenderTrace.end() && (trace->second & 0x02u) == 0) {
+        trace->second |= 0x02u;
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+        const int rwType = prefix->rwObject
+            ? static_cast<int>(*static_cast<const uint8_t*>(prefix->rwObject)) : -1;
+        const Vec3 pos = GetEntityPosition(entity);
+        WriteLog("ACTOR_RENDER CEntity::Render reached ptr=%p model=%d rwObject=%p rwType=%d flags=0x%llx pos=(%.2f,%.2f,%.2f).",
+                 entity, static_cast<int>(prefix->modelIndex), prefix->rwObject,
+                 rwType, static_cast<unsigned long long>(prefix->flags),
+                 pos.x, pos.y, pos.z);
+    }
+    if (g_origEntityRender) reinterpret_cast<RenderEntityFn>(g_origEntityRender)(entity);
+}
+
+static void AuditLiveActors() {
+    const uint64_t frame = ++g_actorAuditFrame;
+    if (frame != 1 && frame != 60 && frame != 180 && frame != 600) return;
+
+    for (const auto& [ped, renderTrace] : g_actorRenderTrace) {
+        if (!ped) continue;
+        const int poolValid = g_isPedPointerValid
+            ? (g_isPedPointerValid(ped) ? 1 : 0) : -1;
+        if (poolValid == 0) {
+            WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=0 renderTrace=0x%x.",
+                     static_cast<unsigned long long>(frame), ped,
+                     static_cast<unsigned>(renderTrace));
+            continue;
+        }
+
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(ped);
+        const Vec3 pos = GetEntityPosition(ped);
+        const int onScreen = g_getEntityOnScreen
+            ? (g_getEntityOnScreen(ped) ? 1 : 0) : -1;
+        const int rwType = prefix->rwObject
+            ? static_cast<int>(*static_cast<const uint8_t*>(prefix->rwObject)) : -1;
+        WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=%d model=%d seed=%u visible=%d rwObject=%p rwType=%d onScreen=%d renderTrace=0x%x pos=(%.2f,%.2f,%.2f).",
+                 static_cast<unsigned long long>(frame), ped, poolValid,
+                 static_cast<int>(prefix->modelIndex),
+                 static_cast<unsigned>(prefix->randomSeed),
+                 (prefix->flags & kEntityVisibleMask) ? 1 : 0,
+                 prefix->rwObject, rwType, onScreen,
+                 static_cast<unsigned>(renderTrace), pos.x, pos.y, pos.z);
+    }
+}
+
 static void HookedGameProcess() {
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
@@ -2355,6 +2427,7 @@ static void HookedGameProcess() {
         ApplyPendingActorAnimations();
         ApplyPendingActorRotations();
         UpdateSelectionMarker();
+        AuditLiveActors();
     }
 }
 
@@ -2714,6 +2787,23 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClumpii"));
+        g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
+            aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));
+
+        const uintptr_t entityRenderAddr = aml->GetSym(gameLib, "_ZN7CEntity6RenderEv");
+        const uintptr_t pedRenderAddr = aml->GetSym(gameLib, "_ZN4CPed6RenderEv");
+        if (entityRenderAddr) {
+            aml->Hook(reinterpret_cast<void*>(entityRenderAddr),
+                      reinterpret_cast<void*>(&HookedEntityRender), &g_origEntityRender);
+        }
+        if (pedRenderAddr) {
+            aml->Hook(reinterpret_cast<void*>(pedRenderAddr),
+                      reinterpret_cast<void*>(&HookedPedRender), &g_origPedRender);
+        }
+        WriteLog("Actor render diagnostics hooks (CPed::Render=%p CEntity::Render=%p GetIsOnScreen=%p).",
+                 reinterpret_cast<void*>(pedRenderAddr),
+                 reinterpret_cast<void*>(entityRenderAddr),
+                 reinterpret_cast<void*>(g_getEntityOnScreen));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
