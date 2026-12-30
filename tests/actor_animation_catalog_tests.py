@@ -233,7 +233,7 @@ def main() -> int:
     main_source = MAIN_SOURCE_PATH.read_text(encoding="utf-8")
     required_streaming_checks = [
         "CStreaming::IsObjectInCdImage",
-        "CAnimManager::GetAnimationBlock",
+        "g_getAnimationBlock(animationBlockName)",
         "g_isObjectInCdImage(animationModelId)",
         "blockLayout.loaded != 0",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
