@@ -3148,8 +3148,14 @@ static void ApplyPendingActorAnimations() {
                 };
                 if (!equalIgnoreCase(candidateBlock, animationBlockName)) continue;
 
+                WriteLog("ACTOR_ANIM_LOOKUP before-name-query group=%d library=%s name=%s actor=%p clump=%p (S%d:#%llu).",
+                         candidateGroup, animationBlockName, item.encoded.c_str(),
+                         item.entity, entityPrefix->rwObject, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
                 void* staticAssociation =
                     g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str());
+                WriteLog("ACTOR_ANIM_LOOKUP after-name-query group=%d name=%s association=%p.",
+                         candidateGroup, item.encoded.c_str(), staticAssociation);
                 if (!staticAssociation ||
                     !IsReadableRange(staticAssociation,
                                      sizeof(ActorAnimationStaticAssociationLayout64))) {
@@ -3201,7 +3207,12 @@ static void ApplyPendingActorAnimations() {
         void* association = nullptr;
         const char* animationApi = "none";
         if (g_blendActorAnimation) {
+            WriteLog("ACTOR_ANIM_APPLY before-blend group=%d anim=%d clump=%p loop=%d (S%d:#%llu).",
+                     groupId, animationId, entityPrefix->rwObject, item.loop ? 1 : 0,
+                     item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
             association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
+            WriteLog("ACTOR_ANIM_APPLY after-blend group=%d anim=%d association=%p.",
+                     groupId, animationId, association);
             animationApi = "BlendAnimation";
         } else if (!wasAlreadyApplied && g_addActorAnimation) {
             association = g_addActorAnimation(entityPrefix->rwObject, groupId, animationId);
