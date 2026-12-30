@@ -375,23 +375,27 @@ def main() -> int:
         "const bool unchangedRotation =",
         "lastAppliedRotation->second.entity == item.entity",
         "if (unchangedRotation) {",
-        "if (!item.keepAtMapPlacement) {",
         "TryGetEntityRwFramePosition(item.entity, &reassertFramePosition)",
-        "const Vec3 reassertPosition = hasReassertFramePosition",
+        "const Vec3 reassertPosition = item.keepAtMapPlacement",
+        "? item.placement",
         "g_setPlaceableOrientation(item.entity, rx, ry, rz);",
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "placeable->matrix->tx = reassertPosition.x;",
         "SyncEntityRwMatrix(item.entity);",
         "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
     ))
-    require_order(rotations, "static rotation persistence and animation-removal placement are separated", (
+    require_order(rotations, "animated actors preserve facing while retaining mapping position", (
         "if (unchangedRotation) {",
-        "if (!item.keepAtMapPlacement) {",
-        "const Vec3 reassertPosition",
+        "const Vec3 reassertPosition = item.keepAtMapPlacement",
+        "? item.placement",
+        "if (g_setPlaceableOrientation != nullptr)",
+        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
+        "placeable->matrix->tx = reassertPosition.x;",
         "SyncEntityRwMatrix(item.entity);",
-        "During the short animation-removal fade, retain the map position.",
-        "placeable->matrix->tx = item.placement.x;",
+        "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
     ))
+    if "This branch intentionally does not reassert rotation" in rotations:
+        raise AssertionError("animated actors must not skip saved orientation reassertion")
 
     require_tokens(rotations, "animated actors are anchored to saved mapping coordinates", (
         "positionSource = item.keepAtMapPlacement",
