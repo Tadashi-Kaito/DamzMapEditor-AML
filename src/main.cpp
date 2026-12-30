@@ -175,6 +175,7 @@ static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
+constexpr uint8_t kPedCreatedByMission = 2; // ePedCreatedBy::PED_MISSION; keep editor actors out of population cleanup.
 
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
@@ -186,6 +187,7 @@ using CObjectCreateFn       = void* (*)(int, bool);
 using CreateRwObjectFn      = void (*)(void*);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
+using SetPedCreatedByFn     = void (*)(void*, uint8_t);
 using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
@@ -231,6 +233,7 @@ static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
 static PopulationAddPedFn    g_populationAddPed = nullptr;
+static SetPedCreatedByFn     g_setPedCreatedBy = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
@@ -1037,14 +1040,14 @@ static void FlushWorldCommands() {
             const bool typeHooksReady =
                 (c.type == EntityType::Object && g_worldAdd && g_cobjectCreate) ||
                 (c.type == EntityType::Vehicle && g_createCarForScript) ||
-                (c.type == EntityType::Actor && g_populationAddPed);
+                (c.type == EntityType::Actor && g_populationAddPed && g_setPedCreatedBy);
             if (!streamingHooksReady || !specialActorDataReady || !typeHooksReady) {
                 const char* reason = !streamingHooksReady
                     ? "hook RequestModel/LoadAllRequestedModels tidak tersedia atau model ID tidak valid"
                     : (!specialActorDataReady ? "nama model special actor tidak tersedia"
                        : (c.type == EntityType::Object ? "hook CObject::Create/CWorld::Add tidak lengkap"
                           : (c.type == EntityType::Vehicle ? "hook CCarCtrl::CreateCarForScript tidak tersedia"
-                                                           : "hook CPopulation::AddPed tidak tersedia")));
+                                                           : "hook CPopulation::AddPed/CPed::SetCharCreatedBy tidak tersedia")));
                 WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
                 std::lock_guard<std::mutex> stateLock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
@@ -1350,6 +1353,13 @@ static void FlushWorldCommands() {
                     WriteLog("ACTOR_STAGE after-AddPed sourceModel=%d effectiveModel=%d result=%p.",
                              c.modelId, effectiveModelId, gameEnt);
                     if (gameEnt) {
+                        // AddPed creates a PED_GAME ped by default. Editor-owned actors must be
+                        // mission-created so CPopulation does not cull them as ambient population.
+                        // CPopulation::AddPed already inserts the ped into CWorld; do not add it twice.
+                        g_setPedCreatedBy(gameEnt, kPedCreatedByMission);
+                        WriteLog("ACTOR_STAGE marked mission-owned sourceModel=%d effectiveModel=%d createdBy=PED_MISSION(%u).",
+                                 c.modelId, effectiveModelId,
+                                 static_cast<unsigned>(kPedCreatedByMission));
                         auto* actorPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
                         const uint64_t flagsBeforeRenderFix = actorPrefix->flags;
                         actorPrefix->flags |= kEntityVisibleMask;
@@ -2668,6 +2678,7 @@ ON_MOD_LOAD() {
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
+        g_setPedCreatedBy     = reinterpret_cast<SetPedCreatedByFn>(aml->GetSym(gameLib, "_ZN4CPed16SetCharCreatedByEh"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
@@ -2706,7 +2717,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -2716,6 +2727,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
                  reinterpret_cast<void*>(g_populationAddPed),
+                 reinterpret_cast<void*>(g_setPedCreatedBy),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
                  reinterpret_cast<void*>(g_worldRemoveRefs),
