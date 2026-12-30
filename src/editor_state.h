@@ -49,6 +49,24 @@ struct AnimMetadata {
     uint64_t revision = 1; // runtime-only; nonzero requests a one-shot application to the live actor
 };
 
+
+// Older map files did not persist the loop policy. Preserve their intended
+// one-shot behavior for the stock ped.ifp transitions exposed by the editor.
+inline bool IsOneShotStockActorAnimation(const std::string& animationKey) {
+    static constexpr const char* oneShotKeys[] = {
+        "0:148", "0:149", "0:145", "0:146",
+        "0:4", "0:5", "0:6", "0:7",
+        "0:135", "0:136", "0:137", "0:138", "0:153",
+        "54:4", "54:5", "0:13", "0:151",
+        "0:162", "0:163", "0:166", "0:167", "0:168",
+        "1:192", "1:193"
+    };
+    for (const char* key : oneShotKeys) {
+        if (animationKey == key) return true;
+    }
+    return false;
+}
+
 struct EntityKey {
     int32_t ownerSlot = 0;
     uint64_t uid = 0;
