@@ -309,6 +309,7 @@ def main() -> int:
 
     migration_header = read_source("src/editor_state.h")
     require_tokens(migration_header, "legacy stock animation loop-policy migration helper", (
+        '"0:141"', '"0:142"', '"0:143"', '"0:164"', '"0:165"',
         '"0:148"', '"0:149"', '"54:4"', '"1:193"',
         "IsOneShotStockActorAnimation",
     ))
@@ -593,13 +594,20 @@ def main() -> int:
         '"0:12"', '"0:145"', '"0:147"', '"0:148"', '"0:150"',
         '"0:135"', '"0:138"', '"0:151"', '"0:168"', '"33:223"',
         '"0:13"', '"0:14"', '"0:153"', '"1:192"', '"1:193"',
-        '"54:0"', '"54:1"', '"54:2"', '"54:3"', '"54:4"', '"54:5"'
+        '"54:0"', '"54:1"', '"54:2"', '"54:3"', '"54:4"', '"54:5"',
+        '"0:141"', '"0:142"', '"0:143"', '"0:164"', '"0:165"'
     ))
     if '"51:' in preset_array or '"50:' in preset_array:
         raise AssertionError("actor animation catalog must not expose unverified animation groups")
-    require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"'))
+    require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"', '"Reaksi"'))
+    require_tokens(ui_source, "reaction category is included in the UI filter", (
+        "category >= 0 && category < 7",
+        "for (int category = 0; category < 7; ++category)",
+    ))
     require_tokens(preset_array, "one-shot transitions are not reasserted as loops", (
         '"0:13", false}', '"0:153", false}', '"1:192", false}', '"1:193", false}',
+        '"0:141", false}', '"0:142", false}', '"0:143", false}',
+        '"0:164", false}', '"0:165", false}',
         '"54:4", false}', '"54:5", false}'
     ))
     require_tokens(preset_array, "idle and tread clips use looping playback", (
