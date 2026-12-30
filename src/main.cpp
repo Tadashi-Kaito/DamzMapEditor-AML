@@ -2379,9 +2379,9 @@ static void AuditLiveActors() {
         if (!ped) continue;
         const int poolValid = g_isPedPointerValid
             ? (g_isPedPointerValid(ped) ? 1 : 0) : -1;
-        if (poolValid == 0) {
-            WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=0 renderTrace=0x%x.",
-                     static_cast<unsigned long long>(frame), ped,
+        if (poolValid != 1) {
+            WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=%d renderTrace=0x%x; dereference skipped.",
+                     static_cast<unsigned long long>(frame), ped, poolValid,
                      static_cast<unsigned>(renderTrace));
             continue;
         }
