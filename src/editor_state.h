@@ -139,9 +139,31 @@ struct CatalogEntry {
 
 enum class ActorGenderCategory : uint8_t { Male = 0, Female = 1, Special = 2 };
 
+// Names documented by the GTA San Andreas SCM "Special Actors" list.
+// These are loaded from the extra-objects/cutscene archive into one of the
+// ten temporary model slots (290..299), regardless of the character's gender.
+inline bool IsSpecialActorModelName(const std::string& modelName) {
+    static constexpr const char* names[] = {
+        "ANDRE", "BBTHIN", "BB", "CAT", "CESAR",
+        "COPGRL1", "COPGRL2", "CLAUDE", "CROGRL1", "CROGRL2",
+        "DWAYNE", "EMMET", "FORELLI", "JANITOR", "JETHRO", "JIZZY",
+        "HERN", "GANGRL1", "GANGRL2", "GUNGRL1", "GUNGRL2",
+        "KENDL", "MACCER", "MADDOGG", "MECGRL1", "MECGRL2",
+        "NURGRL1", "NURGRL2", "OGLOC", "PAUL", "PULASKI", "ROSE",
+        "RYDER1", "RYDER2", "RYDER3", "SINDACO", "SMOKE", "SMOKEV",
+        "SUZIE", "SWEET", "TBONE", "TENPEN", "TORINO", "TRUTH",
+        "WUZIMU", "ZERO"
+    };
+    for (const char* name : names) {
+        if (modelName == name) return true;
+    }
+    return false;
+}
+
 inline ActorGenderCategory GetActorGenderCategory(const CatalogEntry& entry) {
     if (entry.type != EntityType::Actor) return ActorGenderCategory::Male;
-    if (entry.modelId == 1 || entry.modelId == 2 ||
+    if (IsSpecialActorModelName(entry.modelName) ||
+        entry.modelId == 1 || entry.modelId == 2 ||
         (entry.modelId >= 290 && entry.modelId <= 299) ||
         entry.category == "Player / Special" || entry.category == "Special")
         return ActorGenderCategory::Special;
