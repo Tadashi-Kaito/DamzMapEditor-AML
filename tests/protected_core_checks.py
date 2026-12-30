@@ -187,13 +187,19 @@ def main() -> int:
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
     require_tokens(source, "CAnimManager methods use Android 2.10 ABI symbols", (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"',
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
+        '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
         '"_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"',
         '"_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"',
         '"_ZN12CAnimManager22GetAnimationBlockIndexEPKc"',
     ))
-    require_tokens(animations, "map animation group to the Android 2.10 IFP block", (
-        "g_getAnimationBlockName(groupId)",
+    require_tokens(animations, "new library/name presets resolve the raw IFP hierarchy", (
         "g_getAnimationBlockIndex(animationBlockName)",
+        "g_getAnimationBlock(animationBlockName)",
+        "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
+        "g_blendActorAnimationHierarchy(",
+        "previousApplied.hierarchy == animationHierarchy",
+        "kAnimationFinishAutoRemoveFlag",
     ))
     for wrong_symbol in (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"',
@@ -220,15 +226,18 @@ def main() -> int:
     if animation_stream_path_index < 0:
         raise AssertionError("actor animation IFP streaming path is missing")
     animation_stream_path = animations[animation_stream_path_index:]
-    require_order(animation_stream_path, "load animation IFP before applying association", (
+    require_order(animation_stream_path, "load and pin the IFP before resolving and blending the raw hierarchy", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
         "const bool isBuiltInPedBlock =",
         "void* animationBlock = g_getAnimationBlock(animationBlockName);",
+        "if (!animationBlock)",
         "const bool hasArchiveEntry = g_isObjectInCdImage",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
-        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+        "IsActorAnimationClumpReady(entityPrefix->rwObject",
+        "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
+        "g_blendActorAnimationHierarchy(",
     ))
     require_tokens(animations, "built-in ped IFP readiness bypass", (
         'std::strcmp(animationBlockName, "ped") == 0',
@@ -253,8 +262,8 @@ def main() -> int:
         "item.library == \"stock\"",
         'item.encoded == "0:153"',
         "rejected legacy actor animation key 0:153",
-        "g_getActorAnimationAssociationByName",
-        "ActorAnimationStaticAssociationLayout64",
+        "g_getActorAnimationHierarchy",
+        "ActorAnimationHierarchyLayout64",
         "item.removeRequested",
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
@@ -278,20 +287,24 @@ def main() -> int:
         "SetActorAnimationLoopFlag(association, item.loop)",
         "loopFlagSet",
     ))
-    require_tokens(source, "Android 2.10 static association lookup ABI", (
-        '"_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"',
-        "offsetof(ActorAnimationStaticAssociationLayout64, animationId) == 0x0A",
-        "offsetof(ActorAnimationStaticAssociationLayout64, groupId) == 0x0C",
-        "offsetof(ActorAnimationStaticAssociationLayout64, hierarchy) == 0x18",
+    require_tokens(source, "Android 2.10 raw hierarchy lookup and blend ABI", (
+        '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
+        "offsetof(ActorAnimationHierarchyLayout64, sequences) == 0x08",
+        "offsetof(ActorAnimationHierarchyLayout64, sequenceCount) == 0x10",
+        "offsetof(ActorAnimationHierarchyLayout64, animationBlockId) == 0x14",
+        "sizeof(ActorAnimationHierarchyLayout64) == 0x20",
     ))
-    require_order(animations, "resolve open.mp library/name only after block and clump readiness", (
+    require_order(animations, "resolve the library/name against the loaded IFP hierarchy only after clump readiness", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
         "else if (!animationBlockLoaded)",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "IsActorAnimationClumpReady(entityPrefix->rwObject",
-        "g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str())",
-        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+        "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
+        "g_blendActorAnimationHierarchy(",
     ))
+    if "candidateGroup < 118" in animations or "g_getActorAnimationAssociationByName(candidateGroup" in animations:
+        raise AssertionError("new library/name presets must not depend on a static association-group scan")
     require_tokens(source, "safe animation association replacement", (
         "g_getFirstActorAnimation",
         "g_getNextActorAnimation",
@@ -340,10 +353,10 @@ def main() -> int:
         "IsTrackedOwnedActorAnimation(item.entity, association)",
         "RememberTrackedOwnedActorAnimation(appliedAnimation)",
     ))
-    require_tokens(animations, "named association returns GTA global AnimationId", (
-        "m_AnimId is GTA's global AnimationId",
-        "staticLayout.animationId",
-        "animationId = staticLayout.animationId;",
+    require_tokens(animations, "hierarchy-based presets retain the exact resolved animation for idempotent re-apply", (
+        "previousApplied.hierarchy == animationHierarchy",
+        "animationHierarchy, owned",
+        "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
     ))
     if "StockActorAnimationCountForGroup" in source or "RemapLegacyStockActorAnimationId" in source:
         raise AssertionError("global AnimationId values must not be treated as local indexes")
