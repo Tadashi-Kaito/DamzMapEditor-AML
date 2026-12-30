@@ -98,3 +98,12 @@ jobs:
           path: dist/DamzMapEditor64.zip
           if-no-files-found: error
           compression-level: 0
+
+      - name: Upload complete GTA SA stock object catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA-SA-Complete-Object-Catalog
+          path: catalog/gta_sa_objects.csv
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
