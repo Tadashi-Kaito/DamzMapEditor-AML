@@ -139,7 +139,7 @@ expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
 # World Editor uses a Model ID filter but deletes only exact raycast instances.
 pick = extract(MAIN, "static bool PickWorldBuilding(")
 expect(pick, "World Editor ID raycast", (
-    "int32_t expectedModelId", "g_find3rdPersonCamTargetVector",
+    "expectedModelId < 0", "g_find3rdPersonCamTargetVector",
     "g_processLineOfSight", "g_isBuildingPointerValid",
     "actualModelId != expectedModelId", "outCandidate->record",
     "prefix->randomSeed", "MatchesDeletedWorldBuilding",
