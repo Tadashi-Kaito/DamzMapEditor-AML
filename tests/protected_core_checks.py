@@ -364,7 +364,12 @@ def main() -> int:
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
     ))
-    require_order(rotations, "actor rotation must synchronize the RenderWare matrix", (
+    rotation_apply_index = rotations.find(
+        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);")
+    if rotation_apply_index < 0:
+        raise AssertionError("actor rotation matrix application path is missing")
+    rotation_apply_path = rotations[rotation_apply_index:]
+    require_order(rotation_apply_path, "actor rotation must synchronize the RenderWare matrix", (
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
         "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
