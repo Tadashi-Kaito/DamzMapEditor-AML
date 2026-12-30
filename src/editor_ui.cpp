@@ -170,14 +170,14 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {7, "Mulai melayani pelanggan (butuh meja kasir)", "SHOP", "SHP_Serve_Start", false},
     {7, "Menunggu pelanggan (di meja kasir)", "SHOP", "SHP_Serve_Idle", true},
     {7, "Menghitung uang kasir (di meja kasir)", "SHOP", "SHP_Serve_Loop", true},
-    {7, "Selesai melayani pelanggan (di meja kasir)", "SHOP", "SHP_Serve_End", true},
+    {7, "Selesai melayani pelanggan (di meja kasir)", "SHOP", "SHP_Serve_End", false},
     {7, "Mulai latihan bench press (butuh alat)", "benchpress", "gym_bp_geton", false},
     {7, "Turunkan beban bench press (butuh alat)", "benchpress", "gym_bp_down", false},
     {7, "Angkat beban bench press A (butuh alat)", "benchpress", "gym_bp_up_A", false},
     {7, "Angkat beban bench press B (butuh alat)", "benchpress", "gym_bp_up_B", false},
     {7, "Angkat beban bench press halus (butuh alat)", "benchpress", "gym_bp_up_smooth", false},
     {7, "Selesai latihan bench press (butuh alat)", "benchpress", "gym_bp_getoff", false},
-    {7, "Selebrasi setelah latihan bench press", "benchpress", "gym_bp_celebrate", true},
+    {7, "Selebrasi setelah latihan bench press", "benchpress", "gym_bp_celebrate", false},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
