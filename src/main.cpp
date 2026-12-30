@@ -184,6 +184,18 @@ struct StreamingInfoLayout {
     uint8_t status;
     uint8_t reserved[3];
 };
+// CAnimBlock on GTA SA Android 2.10: loaded is the byte at offset 0x10.
+// Read this engine-owned state rather than guessing that the streaming-info
+// table exposed through a global pointer is the same table used by the engine.
+struct ActorAnimationBlockLayout64 {
+    char name[16];
+    uint8_t loaded;
+    uint8_t reserved0;
+    int16_t numRefs;
+    int32_t animIndex;
+    int32_t numAnims;
+    int32_t firstAssocGroup;
+};
 struct EntityPrefixLayout {
     PlaceableLayout placeable;
     void* rwObject;
@@ -203,6 +215,9 @@ static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset")
 static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
 static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
+static_assert(offsetof(ActorAnimationBlockLayout64, loaded) == 16, "Unexpected CAnimBlock loaded offset");
+static_assert(offsetof(ActorAnimationBlockLayout64, animIndex) == 20, "Unexpected CAnimBlock animIndex offset");
+static_assert(sizeof(ActorAnimationBlockLayout64) == 32, "Unexpected ARM64 CAnimBlock size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
@@ -231,6 +246,8 @@ using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
 using AnimBlockRefFn = void (*)(int32_t);
 using GetAnimationBlockNameFn = const char* (*)(int32_t);
 using GetAnimationBlockIndexFn = int32_t (*)(const char*);
+using GetAnimationBlockFn = void* (*)(const char*);
+using IsObjectInCdImageFn = bool (*)(int32_t);
 using GetActorAnimationAssociationByNameFn = void* (*)(int32_t, const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
@@ -408,6 +425,8 @@ static SetActorAnimationBlendFn g_setActorAnimationBlend = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
+static GetAnimationBlockFn g_getAnimationBlock = nullptr;
+static IsObjectInCdImageFn g_isObjectInCdImage = nullptr;
 static GetActorAnimationAssociationByNameFn g_getActorAnimationAssociationByName = nullptr;
 static AnimBlockRefFn g_addAnimBlockRef = nullptr;
 static AnimBlockRefFn g_removeAnimBlockRef = nullptr;
@@ -2993,12 +3012,34 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
         const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;
-        // The base ped.ifp is loaded directly by CAnimManager::LoadAnimFiles()
-        // during game initialization, not necessarily represented by a normal
-        // CStreamingInfo entry at RESOURCE_ID_IFP + blockIndex. Treat it as
-        // resident once GetAnimationBlockIndex("ped") succeeds; all other IFP
-        // blocks continue through the regular streaming checks below.
+        // ped.ifp is loaded directly by CAnimManager::LoadAnimFiles().
+        // For streamed IFPs, use GTA's own CAnimBlock::m_loaded and
+        // CStreaming::IsObjectInCdImage APIs. The latter is important on
+        // adjusted builds where ms_pArrayBase can differ from the static
+        // ms_aInfoForModel symbol; reading cdSize through the wrong mirror
+        // rejects every non-ped animation before the engine can stream it.
         const bool isBuiltInPedBlock = std::strcmp(animationBlockName, "ped") == 0;
+        bool animationBlockLoaded = isBuiltInPedBlock;
+        bool animationBlockStateKnown = isBuiltInPedBlock;
+        ActorAnimationBlockLayout64 blockLayout {};
+        if (!isBuiltInPedBlock && g_getAnimationBlock) {
+            void* animationBlock = g_getAnimationBlock(animationBlockName);
+            if (animationBlock &&
+                IsReadableRange(animationBlock, sizeof(ActorAnimationBlockLayout64)) &&
+                SafeReadMemory(&blockLayout, animationBlock, sizeof(blockLayout))) {
+                animationBlockLoaded = blockLayout.loaded != 0;
+                animationBlockStateKnown = true;
+            }
+        }
+
+        const StreamingInfoLayout* rawAnimationInfo = nullptr;
+        if (!isBuiltInPedBlock && !g_streamingInfoArray) RefreshStreamingInfoPointer();
+        if (!isBuiltInPedBlock && g_streamingInfoArray) {
+            const StreamingInfoLayout* candidate = &g_streamingInfoArray[animationModelId];
+            if (IsReadableRange(candidate, sizeof(StreamingInfoLayout)))
+                rawAnimationInfo = candidate;
+        }
+
         if (isBuiltInPedBlock) {
             static bool loggedBuiltInPedBlock = false;
             if (!loggedBuiltInPedBlock) {
@@ -3006,67 +3047,51 @@ static void ApplyPendingActorAnimations() {
                          animationBlockIndex);
                 loggedBuiltInPedBlock = true;
             }
-        } else {
-            if (!g_streamingInfoArray) RefreshStreamingInfoPointer();
-            if (g_streamingInfoArray) {
-                const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];
-                if (animationInfo.status != 1) {
-                    if (animationInfo.cdSize == 0) {
-                        if (!issueAlreadyReported) {
-                            WriteLog("WARN: actor animation IFP has no CD data "
-                                     "group=%d blockName=%s block=%d model=%d streamBase=%p "
-                                     "status=%u flags=0x%02x image=%u cdPosn=%u cdSize=%u (S%d:#%llu).",
-                                     groupId, animationBlockName, animationBlockIndex, animationModelId,
-                                     const_cast<void*>(static_cast<const void*>(g_streamingInfoArray)),
-                                     static_cast<unsigned>(animationInfo.status),
-                                     static_cast<unsigned>(animationInfo.flags),
-                                     static_cast<unsigned>(animationInfo.image),
-                                     static_cast<unsigned>(animationInfo.cdPosn),
-                                     static_cast<unsigned>(animationInfo.cdSize),
-                                     item.key.ownerSlot,
-                                     static_cast<unsigned long long>(item.key.uid));
-                            g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                        }
-                        continue;
-                    }
-                    if (g_requestModel) {
-                        const bool firstRequest =
-                            g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
-                            g_requestedActorAnimationBlocks.end();
-                        g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
-                        g_requestedActorAnimationBlocks[animationBlockIndex] = true;
-                        if (firstRequest) {
-                            WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d status=%u flags=0x%x.",
-                                     groupId, animationBlockName, animationBlockIndex, animationModelId,
-                                     static_cast<unsigned>(animationInfo.status),
-                                     kAnimationStreamingRequestFlags);
-                        }
-                    } else if (!issueAlreadyReported) {
-                        WriteLog("WARN: RequestModel unavailable for actor animation IFP group=%d block=%d model=%d.",
-                                 groupId, animationBlockIndex, animationModelId);
-                        g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                    }
-                    continue;
+        } else if (!animationBlockLoaded) {
+            // Prefer the engine's archive lookup. Only fall back to the raw
+            // streaming-info mirror when this symbol is unavailable.
+            const bool hasArchiveEntry = g_isObjectInCdImage
+                ? g_isObjectInCdImage(animationModelId)
+                : (rawAnimationInfo && rawAnimationInfo->cdSize != 0);
+            if (hasArchiveEntry && g_requestModel) {
+                const bool firstRequest =
+                    g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
+                    g_requestedActorAnimationBlocks.end();
+                g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
+                g_requestedActorAnimationBlocks[animationBlockIndex] = true;
+                if (firstRequest) {
+                    WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d "
+                             "blockLoaded=%d blockStateKnown=%d cdImage=%d rawStatus=%d rawCdSize=%u flags=0x%x.",
+                             groupId, animationBlockName, animationBlockIndex, animationModelId,
+                             static_cast<int>(animationBlockLoaded),
+                             static_cast<int>(animationBlockStateKnown),
+                             static_cast<int>(hasArchiveEntry),
+                             rawAnimationInfo ? static_cast<int>(rawAnimationInfo->status) : -1,
+                             rawAnimationInfo ? rawAnimationInfo->cdSize : 0u,
+                             kAnimationStreamingRequestFlags);
                 }
-                if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
-                    WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d.",
-                             groupId, animationBlockName, animationBlockIndex, animationModelId);
-                }
-            } else {
-                if (g_requestModel) {
-                    const bool firstRequest =
-                        g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
-                        g_requestedActorAnimationBlocks.end();
-                    g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
-                    g_requestedActorAnimationBlocks[animationBlockIndex] = true;
-                    if (firstRequest) {
-                        WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available "
-                                 "group=%d blockName=%s block=%d model=%d.",
-                                 groupId, animationBlockName, animationBlockIndex, animationModelId);
-                    }
-                }
-                continue;
+            } else if (!issueAlreadyReported) {
+                WriteLog("WARN: actor animation IFP unavailable group=%d blockName=%s block=%d model=%d "
+                         "blockLoaded=%d blockStateKnown=%d cdImage=%d isObjectInCdImageApi=%p "
+                         "getAnimationBlockApi=%p rawTable=%p rawStatus=%d rawCdSize=%u (S%d:#%llu).",
+                         groupId, animationBlockName, animationBlockIndex, animationModelId,
+                         static_cast<int>(animationBlockLoaded),
+                         static_cast<int>(animationBlockStateKnown),
+                         static_cast<int>(hasArchiveEntry),
+                         reinterpret_cast<void*>(g_isObjectInCdImage),
+                         reinterpret_cast<void*>(g_getAnimationBlock),
+                         const_cast<void*>(static_cast<const void*>(g_streamingInfoArray)),
+                         rawAnimationInfo ? static_cast<int>(rawAnimationInfo->status) : -1,
+                         rawAnimationInfo ? rawAnimationInfo->cdSize : 0u,
+                         item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
+            continue;
+        } else if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
+            WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d loaded=%d refs=%d.",
+                     groupId, animationBlockName, animationBlockIndex, animationModelId,
+                     static_cast<int>(blockLayout.loaded), static_cast<int>(blockLayout.numRefs));
         }
 
         if (!HoldActorAnimationBlock(item.entity, animationBlockIndex)) {
@@ -3935,6 +3960,10 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"));
         g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
+        g_getAnimationBlock = reinterpret_cast<GetAnimationBlockFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager17GetAnimationBlockEPKc"));
+        g_isObjectInCdImage = reinterpret_cast<IsObjectInCdImageFn>(
+            aml->GetSym(gameLib, "_ZN10CStreaming17IsObjectInCdImageEi"));
         g_getActorAnimationAssociationByName =
             reinterpret_cast<GetActorAnimationAssociationByNameFn>(
                 aml->GetSym(gameLib, "_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"));
@@ -3949,6 +3978,9 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_getAnimationBlockIndex),
                  reinterpret_cast<void*>(g_addAnimBlockRef),
                  reinterpret_cast<void*>(g_removeAnimBlockRef));
+        WriteLog("Actor animation IFP APIs (GetAnimationBlock=%p IsObjectInCdImage=%p).",
+                 reinterpret_cast<void*>(g_getAnimationBlock),
+                 reinterpret_cast<void*>(g_isObjectInCdImage));
         WriteLog("Actor animation name resolver (GetAnimAssociationByName=%p).",
                  reinterpret_cast<void*>(g_getActorAnimationAssociationByName));
         WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p).",
