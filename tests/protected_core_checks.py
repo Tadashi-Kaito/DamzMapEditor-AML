@@ -113,6 +113,21 @@ expect(marker, "selection marker", (
     "static_cast<uint8_t>(1)", "255, 230, 48, 255",
 ))
 absent(marker, "selection marker", ("EntityType::Actor",))
+screen_marker = extract(MAIN, "static void DrawSelectionScreenMarker(")
+expect(screen_marker, "projected screen-space selection marker", (
+    "g_calcScreenCoors", "selected->pos", "selected->gameEntity",
+    "ImGui::GetForegroundDrawList()", "AddCircle", "AddRectFilled",
+    "MODEL ID", "CalcScreenCoors(worldPos",
+))
+swap = extract(MAIN, "static EGLBoolean HookedEglSwapBuffers(")
+expect(swap, "screen marker render phase", (
+    "DrawSelectionScreenMarker(static_cast<float>(w), static_cast<float>(h))",
+    "ImGui::Render()",
+))
+expect(MAIN, "screen projection symbol resolution", (
+    '"_ZN7CSprite15CalcScreenCoorsERK5RwV3dPS0_PfS4_bb"',
+    "g_calcScreenCoors",
+))
 
 callbacks = extract(MAIN, "static void SetupCallbacks()")
 expect(callbacks, "mapping lifecycle", (
