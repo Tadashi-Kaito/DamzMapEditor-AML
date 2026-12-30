@@ -11,6 +11,9 @@ class EntityCatalog {
 public:
     void LoadBuiltInDefaults();
     bool LoadCustomCatalogFile(const std::string& path);
+    bool LoadSampObjectManifest(const std::string& path,
+                                const std::string& modelsDirectory,
+                                const std::string& texturesDirectory);
     bool LoadCatalogText(const std::string& content);
     bool LoadEmbeddedStockCatalog();
 
