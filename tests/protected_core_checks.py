@@ -277,11 +277,10 @@ def main() -> int:
         "IsOneShotStockActorAnimation",
     ))
     legacy_anim_reader = extract_braced_block(read_source("src/map_storage.cpp"), "bool ReadAnim(")
-    require_tokens(legacy_anim_reader, "legacy animation metadata defaults without overriding explicit loop", (
-        "bool hasLoopProperty = false;",
-        "hasLoopProperty = true;",
-        "if (!hasLoopProperty && anim.dict == \"stock\")",
-        "anim.loop = !IsOneShotStockActorAnimation(anim.name);",
+    require_tokens(legacy_anim_reader, "persisted stock one-shot animations are normalized", (
+        'anim.dict == "stock"',
+        "IsOneShotStockActorAnimation(anim.name)",
+        "anim.loop = false;",
     ))
     require_tokens(removal, "actor animation removal callback", (
         "selected->type != EntityType::Actor",
