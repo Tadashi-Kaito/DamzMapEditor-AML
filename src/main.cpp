@@ -1854,6 +1854,17 @@ static void SetupCallbacks() {
             RefreshSlotList();
         }
     };
+
+    // UI callbacks only enqueue requests; GTA APIs run on the game thread.
+    g_callbacks.onWorldPickTarget = []() {
+        g_worldPickRequested.store(true, std::memory_order_release);
+    };
+    g_callbacks.onWorldDeleteTarget = []() {
+        g_worldDeleteRequested.store(true, std::memory_order_release);
+    };
+    g_callbacks.onWorldUndo = []() {
+        g_worldUndoRequested.store(true, std::memory_order_release);
+    };
 }
 
 #if DAMZ_HAS_IMGUI
