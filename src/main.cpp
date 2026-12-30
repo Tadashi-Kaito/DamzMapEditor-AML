@@ -2885,10 +2885,51 @@ static void ApplyPendingActorRotations() {
             std::fabs(lastAppliedRotation->second.rotation.z - item.rotation.z) < 0.001f;
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
         if (unchangedRotation) {
-            if (!item.keepAtMapPlacement) continue;
+            if (!item.keepAtMapPlacement) {
+                // CGame::Process can update a ped's RenderWare root frame after
+                // the first edit. Reassert the editor-owned orientation every
+                // game tick while preserving the position the game just rendered.
+                const float rx = item.rotation.x * kDegToRad;
+                const float ry = item.rotation.y * kDegToRad;
+                const float rz = item.rotation.z * kDegToRad;
+                Vec3 reassertFramePosition {};
+                const bool hasReassertFramePosition =
+                    TryGetEntityRwFramePosition(item.entity, &reassertFramePosition);
+                const Vec3 reassertPosition = hasReassertFramePosition
+                    ? reassertFramePosition : GetEntityPosition(item.entity);
 
-            // Keep the animation/fade anchored to the map position without
-            // reapplying orientation or rebuilding the matrix every game tick.
+                const bool yawOnlyReassertion = !placeable->matrix &&
+                    std::fabs(item.rotation.x) < 0.001f &&
+                    std::fabs(item.rotation.y) < 0.001f;
+                if (yawOnlyReassertion) {
+                    placeable->transform.heading = rz;
+                } else if (g_setPlaceableOrientation) {
+                    g_setPlaceableOrientation(item.entity, rx, ry, rz);
+                } else if (placeable->matrix && g_matrixSetRotate) {
+                    // CMatrix::SetRotate resets translation, so restore it below.
+                    g_matrixSetRotate(placeable->matrix, rx, ry, rz);
+                } else {
+                    placeable->transform.heading = rz;
+                }
+
+                placeable = static_cast<PlaceableLayout*>(item.entity);
+                if (placeable->matrix) {
+                    placeable->matrix->tx = reassertPosition.x;
+                    placeable->matrix->ty = reassertPosition.y;
+                    placeable->matrix->tz = reassertPosition.z;
+                } else {
+                    placeable->transform.x = reassertPosition.x;
+                    placeable->transform.y = reassertPosition.y;
+                    placeable->transform.z = reassertPosition.z;
+                }
+                SyncEntityRwMatrix(item.entity);
+                if (g_updateRwFrame) g_updateRwFrame(item.entity);
+                continue;
+            }
+
+            // During the short animation-removal fade, retain the map position.
+            // This branch intentionally does not reassert rotation: the user is
+            // waiting for the old animation association to fade before editing.
             if (placeable->matrix) {
                 placeable->matrix->tx = item.placement.x;
                 placeable->matrix->ty = item.placement.y;
