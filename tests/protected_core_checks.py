@@ -203,7 +203,7 @@ def main() -> int:
         "no valid native static association",
         "raw hierarchy playback is disabled",
         "g_blendActorAnimation(",
-        "previousApplied.hierarchy == animationHierarchy",
+        "previousApplied.revision == item.revision",
         "kAnimationFinishAutoRemoveFlag",
         "kAnimationBlendAutoRemoveFlag",
     ))
@@ -384,8 +384,9 @@ def main() -> int:
         "IsTrackedOwnedActorAnimation(item.entity, association)",
         "RememberTrackedOwnedActorAnimation(appliedAnimation)",
     ))
-    require_tokens(animations, "hierarchy-based presets retain the exact resolved animation for idempotent re-apply", (
-        "previousApplied.hierarchy == animationHierarchy",
+    require_tokens(animations, "native presets use revision tracking for idempotent re-apply", (
+        "previousApplied.revision == item.revision",
+        "if (wasAlreadyApplied) {",
         "animationHierarchy, owned",
         "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
     ))
@@ -393,11 +394,16 @@ def main() -> int:
         raise AssertionError("global AnimationId values must not be treated as local indexes")
     if "RpAnimBlendClumpRemoveAllAssociations" in source:
         raise AssertionError("animation replacement must not remove all native GTA associations")
-    require_tokens(source, "ARM64 animation association loop flag layout", (
+    require_tokens(source, "ARM64 animation association loop and finish flag layout", (
         "static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46",
         "constexpr uint16_t kAnimationLoopedFlag = 0x2u;",
-        "layout->flags = static_cast<uint16_t>(layout->flags | kAnimationLoopedFlag);",
-        "layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);",
+        "constexpr uint16_t kAnimationFinishAutoRemoveFlag = 0x8u;",
+        "uint16_t flags = layout->flags;",
+        "flags = static_cast<uint16_t>((flags | kAnimationLoopedFlag) &",
+        "~kAnimationFinishAutoRemoveFlag);",
+        "flags = static_cast<uint16_t>((flags & ~kAnimationLoopedFlag) |",
+        "kAnimationFinishAutoRemoveFlag);",
+        "layout->flags = flags;",
     ))
     removal = extract_braced_block(source, "g_callbacks.onRemoveActorAnimation =")
 
@@ -427,8 +433,15 @@ def main() -> int:
         "entity.anim.name.clear();",
         "entity.anim.removeRequested = false;",
     ))
-    if "kAnimationBlendAutoRemoveFlag" in source or "g_setActorAnimationFlag" in source:
-        raise AssertionError("animation freeze-last-frame flag must not be misused as auto-remove")
+    fade_animation = extract_braced_block(source, "static bool FadeTrackedActorAnimation(")
+    loop_flags = extract_braced_block(source, "static bool SetActorAnimationLoopFlag(")
+    require_tokens(fade_animation, "only explicit removal requests blend-auto-remove", (
+        "kAnimationBlendAutoRemoveFlag",
+        "liveAssociation.flags | kAnimationBlendAutoRemoveFlag",
+        "g_setActorAnimationBlend(applied.association, 0.0f, -4.0f)",
+    ))
+    if "kAnimationBlendAutoRemoveFlag" in loop_flags:
+        raise AssertionError("blend-auto-remove is reserved for explicit association removal")
 
     rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
     require_tokens(rotations, "animation removal retains placement briefly while fading", (
