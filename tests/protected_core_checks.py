@@ -262,6 +262,10 @@ def main() -> int:
         "RememberTrackedOwnedActorAnimation",
         "PruneTrackedOwnedActorAnimations",
         "ForgetActorAnimationTracking",
+        "current->animGroup",
+        "current->animationId",
+        "item.groupId == static_cast<int32_t>(current->animGroup)",
+        "item.animationId == static_cast<int32_t>(current->animationId)",
     ))
     owned_tracker = extract_braced_block(source, "static void RememberTrackedOwnedActorAnimation(")
     require_tokens(owned_tracker, "remember association identity for later reuse", (
