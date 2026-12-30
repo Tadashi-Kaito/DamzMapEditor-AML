@@ -1978,42 +1978,95 @@ static void UpdateSelectionMarker() {
     Vec3 markerPos {};
     bool visible = false;
     bool worldTargetMarker = false;
+    bool selectedFound = false;
+    bool livePointer = false;
+    bool liveValid = false;
+    int32_t markerModelId = -1;
+    EntityType markerEntityType = EntityType::Object;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         if (g_state.worldTargetValid) {
             markerPos = g_state.worldTargetMarkerPos;
             worldTargetMarker = true;
-            visible = true;
+            visible = IsFinitePosition(markerPos);
+            markerModelId = g_state.worldTargetModelId;
         } else if (g_state.hasSelection) {
             const auto selected = std::find_if(g_state.entities.begin(), g_state.entities.end(),
                 [](const MapEntity& entity) { return entity.key == g_state.selectedKey; });
-            if (selected != g_state.entities.end() && selected->gameEntity) {
-                markerPos = selected->pos;
-                const float lift = selected->type == EntityType::Vehicle
-                    ? 1.55f
-                    : std::clamp(0.70f + selected->axisScale.z * selected->scale * 0.35f,
-                                 0.75f, 4.0f);
-                markerPos.z += lift;
-                visible = true;
+            if (selected != g_state.entities.end()) {
+                selectedFound = true;
+                markerEntityType = selected->type;
+                markerModelId = selected->liveModelId >= 0
+                    ? selected->liveModelId : selected->modelId;
+                livePointer = selected->gameEntity != nullptr;
+
+                if (livePointer) {
+                    liveValid = selected->type == EntityType::Vehicle
+                        ? (!g_isVehiclePointerValid ||
+                           g_isVehiclePointerValid(selected->gameEntity))
+                        : (!g_isObjectPointerValid ||
+                           g_isObjectPointerValid(selected->gameEntity));
+                }
+
+                if (liveValid) {
+                    const auto* livePrefix =
+                        static_cast<const EntityPrefixLayout*>(selected->gameEntity);
+                    const int32_t actualModelId = livePrefix->modelIndex;
+                    liveValid = actualModelId == markerModelId;
+                    if (liveValid) {
+                        // Read the live GTA entity transform, not the editor's
+                        // cached placement. This keeps the beacon attached to
+                        // the exact model currently rendered by the game.
+                        markerPos = GetEntityPosition(selected->gameEntity);
+                        const float verticalScale =
+                            std::max(0.1f, selected->axisScale.z) *
+                            std::max(0.1f, selected->scale);
+                        const float lift = selected->type == EntityType::Vehicle
+                            ? 3.0f
+                            : std::clamp(1.35f + verticalScale * 0.45f,
+                                         1.65f, 4.0f);
+                        markerPos.z += lift;
+                        visible = IsFinitePosition(markerPos);
+                    }
+                }
             }
         }
     }
 
+    // Keep diagnostics lightweight: at most one marker-state line per 5 seconds.
+    static int64_t lastDiagnosticMs = 0;
+    const int64_t nowMs = NowMs();
+    if (nowMs - lastDiagnosticMs >= 5000) {
+        WriteLog("Selection marker state: worldTarget=%d selected=%d entity=%d valid=%d model=%d type=%d draw=%d pos=(%.2f,%.2f,%.2f).",
+                 worldTargetMarker ? 1 : 0, selectedFound ? 1 : 0,
+                 livePointer ? 1 : 0, liveValid ? 1 : 0, markerModelId,
+                 static_cast<int>(markerEntityType), visible ? 1 : 0,
+                 markerPos.x, markerPos.y, markerPos.z);
+        lastDiagnosticMs = nowMs;
+    }
+
     if (visible) {
         if (worldTargetMarker) {
-            // Large warm marker sits on the exact collision point selected by
+            // Bright orange beacon marks the exact collision point selected by
             // the camera, so similarly named nearby buildings are not confused.
-            g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.10f,
-                              255, 96, 16, 255, 700, 0.55f, 0, 0);
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.45f,
+                              255, 112, 24, 255, 1024, 0.20f, 5,
+                              static_cast<uint8_t>(1));
         } else {
-            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.70f,
-                              55, 220, 255, 255, 900, 0.35f, 0, 0);
+            // A tall, high-contrast beacon is much easier to see on small props.
+            // Collision-enabled mode matches GTA's own radar 3D-marker calls.
+            const float markerSize = markerEntityType == EntityType::Vehicle
+                ? 1.60f : 1.35f;
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, markerSize,
+                              255, 230, 48, 255, 1024, 0.20f, 5,
+                              static_cast<uint8_t>(1));
         }
         g_lastSelectionMarkerPosition = markerPos;
         g_selectionMarkerVisible = true;
     } else if (g_selectionMarkerVisible) {
         g_placeMarkerCone(kSelectionMarkerId, g_lastSelectionMarkerPosition, 0.72f,
-                          55, 220, 255, 0, 900, 0.35f, 0, 0);
+                          255, 230, 48, 0, 1024, 0.20f, 5,
+                          static_cast<uint8_t>(1));
         g_selectionMarkerVisible = false;
     }
 }
@@ -2023,7 +2076,15 @@ static void UpdateSelectionMarker() {
 // Place the marker immediately before the native Update so the next Render
 // call sees an active marker in the same frame.
 static void HookedC3dMarkersUpdate() {
-    if (g_hasPlayer.load(std::memory_order_relaxed)) {
+    static std::atomic<uint32_t> hookCalls{0};
+    const uint32_t callCount =
+        hookCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool hasPlayer = g_hasPlayer.load(std::memory_order_relaxed);
+    if (callCount == 1 || (callCount % 120u) == 0u) {
+        WriteLog("C3dMarkers::Update hook heartbeat: calls=%u hasPlayer=%d.",
+                 callCount, hasPlayer ? 1 : 0);
+    }
+    if (hasPlayer) {
         UpdateSelectionMarker();
     }
     if (g_orig3dMarkersUpdate) {
