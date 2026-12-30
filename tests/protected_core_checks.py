@@ -204,12 +204,13 @@ def main() -> int:
         if wrong_symbol in source:
             raise AssertionError(f"stale int-overload animation symbol remains: {wrong_symbol}")
 
-    require_tokens(animations, "streamed actor animation block loading", (
+    require_tokens(animations, "streamed actor animation block loading uses engine-owned state", (
         "g_getAnimationBlockName(groupId)",
         "g_getAnimationBlockIndex(animationBlockName)",
         "kIfpModelIdBase + animationBlockIndex",
-        "animationInfo.status != 1",
-        "animationInfo.cdSize == 0",
+        "g_getAnimationBlock(animationBlockName)",
+        "blockLayout.loaded != 0",
+        "g_isObjectInCdImage(animationModelId)",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
         "ACTOR_ANIM_BLOCK requested",
         "ACTOR_ANIM_BLOCK ready",
@@ -221,8 +222,11 @@ def main() -> int:
     animation_stream_path = animations[animation_stream_path_index:]
     require_order(animation_stream_path, "load animation IFP before applying association", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
-        "if (animationInfo.status != 1)",
+        "const bool isBuiltInPedBlock =",
+        "void* animationBlock = g_getAnimationBlock(animationBlockName);",
+        "const bool hasArchiveEntry = g_isObjectInCdImage(animationModelId)",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
+        "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
@@ -236,8 +240,8 @@ def main() -> int:
         'std::strcmp(animationBlockName, "ped") == 0',
         "if (isBuiltInPedBlock)",
         "using CAnimManager-loaded base ped.ifp.",
-        "const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];",
-        "if (animationInfo.status != 1)",
+        "else if (!animationBlockLoaded)",
+        "g_isObjectInCdImage(animationModelId)",
     ))
     require_tokens(animations, "ApplyPendingActorAnimations", (
         "g_blendActorAnimation",
@@ -594,7 +598,9 @@ def main() -> int:
     ))
     animation_apply = extract_braced_block(source, "static void ApplyPendingActorAnimations(")
     require_order(animation_apply, "IFP block must be resident and pinned before blending", (
-        "if (animationInfo.status != 1)",
+        "else if (!animationBlockLoaded)",
+        "g_isObjectInCdImage(animationModelId)",
+        "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
