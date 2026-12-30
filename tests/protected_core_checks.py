@@ -163,10 +163,21 @@ expect(world_tick, "World Editor game-thread lifecycle", (
 marker = extract(MAIN, "static void UpdateSelectionMarker()")
 expect(marker, "World Editor surface marker", (
     "g_state.worldTargetMarkerPos", "worldTargetMarker = true",
-    "g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.72f",
-    "255, 125, 24, 255",
+    "g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.10f",
+    "255, 96, 16, 255",
 ))
 absent(marker, "World Editor surface marker", ("markerPos.z += 1.2f",))
+marker_hook = extract(MAIN, "static void HookedC3dMarkersUpdate()")
+expect(marker_hook, "3D marker pool update timing", (
+    "UpdateSelectionMarker()", "g_orig3dMarkersUpdate",
+))
+expect(MAIN, "3D marker update hook registration", (
+    '"_ZN10C3dMarkers6UpdateEv"', "HookedC3dMarkersUpdate",
+    "g_markerUpdateHooked", "placeCone=%p update=%p",
+))
+absent(extract(MAIN, "static void HookedGameProcess()"),
+       "post-update marker placement",
+       ("UpdateSelectionMarker();",))
 expect(STATE, "world hit-point marker state", ("worldTargetMarkerPos",))
 
 expect(MAIN, "persistent removal storage", (
