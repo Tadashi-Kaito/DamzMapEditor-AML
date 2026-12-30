@@ -85,7 +85,8 @@ jobs:
           EOF
           test -s dist/package/SA-MP/models/tde.dff
           test -s dist/package/SA-MP/textures/tde.txd
-          # Keep the ZIP focused on the plugin and runtime SA-MP assets; no redundant install note or stock catalog.          (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
+          # Keep the ZIP focused on the plugin and runtime SA-MP assets.
+          (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
           unzip -l dist/DamzMapEditor64.zip
           unzip -t dist/DamzMapEditor64.zip
           test -s dist/DamzMapEditor64.zip
