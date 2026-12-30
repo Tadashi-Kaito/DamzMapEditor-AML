@@ -80,6 +80,8 @@ struct MapEntity {
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
     uint64_t worldSpawnGeneration = 0; // invalidates stale queued preview spawns
     bool pendingPlacement = false; // new catalog placement not yet accepted by transform OK
+    int32_t liveModelId = -1; // runtime source model currently rendered by gameEntity
+    EntityType liveType = EntityType::Object; // runtime type currently rendered by gameEntity
 };
 
 struct TransformBackup {
@@ -140,6 +142,7 @@ enum class ActorGenderCategory : uint8_t { Male = 0, Female = 1, Special = 2 };
 inline ActorGenderCategory GetActorGenderCategory(const CatalogEntry& entry) {
     if (entry.type != EntityType::Actor) return ActorGenderCategory::Male;
     if (entry.modelId == 1 || entry.modelId == 2 ||
+        (entry.modelId >= 290 && entry.modelId <= 299) ||
         entry.category == "Player / Special" || entry.category == "Special")
         return ActorGenderCategory::Special;
     // Stock PEDS.IDE ePedType 5 = CIVFEMALE and 22 = PROSTITUTE.
