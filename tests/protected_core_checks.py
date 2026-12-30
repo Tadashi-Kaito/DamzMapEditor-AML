@@ -546,7 +546,8 @@ def main() -> int:
         '1, 192', '1, 193', '0, 153', '0, 13', '0, 14'
     ))
     require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
-        "preset.name, preset.loop",
+        "preset.dict, preset.name,",
+        "preset.loop",
     ))
     require_tokens(ui_source, "actor editor has separate transform and animation tabs", (
         'DrawSegTab("TRANSFORMASI"',
