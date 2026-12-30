@@ -31,7 +31,7 @@ int main() {
     Check(objects.size() == 14309, "all stock object entries remain available");
     Check(vehicles.size() == 212, "all stock vehicle entries remain available");
     Check(all.size() == 14521, "combined catalogue contains objects and vehicles only");
-    Check(catalog.Filter(3, "").empty(), "obsolete actor filter has no entries");
+    Check(catalog.Filter(3, "").empty(), "stock object catalogue has no SA-MP-only entries");
 
     std::set<int32_t> objectIds;
     for (const CatalogEntry& entry : objects) {
@@ -68,16 +68,17 @@ int main() {
         "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\n"
         "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\n";
     Check(custom.LoadCatalogText(csv), "custom catalogue accepts supported rows");
-    Check(custom.Filter(0, "").size() == 3 &&
-          custom.Filter(1, "").size() == 2 &&
-          custom.Filter(2, "").size() == 1,
-          "legacy actor rows are ignored while stock, SA-MP objects and vehicles remain available");
-    const auto samp = custom.Filter(1, "wallzzz");
+    Check(custom.Filter(0, "").size() == 2 &&
+          custom.Filter(1, "").size() == 1 &&
+          custom.Filter(2, "").size() == 1 &&
+          custom.Filter(3, "").size() == 1,
+          "stock filters exclude SA-MP objects while the dedicated SA-MP filter retains them");
+    const auto samp = custom.Filter(3, "wallzzz");
     Check(samp.size() == 1 && samp[0].modelId == -2000 &&
           samp[0].source == "samp_local" && samp[0].baseModelId == 19379 &&
           samp[0].dffFile == "wallzzz.dff" && samp[0].txdFile == "wallzzz.txd",
           "SA-MP virtual object manifest preserves negative ID, base ID and asset files");
-    Check(custom.Filter(1, "-30001").empty() && custom.Filter(1, "-2001").empty(),
+    Check(custom.Filter(3, "-30001").empty() && custom.Filter(3, "-2001").empty(),
           "SA-MP virtual object ID range and asset filenames are validated");
 
     char sampRootTemplate[] = "/tmp/damz-samp-catalog-XXXXXX";
@@ -102,7 +103,7 @@ int main() {
     Check(sampManifest.LoadSampObjectManifest(sampRoot + "/objects.csv",
                                                modelsDir, texturesDir),
           "load SA-MP manifest when its DFF and TXD assets exist");
-    const auto availableSampObjects = sampManifest.Filter(1, "");
+    const auto availableSampObjects = sampManifest.Filter(3, "");
     Check(availableSampObjects.size() == 1 &&
           availableSampObjects[0].modelId == -2000,
           "SA-MP manifest hides rows whose local DFF or TXD file is missing");

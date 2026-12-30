@@ -5,7 +5,7 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 ## Fitur dan alur UI
 
 - Tall Right Rail: panel vertikal slide-in dari sisi kanan dengan mode Hidden, Chip, Rail, dan Gizmo.
-- Tiga tab utama: Maps untuk slot, Catalog untuk mencari/memilih entitas, dan Edit untuk pengaturan UI serta kecepatan transform.
+- Lima tab utama: Maps, Catalog (khusus objek dan kendaraan bawaan GTA SA), SA-MP (khusus objek custom dengan kategori dari `objects.csv`), Dunia, dan Setelan.
 - Transform focus: setelah entitas dipilih, rail disembunyikan dan kontrol posisi/rotasi/skala tampil. Skala hanya tersedia untuk objek. OK menyimpan perubahan; bila penyimpanan gagal, mode edit dan backup tetap aktif. Cancel mengembalikan model, nama, sumber, posisi, rotasi, dan skala ke kondisi awal.
 - Named mapping JSON: saat membuat mapping, pengguna mengisi nama. File memakai nama tersebut (mis. `Kota_Bandung.json`); nama ganda memunculkan peringatan dengan saran otomatis `(1)`, `(2)`, dan seterusnya. File lama tidak ditimpa. File legacy `mapping_X.json` tetap didukung.
 - Atomic save: tulis ke `.tmp`, flush dan fsync, lalu rename ke file tujuan. Pembuatan mapping baru memakai pemeriksaan eksklusif agar file bernama sama tidak tertimpa.
@@ -17,6 +17,7 @@ Plugin Android Mod Loader 64-bit (arm64-v8a) untuk GTA San Andreas Android 2.10 
 
 Data perangkat utama: `/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/` (fallback: `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/DamzMods/MapEditor/`).
 - `maps/` — file JSON hasil mapping, memakai nama yang diberikan saat membuat mapping (contoh `Kota_Bandung.json`).
+- `SA-MP/objects.csv` — daftar objek custom SA-MP; kolom kategori menjadi filter di tab SA-MP.
 - `SA-MP/models/` — aset model SA-MP (.dff).
 - `SA-MP/textures/` — aset tekstur SA-MP (.txd).
 - `SA-MP/collision/` — aset collision SA-MP (.col).

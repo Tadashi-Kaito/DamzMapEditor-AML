@@ -943,6 +943,151 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
 }
 
+static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
+                           const EditorUiCallbacks& cb, float s) {
+    const float btnH = 42.0f * s;
+    const float keyboardButtonWidth = 78.0f * s;
+
+    ImGui::TextColored(kAccent, "OBJEK SA-MP");
+    ImGui::TextDisabled("Khusus model custom SA-MP dengan aset DFF dan TXD lokal.");
+
+    ImGui::SetNextItemWidth(std::max(80.0f,
+        ImGui::GetContentRegionAvail().x - keyboardButtonWidth - 6.0f * s));
+    TouchInputTextWithHint("##samp_search", "Cari ID / nama / model DFF...", state.searchQuery,
+                           sizeof(state.searchQuery));
+    if (ImGui::IsItemActivated()) state.searchKeyboardOpen = true;
+    ImGui::SameLine(0.0f, 6.0f * s);
+    if (TouchButton(state.searchKeyboardOpen ? "TUTUP" : "KEYS",
+                    ImVec2(keyboardButtonWidth, 36.0f * s))) {
+        state.searchKeyboardOpen = !state.searchKeyboardOpen;
+    }
+    if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
+
+    struct SampCatalogFilterCache {
+        const EntityCatalog* source = nullptr;
+        size_t sourceSize = 0;
+        std::string query;
+        std::string category;
+        std::vector<std::string> categories;
+        std::vector<size_t> indices;
+    };
+    static SampCatalogFilterCache cache;
+    const size_t sourceSize = catalog.All().size();
+    const std::string query(state.searchQuery);
+
+    if (cache.source != &catalog || cache.sourceSize != sourceSize) {
+        cache.categories = catalog.Categories(3);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        const std::string selected = state.catalogCategoryFilter;
+        if (!selected.empty() &&
+            std::find(cache.categories.begin(), cache.categories.end(), selected) == cache.categories.end()) {
+            state.catalogCategoryFilter[0] = '\\0';
+        }
+    }
+
+    static bool categoryPickerOpen = false;
+    static TouchScrollState categoryTouchScroll;
+    ImGui::SetNextItemWidth(-1.0f);
+    const char* categoryPreview = state.catalogCategoryFilter[0]
+        ? state.catalogCategoryFilter : "Semua kategori SA-MP";
+    if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
+        categoryPickerOpen = !categoryPickerOpen;
+        categoryTouchScroll = TouchScrollState{};
+    }
+
+    if (categoryPickerOpen) {
+        const ImVec2 anchor = ImGui::GetItemRectMin();
+        const ImVec2 anchorMax = ImGui::GetItemRectMax();
+        const float popupW = anchorMax.x - anchor.x;
+        const float availableBelow = ImGui::GetIO().DisplaySize.y - anchorMax.y - 12.0f * s;
+        const float availableAbove = anchor.y - 12.0f * s;
+        const bool placeAbove = availableBelow < 140.0f * s && availableAbove > availableBelow;
+        const float popupH = std::max(120.0f * s, std::min(260.0f * s,
+            placeAbove ? availableAbove : availableBelow));
+        ImGui::SetNextWindowPos(
+            ImVec2(anchor.x, placeAbove ? anchor.y - popupH - 4.0f * s : anchorMax.y + 4.0f * s),
+            ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.98f);
+        const ImGuiWindowFlags popupFlags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (ImGui::Begin("##DamzSampCategoryPicker", &categoryPickerOpen, popupFlags)) {
+            TouchBeginChild("##DamzSampCategoryPickerList", ImVec2(0, 0), false,
+                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
+            ImGui::BeginDisabled(categorySwipeActive);
+            const bool allSelected = state.catalogCategoryFilter[0] == '\\0';
+            if (TouchSelectable("Semua kategori SA-MP", allSelected, 0, ImVec2(0, btnH))) {
+                state.catalogCategoryFilter[0] = '\\0';
+                state.searchQuery[0] = '\\0';
+                categoryPickerOpen = false;
+            }
+            for (const std::string& category : cache.categories) {
+                const bool selected = category == state.catalogCategoryFilter;
+                if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
+                    std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
+                                  "%s", category.c_str());
+                    state.searchQuery[0] = '\\0';
+                    categoryPickerOpen = false;
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::EndChild();
+        }
+        ImGui::End();
+    }
+
+    const std::string selectedCategory(state.catalogCategoryFilter);
+    if (cache.source != &catalog || cache.sourceSize != sourceSize ||
+        cache.query != query || cache.category != selectedCategory) {
+        cache.indices = catalog.FilterIndices(3, state.searchQuery, state.catalogCategoryFilter);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        cache.query = query;
+        cache.category = selectedCategory;
+    }
+
+    const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
+    ImGui::TextDisabled("%zu objek SA-MP cocok dengan kategori/filter", cache.indices.size());
+    if (!canSpawn) {
+        ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
+    }
+
+    if (cache.indices.empty()) {
+        ImGui::TextWrapped(
+            "Belum ada objek SA-MP yang siap dipakai. Pastikan objects.csv memiliki kategori, "
+            "virtual ID, base model ID, serta file DFF dan TXD yang tersedia di folder SA-MP.");
+        if (TouchButton("Atur ulang filter SA-MP", ImVec2(-1.0f, 38.0f * s))) {
+            state.catalogCategoryFilter[0] = '\\0';
+            state.searchQuery[0] = '\\0';
+            cache.indices = catalog.FilterIndices(3, "", "");
+            cache.query.clear();
+            cache.category.clear();
+        }
+        return;
+    }
+
+    const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "KATEGORI OBJEK SA-MP");
+    ImGui::TextDisabled("Dipilih: %s",
+        selectedCategory.empty() ? "Semua kategori SA-MP" : selectedCategory.c_str());
+    ImGui::TextWrapped(
+        "Tekan OKE untuk memunculkan objek pertama pada kategori ini. Gunakan Sebelumnya/Berikutnya "
+        "untuk mencari objek lain.");
+    ImGui::TextDisabled("Model pertama: [%d] %s", firstEntry.modelId, firstEntry.name.c_str());
+
+    ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);
+    if (TouchButton("OKE", ImVec2(-1.0f, 48.0f * s)) && cb.onSpawnEntity) {
+        cb.onSpawnEntity(firstEntry);
+        state.selectedCatalogIndex = -1;
+    }
+    ImGui::EndDisabled();
+}
+
 static void DrawEditTab(EditorState& state, float s) {
     ImGui::TextColored(kAccent, "TAMPILAN");
     ImGui::TextDisabled("Atur tampilan panel editor.");
@@ -1377,14 +1522,36 @@ void DrawMapEditorUi(EditorState& state,
 
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
-            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 3.0f) / 4.0f;
-            if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
+            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 4.0f) / 5.0f;
+            if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::Maps;
+            }
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
+            if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) {
+                if (state.railTab != RailTab::Catalog) {
+                    state.searchQuery[0] = '\\0';
+                    state.catalogCategoryFilter[0] = '\\0';
+                    state.searchKeyboardOpen = false;
+                }
+                state.railTab = RailTab::Catalog;
+            }
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Dunia", state.railTab == RailTab::World, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::World;
+            if (DrawSegTab("SA-MP", state.railTab == RailTab::Samp, state.uiOpacity, tabH, tabW)) {
+                if (state.railTab != RailTab::Samp) {
+                    state.searchQuery[0] = '\\0';
+                    state.catalogCategoryFilter[0] = '\\0';
+                    state.searchKeyboardOpen = false;
+                }
+                state.railTab = RailTab::Samp;
+            }
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Setelan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
+            if (DrawSegTab("Dunia", state.railTab == RailTab::World, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::World;
+            }
+            ImGui::SameLine(0.0f, tabGap);
+            if (DrawSegTab("Setelan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::Edit;
+            }
             ImGui::Spacing();
             ImGui::Separator();
 
@@ -1392,6 +1559,8 @@ void DrawMapEditorUi(EditorState& state,
                 DrawMapsTab(state, callbacks, s);
             } else if (state.railTab == RailTab::Catalog) {
                 DrawCatalogTab(state, catalog, callbacks, s);
+            } else if (state.railTab == RailTab::Samp) {
+                DrawSampTab(state, catalog, callbacks, s);
             } else if (state.railTab == RailTab::World) {
                 DrawWorldTab(state, callbacks, s);
             } else {

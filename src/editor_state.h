@@ -19,6 +19,7 @@ enum class UiMode {
 enum class RailTab {
     Maps = 0,
     Catalog,
+    Samp,
     World,
     Edit
 };

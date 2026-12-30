@@ -50,10 +50,20 @@ bool IsSafeAssetBasename(const std::string& name, const char* extension) {
 
 bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) return false;
-    if (typeFilter == 1) return entry.type == EntityType::Object;
+
+    const bool sampLocal = entry.source == "samp_local";
+    if (typeFilter == 3) {
+        return entry.type == EntityType::Object && sampLocal;
+    }
+    if (typeFilter == 1) {
+        return entry.type == EntityType::Object && !sampLocal;
+    }
     if (typeFilter == 2) return entry.type == EntityType::Vehicle;
     if (typeFilter != 0) return false;
-    return entry.type == EntityType::Object || entry.type == EntityType::Vehicle;
+
+    // The normal GTA SA catalogue must not mix custom SA-MP models into stock objects.
+    return (entry.type == EntityType::Object && !sampLocal) ||
+           entry.type == EntityType::Vehicle;
 }
 
 } // namespace
