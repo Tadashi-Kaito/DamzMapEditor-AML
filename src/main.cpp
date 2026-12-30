@@ -840,17 +840,21 @@ static bool IsFinitePosition(const Vec3& p) {
 }
 
 static bool SameWorldRemoval(const WorldRemovalRecord& record, int32_t modelId,
-                             const Vec3& pos) {
+                             const Vec3& pos, uint16_t randomSeed = 0) {
     if (record.modelId != modelId) return false;
+    // Legacy v1/v2 records have no seed and remain position-based.
+    if (record.randomSeed != 0 && randomSeed != 0 &&
+        record.randomSeed != randomSeed) return false;
     const float dx = record.pos.x - pos.x;
     const float dy = record.pos.y - pos.y;
     const float dz = record.pos.z - pos.z;
-    return (dx * dx + dy * dy + dz * dz) <= 0.0225f; // 15 cm tolerance
+    return (dx * dx + dy * dy + dz * dz) <= 0.0001f; // 1 cm tolerance
 }
 
-static bool MatchesDeletedWorldBuilding(int32_t modelId, const Vec3& pos) {
+static bool MatchesDeletedWorldBuilding(int32_t modelId, const Vec3& pos,
+                                        uint16_t randomSeed = 0) {
     for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
-        if (SameWorldRemoval(record, modelId, pos)) return true;
+        if (SameWorldRemoval(record, modelId, pos, randomSeed)) return true;
     }
     return false;
 }
@@ -885,11 +889,12 @@ static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
         if (outError) *outError = "Tidak bisa membuat daftar penghapusan.";
         return false;
     }
-    bool ok = std::fprintf(file, "# DamzMapEditor world removals v2: group,model,x,y,z\n") > 0;
+    bool ok = std::fprintf(file, "# DamzMapEditor world removals v3: group,model,seed,x,y,z\n") > 0;
     for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
         if (!ok) break;
-        ok = std::fprintf(file, "%u,%d,%.4f,%.4f,%.4f\n",
+        ok = std::fprintf(file, "%u,%d,%u,%.4f,%.4f,%.4f\n",
                           record.groupId, record.modelId,
+                          static_cast<unsigned>(record.randomSeed),
                           record.pos.x, record.pos.y, record.pos.z) > 0;
     }
     if (ok) ok = std::fflush(file) == 0;
@@ -910,6 +915,8 @@ static void LoadWorldRemovalRecords() {
     g_worldRemovalRecords.clear();
     g_worldUndoStack.clear();
     g_worldSelectedGroup.clear();
+    g_worldPreviewCandidate = {};
+    g_worldPreviewCandidateValid = false;
     g_worldSelectedBuilding = nullptr;
     g_nextWorldRemovalGroupId = 1;
 
@@ -922,28 +929,35 @@ static void LoadWorldRemovalRecords() {
             while (std::fgets(line, sizeof(line), file) &&
                    g_worldRemovalRecords.size() < kMaxWorldRemovalRecords) {
                 unsigned groupId = 0;
+                unsigned seedValue = 0;
                 int modelId = -1;
                 Vec3 pos {};
-                const int v2Fields = std::sscanf(line, "%u,%d,%f,%f,%f",
-                    &groupId, &modelId, &pos.x, &pos.y, &pos.z);
-                if (v2Fields != 5) {
-                    // v1 compatibility: one old line represented one removed building.
-                    if (std::sscanf(line, "%d,%f,%f,%f",
-                                    &modelId, &pos.x, &pos.y, &pos.z) != 4) {
-                        continue;
+                const int v3Fields = std::sscanf(line, "%u,%d,%u,%f,%f,%f",
+                    &groupId, &modelId, &seedValue, &pos.x, &pos.y, &pos.z);
+                if (v3Fields != 6) {
+                    const int v2Fields = std::sscanf(line, "%u,%d,%f,%f,%f",
+                        &groupId, &modelId, &pos.x, &pos.y, &pos.z);
+                    if (v2Fields != 5) {
+                        // v1 compatibility: one old line represented one removed building.
+                        if (std::sscanf(line, "%d,%f,%f,%f",
+                                        &modelId, &pos.x, &pos.y, &pos.z) != 4) {
+                            continue;
+                        }
+                        groupId = g_nextWorldRemovalGroupId++;
                     }
-                    groupId = g_nextWorldRemovalGroupId++;
+                    seedValue = 0;
                 }
                 if (groupId == 0 || modelId < 0 || modelId >= 20000 ||
-                    !IsFinitePosition(pos)) continue;
+                    seedValue > 65535 || !IsFinitePosition(pos)) continue;
+                const uint16_t randomSeed = static_cast<uint16_t>(seedValue);
                 const bool duplicate = std::any_of(
                     g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
                     [&](const WorldRemovalRecord& r) {
-                        return SameWorldRemoval(r, modelId, pos);
+                        return SameWorldRemoval(r, modelId, pos, randomSeed);
                     });
                 if (!duplicate) {
                     g_worldRemovalRecords.push_back({
-                        modelId, pos, static_cast<uint32_t>(groupId)
+                        modelId, pos, randomSeed, static_cast<uint32_t>(groupId)
                     });
                     if (groupId >= g_nextWorldRemovalGroupId &&
                         groupId < std::numeric_limits<uint32_t>::max()) {
