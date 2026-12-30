@@ -47,7 +47,14 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Object stock: memakai hook streaming dan `CObject::Create`.
 - Vehicle stock: memakai `CCarCtrl::CreateCarForScript`.
 - Entri aktor dari JSON mapping lama dilewati saat pemuatan; objek/kendaraan dalam file yang sama tetap dipertahankan.
-- SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
+- SA-MP simple custom objects (AddSimpleModel / 0.3.DL-style): local manifest `SA-MP/objects.csv` registers virtual object IDs `-1000..-30000`, their stock `baseModelId`, DFF and TXD basenames.
+- At spawn, MapEditor streams and creates a normal GTA `CObject` using the positive stock `baseModelId` (so collision stays with the stock base model), then replaces only its visible RenderWare atomic with a cloned DFF atomic. The custom TXD is loaded into a dedicated TXD slot.
+- Put DFF files in `SA-MP/models` and TXD files in `SA-MP/textures`. The manifest accepts only safe filenames (no directories or path traversal) and only exposes entries when both files exist and are non-empty.
+- The app creates `SA-MP/objects.csv` with a commented example on first launch. Example row: `object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd`.
+- Pick the SA-MP object from the regular **Objek** catalog; it previews, transforms, saves and reloads through the existing mapping lifecycle. The screen marker displays the virtual negative ID; the hidden live engine entity keeps its positive base model ID.
+- Runtime cache is capped at 24 custom models per GTA process to keep memory bounded. Restart GTA after changing a manifest row or replacing its DFF/TXD so the cached asset is loaded again.
+- `SA-MP/collision` is created for future compatibility, but AddSimpleModel-style simple objects use the selected stock `baseModelId` for collision; standalone custom COL replacement is not implemented in this phase.
+- ARM64 CI verifies parser, mapping round-trip, protected Object/Vehicle lifecycle and native compilation. In-game rendering/collision checks still require GTA SA Android 2.10 device testing.
 
 
 ## World Editor (stock static map buildings)
