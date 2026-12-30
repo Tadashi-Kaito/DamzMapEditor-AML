@@ -349,6 +349,9 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
         ImGui::TextDisabled("Posisi: %.2f, %.2f, %.2f",
                             state.worldTargetPos.x, state.worldTargetPos.y,
                             state.worldTargetPos.z);
+        ImGui::TextColored(kSuccess, "Bagian dalam grup: %zu",
+                           state.worldTargetGroupCount);
+        ImGui::TextWrapped("Grup memakai hubungan LOD dan footprint collision yang bertumpang tindih. Bangunan tetangga yang hanya berdekatan tidak dimasukkan.");
     } else {
         ImGui::TextDisabled("Belum ada target. Arahkan kamera ke bangunan map, lalu tekan Pilih.");
     }
@@ -357,8 +360,12 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
     ImGui::PushStyleColor(ImGuiCol_Button,
         WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), alpha));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    ImGui::BeginDisabled(!state.worldTargetValid || !cb.onWorldDeleteTarget);
-    if (TouchButton("HAPUS OBJEK", ImVec2(-1.0f, 44.0f * s)) &&
+    char deleteLabel[72];
+    std::snprintf(deleteLabel, sizeof(deleteLabel), "HAPUS GRUP (%zu BAGIAN)",
+                  state.worldTargetGroupCount);
+    ImGui::BeginDisabled(!state.worldTargetValid ||
+                         state.worldTargetGroupCount == 0 || !cb.onWorldDeleteTarget);
+    if (TouchButton(deleteLabel, ImVec2(-1.0f, 44.0f * s)) &&
         cb.onWorldDeleteTarget) {
         cb.onWorldDeleteTarget();
     }
@@ -368,10 +375,10 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "PENGHAPUSAN TERSIMPAN");
-    ImGui::Text("%zu objek map dihapus", state.worldRemovedCount);
+    ImGui::Text("%zu bagian bangunan tersimpan", state.worldRemovedCount);
     ImGui::BeginDisabled(!state.worldRemovalReady ||
                          state.worldRemovedCount == 0 || !cb.onWorldUndo);
-    if (TouchButton("URUNGKAN HAPUS TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
+    if (TouchButton("URUNGKAN GRUP TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
         cb.onWorldUndo) {
         cb.onWorldUndo();
     }
