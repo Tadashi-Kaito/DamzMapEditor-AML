@@ -280,6 +280,13 @@ struct AppliedActorAnimation {
 };
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
+struct ActorAnimationRemovalLock {
+    void* entity = nullptr;
+    Vec3 position {};
+    int64_t expiresAtMs = 0;
+};
+static std::unordered_map<EntityKey, ActorAnimationRemovalLock, EntityKeyHash>
+    g_actorAnimationRemovalLocks;
 // Avoid repeating the informational log while an IFP block streams in.
 static std::unordered_map<int32_t, bool> g_requestedActorAnimationBlocks;
 struct AppliedActorRotation { void* entity = nullptr; Vec3 rotation {}; };
@@ -2295,6 +2302,7 @@ static void SetupCallbacks() {
         selected->anim.dict = dict;
         selected->anim.name = name;
         selected->anim.loop = loop;
+        selected->anim.removeRequested = false;
         ++selected->anim.revision;
         if (selected->anim.revision == 0) selected->anim.revision = 1;
         SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
@@ -2302,6 +2310,20 @@ static void SetupCallbacks() {
         WriteLog("Queued stock actor animation %s loop=%d for (S%d:#%llu).",
                  selected->anim.name.c_str(), loop ? 1 : 0, key.ownerSlot,
                  static_cast<unsigned long long>(key.uid));
+    };
+
+    g_callbacks.onRemoveActorAnimation = [](const EntityKey& key) {
+        if (!g_state.hasSelection || !(g_state.selectedKey == key)) return;
+        MapEntity* selected = FindSelectedEntity();
+        if (!selected || selected->type != EntityType::Actor ||
+            selected->anim.name.empty() || selected->anim.removeRequested) return;
+        selected->anim.removeRequested = true;
+        ++selected->anim.revision;
+        if (selected->anim.revision == 0) selected->anim.revision = 1;
+        SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
+        g_state.lastStatus = "Menghapus animasi aktor...";
+        WriteLog("Queued actor animation removal for (S%d:#%llu).",
+                 key.ownerSlot, static_cast<unsigned long long>(key.uid));
     };
 
     g_callbacks.onDeleteSelected = []() {
@@ -2486,20 +2508,85 @@ static void ApplyPendingActorAnimations() {
         uint64_t revision = 0;
         std::string encoded;
         bool loop = true;
+        bool removeRequested = false;
+        Vec3 mapPosition {};
     };
     std::vector<PendingAnimation> pending;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         pending.reserve(g_state.entities.size());
         for (const MapEntity& entity : g_state.entities) {
-            if (entity.type != EntityType::Actor || !entity.gameEntity ||
-                entity.anim.dict != "stock" || entity.anim.name.empty()) continue;
+            if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
+            const bool hasStockAnimation =
+                entity.anim.dict == "stock" && !entity.anim.name.empty();
+            if (!entity.anim.removeRequested && !hasStockAnimation) continue;
             pending.push_back({entity.key, entity.gameEntity, entity.anim.revision,
-                               entity.anim.name, entity.anim.loop});
+                               entity.anim.name, entity.anim.loop,
+                               entity.anim.removeRequested, entity.pos});
         }
     }
 
     for (const PendingAnimation& item : pending) {
+        if (item.removeRequested) {
+            const auto appliedForRemoval = g_appliedActorAnimations.find(item.key);
+            bool fadedOwnedAnimation = false;
+            if (appliedForRemoval != g_appliedActorAnimations.end() &&
+                appliedForRemoval->second.entity == item.entity &&
+                appliedForRemoval->second.owned) {
+                const auto* entityPrefix =
+                    static_cast<const EntityPrefixLayout*>(item.entity);
+                if (entityPrefix->rwObject) {
+                    fadedOwnedAnimation = FadeTrackedActorAnimation(
+                        entityPrefix->rwObject, appliedForRemoval->second);
+                }
+            }
+            if (fadedOwnedAnimation) {
+                g_actorAnimationRemovalLocks[item.key] = {
+                    item.entity, item.mapPosition, NowMs() + 650
+                };
+            } else {
+                g_actorAnimationRemovalLocks.erase(item.key);
+            }
+            if (appliedForRemoval != g_appliedActorAnimations.end() &&
+                appliedForRemoval->second.entity == item.entity) {
+                g_appliedActorAnimations.erase(appliedForRemoval);
+            }
+            g_reportedActorAnimationIssues.erase(item.key);
+
+            {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                for (MapEntity& entity : g_state.entities) {
+                    if (!(entity.key == item.key) || entity.gameEntity != item.entity ||
+                        !entity.anim.removeRequested ||
+                        entity.anim.revision != item.revision) continue;
+                    entity.anim.dict.clear();
+                    entity.anim.name.clear();
+                    entity.anim.removeRequested = false;
+                    ++entity.anim.revision;
+                    if (entity.anim.revision == 0) entity.anim.revision = 1;
+                    SetSlotFlag(g_state.dirtySlots, entity.key.ownerSlot, true);
+                    g_state.lastStatus = "Animasi dihapus. Rotasi aktor siap diatur.";
+                    break;
+                }
+            }
+            WriteLog("Actor animation removal processed faded=%d (S%d:#%llu).",
+                     fadedOwnedAnimation ? 1 : 0, item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+            continue;
+        }
+
+        if (!g_blendActorAnimation && !g_addActorAnimation) {
+            static bool loggedMissingAnimationApi = false;
+            if (!loggedMissingAnimationApi) {
+                WriteLog("WARN: actor animation APIs unavailable (BlendAnimation=%p AddAnimation=%p).",
+                         reinterpret_cast<void*>(g_blendActorAnimation),
+                         reinterpret_cast<void*>(g_addActorAnimation));
+                loggedMissingAnimationApi = true;
+            }
+            continue;
+        }
+
+        g_actorAnimationRemovalLocks.erase(item.key);
         const auto applied = g_appliedActorAnimations.find(item.key);
         bool hasPreviousApplied = applied != g_appliedActorAnimations.end() &&
                                   applied->second.entity == item.entity;
@@ -2774,9 +2861,21 @@ static void ApplyPendingActorRotations() {
             const bool wasControlled = applied != g_appliedActorRotations.end() &&
                                        applied->second.entity == entity.gameEntity;
             const bool hasAnimation = entity.anim.dict == "stock" && !entity.anim.name.empty();
-            if (!hasRotation && !wasControlled && !hasAnimation) continue;
+            bool keepAtMapPlacement = hasAnimation;
+            Vec3 placementPosition = entity.pos;
+            const auto removalLock = g_actorAnimationRemovalLocks.find(entity.key);
+            if (removalLock != g_actorAnimationRemovalLocks.end()) {
+                if (removalLock->second.entity == entity.gameEntity &&
+                    NowMs() < removalLock->second.expiresAtMs) {
+                    keepAtMapPlacement = true;
+                    placementPosition = removalLock->second.position;
+                } else {
+                    g_actorAnimationRemovalLocks.erase(removalLock);
+                }
+            }
+            if (!hasRotation && !wasControlled && !keepAtMapPlacement) continue;
             pending.push_back({entity.key, entity.gameEntity, entity.rot,
-                               entity.pos, hasAnimation});
+                               placementPosition, keepAtMapPlacement});
         }
     }
 
