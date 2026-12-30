@@ -8,6 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATH = ROOT / "src" / "editor_ui.cpp"
+MAIN_SOURCE_PATH = ROOT / "src" / "main.cpp"
 
 EXPECTED_CSV = """0,Attractors,Stepsit_in,false
 0,Attractors,Stepsit_loop,true
@@ -225,6 +226,27 @@ def main() -> int:
         fail("UI does not iterate all eight animation categories")
     if "state.actorAnimationCategory == 7" not in source or "aktor tidak otomatis" not in source:
         fail("contextual category warning is missing")
+
+    # Non-ped blocks must be verified through the engine APIs rather than a
+    # raw ms_pArrayBase mirror: on adjusted builds that pointer can differ from
+    # the static CStreaming::ms_aInfoForModel address.
+    main_source = MAIN_SOURCE_PATH.read_text(encoding="utf-8")
+    required_streaming_checks = [
+        "CStreaming::IsObjectInCdImage",
+        "g_getAnimationBlock(animationBlockName)",
+        "g_isObjectInCdImage(animationModelId)",
+        "blockLayout.loaded != 0",
+        "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
+    ]
+    for required in required_streaming_checks:
+        if required not in main_source:
+            fail(f"engine-backed IFP streaming check is missing: {required}")
+    if "animationInfo.cdSize == 0" in main_source:
+        fail("actor animation streaming still rejects blocks using the raw CD-size mirror")
+    if "_ZN10CStreaming17IsObjectInCdImageEi" not in main_source:
+        fail("CStreaming::IsObjectInCdImage symbol is not resolved")
+    if "_ZN12CAnimManager17GetAnimationBlockEPKc" not in main_source:
+        fail("CAnimManager::GetAnimationBlock symbol is not resolved")
 
     print(
         "actor_animation_catalog_tests: PASS "
