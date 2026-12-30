@@ -231,6 +231,7 @@ using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
 using AnimBlockRefFn = void (*)(int32_t);
 using GetAnimationBlockNameFn = const char* (*)(int32_t);
 using GetAnimationBlockIndexFn = int32_t (*)(const char*);
+using GetActorAnimationAssociationByNameFn = void* (*)(int32_t, const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 using FirstActorAnimationAssociationFn = void* (*)(void*);
@@ -258,6 +259,28 @@ struct ActorAnimationAssociationLayout64 {
 
 static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46,
               "Unexpected ARM64 CAnimBlendAssociation flags offset");
+
+// ARM64 CAnimBlendStaticAssociation metadata used to translate an open.mp
+// library/name pair into the native association group and global AnimationId.
+// This is a different layout from the running CAnimBlendAssociation above.
+struct ActorAnimationStaticAssociationLayout64 {
+    void* vtable;
+    uint16_t numBlendNodes;
+    int16_t animationId;
+    int16_t groupId;
+    uint16_t flags;
+    void* blendSequences;
+    void* hierarchy;
+};
+static_assert(offsetof(ActorAnimationStaticAssociationLayout64, animationId) == 0x0A,
+              "Unexpected ARM64 CAnimBlendStaticAssociation animation-id offset");
+static_assert(offsetof(ActorAnimationStaticAssociationLayout64, groupId) == 0x0C,
+              "Unexpected ARM64 CAnimBlendStaticAssociation group-id offset");
+static_assert(offsetof(ActorAnimationStaticAssociationLayout64, flags) == 0x0E,
+              "Unexpected ARM64 CAnimBlendStaticAssociation flags offset");
+static_assert(offsetof(ActorAnimationStaticAssociationLayout64, hierarchy) == 0x18,
+              "Unexpected ARM64 CAnimBlendStaticAssociation hierarchy offset");
+
 
 // ARM64 GTA SA 2.10 CAnimBlendClumpData layout. The 16-byte association
 // list is followed by the frame count, an aligned ped-position pointer,
@@ -385,6 +408,7 @@ static SetActorAnimationBlendFn g_setActorAnimationBlend = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
+static GetActorAnimationAssociationByNameFn g_getActorAnimationAssociationByName = nullptr;
 static AnimBlockRefFn g_addAnimBlockRef = nullptr;
 static AnimBlockRefFn g_removeAnimBlockRef = nullptr;
 static std::unordered_map<void*, std::vector<int32_t>> g_actorAnimationBlockRefs;
@@ -2752,6 +2776,7 @@ static void ApplyPendingActorAnimations() {
         EntityKey key {};
         void* entity = nullptr;
         uint64_t revision = 0;
+        std::string library;
         std::string encoded;
         bool loop = true;
         bool removeRequested = false;
@@ -2763,11 +2788,11 @@ static void ApplyPendingActorAnimations() {
         pending.reserve(g_state.entities.size());
         for (const MapEntity& entity : g_state.entities) {
             if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
-            const bool hasStockAnimation =
-                entity.anim.dict == "stock" && !entity.anim.name.empty();
-            if (!entity.anim.removeRequested && !hasStockAnimation) continue;
+            const bool hasActorAnimation =
+                !entity.anim.dict.empty() && !entity.anim.name.empty();
+            if (!entity.anim.removeRequested && !hasActorAnimation) continue;
             pending.push_back({entity.key, entity.gameEntity, entity.anim.revision,
-                               entity.anim.name, entity.anim.loop,
+                               entity.anim.dict, entity.anim.name, entity.anim.loop,
                                entity.anim.removeRequested, entity.pos});
         }
     }
@@ -2878,26 +2903,48 @@ static void ApplyPendingActorAnimations() {
             wasAlreadyApplied = false;
         }
 
+        const bool legacyStockKey = item.library == "stock";
         int32_t groupId = -1;
         int32_t animationId = -1;
-        if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
-            groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 400) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: invalid stock actor animation key '%s' for (S%d:#%llu).",
-                         item.encoded.c_str(), item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+        std::string animationBlockStorage;
+        if (legacyStockKey) {
+            if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
+                groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 2500) {
+                if (!issueAlreadyReported) {
+                    WriteLog("WARN: invalid legacy stock actor animation key '%s' for (S%d:#%llu).",
+                             item.encoded.c_str(), item.key.ownerSlot,
+                             static_cast<unsigned long long>(item.key.uid));
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
             }
-            continue;
+        } else {
+            const auto isToken = [](const std::string& value, size_t maxLength) {
+                if (value.empty() || value.size() > maxLength) return false;
+                for (unsigned char ch : value) {
+                    const bool alpha = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+                    const bool digit = ch >= '0' && ch <= '9';
+                    if (!alpha && !digit && ch != '_') return false;
+                }
+                return true;
+            };
+            if (!isToken(item.library, 15) || !isToken(item.encoded, 31)) {
+                if (!issueAlreadyReported) {
+                    WriteLog("WARN: invalid actor animation library/name pair library='%s' name='%s' (S%d:#%llu).",
+                             item.library.c_str(), item.encoded.c_str(), item.key.ownerSlot,
+                             static_cast<unsigned long long>(item.key.uid));
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
+            }
+            animationBlockStorage = item.library;
         }
 
-        // AnimationId is a global GTA animation enum that already includes the
-        // selected group's animation offset. Never remap it to a local 0..N index.
-
-        // Assoc groups are backed by separately streamed IFP files. Do not call
-        // BlendAnimation until the selected group's block has finished loading
-        // and CStreaming has created its animation associations.
-        if (!g_getAnimationBlockName || !g_getAnimationBlockIndex) {
+        // Legacy map files store groupId:globalAnimationId. New presets store
+        // the open.mp library + animation name and resolve them against GTA's
+        // native CAnimBlendStaticAssociation table after that IFP is streamed.
+        if (!g_getAnimationBlockName || !g_getAnimationBlockIndex ||
+            (!legacyStockKey && !g_getActorAnimationAssociationByName)) {
             if (!issueAlreadyReported) {
                 WriteLog("WARN: CAnimManager block-name/index APIs unavailable "
                          "(GetAnimBlockName=%p GetAnimationBlockIndex=%p) for group=%d (S%d:#%llu).",
@@ -2909,16 +2956,20 @@ static void ApplyPendingActorAnimations() {
             }
             continue;
         }
-        const char* animationBlockName = g_getAnimationBlockName(groupId);
-        if (!animationBlockName || !animationBlockName[0]) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager::GetAnimBlockName returned an empty name for group=%d (S%d:#%llu).",
-                         groupId, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+        if (legacyStockKey) {
+            const char* resolvedBlockName = g_getAnimationBlockName(groupId);
+            if (!resolvedBlockName || !resolvedBlockName[0]) {
+                if (!issueAlreadyReported) {
+                    WriteLog("WARN: CAnimManager::GetAnimBlockName returned an empty name for legacy group=%d (S%d:#%llu).",
+                             groupId, item.key.ownerSlot,
+                             static_cast<unsigned long long>(item.key.uid));
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
             }
-            continue;
+            animationBlockStorage = resolvedBlockName;
         }
+        const char* animationBlockName = animationBlockStorage.c_str();
         const int32_t animationBlockIndex = g_getAnimationBlockIndex(animationBlockName);
         if (animationBlockIndex < 0 || animationBlockIndex >= kIfpModelBlockCount) {
             if (!issueAlreadyReported) {
@@ -3041,6 +3092,59 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
+        if (!legacyStockKey) {
+            bool foundNamedAssociation = false;
+            for (int32_t candidateGroup = 0; candidateGroup < 118; ++candidateGroup) {
+                const char* candidateBlock = g_getAnimationBlockName(candidateGroup);
+                if (!candidateBlock || !candidateBlock[0]) continue;
+
+                const auto equalIgnoreCase = [](const char* left, const char* right) {
+                    if (!left || !right) return false;
+                    while (*left && *right) {
+                        unsigned char a = static_cast<unsigned char>(*left++);
+                        unsigned char b = static_cast<unsigned char>(*right++);
+                        if (a >= 'A' && a <= 'Z') a = static_cast<unsigned char>(a - 'A' + 'a');
+                        if (b >= 'A' && b <= 'Z') b = static_cast<unsigned char>(b - 'A' + 'a');
+                        if (a != b) return false;
+                    }
+                    return *left == '\0' && *right == '\0';
+                };
+                if (!equalIgnoreCase(candidateBlock, animationBlockName)) continue;
+
+                void* staticAssociation =
+                    g_getActorAnimationAssociationByName(candidateGroup, item.encoded.c_str());
+                if (!staticAssociation ||
+                    !IsReadableRange(staticAssociation,
+                                     sizeof(ActorAnimationStaticAssociationLayout64))) {
+                    continue;
+                }
+
+                ActorAnimationStaticAssociationLayout64 staticLayout {};
+                if (!SafeReadMemory(&staticLayout, staticAssociation, sizeof(staticLayout)))
+                    continue;
+                if (staticLayout.groupId != candidateGroup ||
+                    staticLayout.animationId < 0 || staticLayout.animationId >= 2500 ||
+                    !staticLayout.hierarchy) {
+                    continue;
+                }
+
+                groupId = staticLayout.groupId;
+                animationId = staticLayout.animationId;
+                foundNamedAssociation = true;
+                break;
+            }
+
+            if (!foundNamedAssociation) {
+                if (!issueAlreadyReported) {
+                    WriteLog("WARN: open.mp animation not found in loaded GTA association groups library=%s name=%s (S%d:#%llu).",
+                             animationBlockName, item.encoded.c_str(), item.key.ownerSlot,
+                             static_cast<unsigned long long>(item.key.uid));
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
+            }
+        }
+
         const bool samePreviousAnimation = g_blendActorAnimation && hasPreviousApplied &&
             previousApplied.groupId == groupId && previousApplied.animationId == animationId;
         if (hasPreviousApplied && !wasAlreadyApplied && !samePreviousAnimation) {
@@ -3136,7 +3240,8 @@ static void ApplyPendingActorRotations() {
             const auto applied = g_appliedActorRotations.find(entity.key);
             const bool wasControlled = applied != g_appliedActorRotations.end() &&
                                        applied->second.entity == entity.gameEntity;
-            const bool hasAnimation = entity.anim.dict == "stock" && !entity.anim.name.empty();
+            const bool hasAnimation =
+                !entity.anim.dict.empty() && !entity.anim.name.empty();
             bool keepAtMapPlacement = hasAnimation;
             Vec3 placementPosition = entity.pos;
             const auto removalLock = g_actorAnimationRemovalLocks.find(entity.key);
@@ -3816,6 +3921,9 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"));
         g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
+        g_getActorAnimationAssociationByName =
+            reinterpret_cast<GetActorAnimationAssociationByNameFn>(
+                aml->GetSym(gameLib, "_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"));
         g_addAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager15AddAnimBlockRefEi"));
         g_removeAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
@@ -3827,6 +3935,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_getAnimationBlockIndex),
                  reinterpret_cast<void*>(g_addAnimBlockRef),
                  reinterpret_cast<void*>(g_removeAnimBlockRef));
+        WriteLog("Actor animation name resolver (GetAnimAssociationByName=%p).",
+                 reinterpret_cast<void*>(g_getActorAnimationAssociationByName));
         WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p).",
                  reinterpret_cast<void*>(g_getFirstActorAnimation),
                  reinterpret_cast<void*>(g_getNextActorAnimation),
