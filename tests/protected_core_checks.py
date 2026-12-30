@@ -187,8 +187,40 @@ def main() -> int:
     special_actor = extract_braced_block(source, "static bool IsSpecialActorModelId(")
     require_tokens(special_actor, "special actor streaming classification", (
         "modelId == 1 || modelId == 2",
-        "modelId >= kSpecialModelIdBase",
-        "modelId < kSpecialModelIdBase + kSpecialActorSlotCount",
+        "IsSpecialActorModelName(item.modelName)",
+    ))
+    header = read_source("src/editor_state.h")
+    require_tokens(extract_braced_block(header, "inline bool IsSpecialActorModelName("),
+                   "named special actor model list", (
+                       '"ANDRE"', '"BBTHIN"', '"CAT"', '"KENDL"', '"COPGRL1"',
+                       '"NURGRL1"', '"CLAUDE"', '"TRUTH"', '"ZERO"',
+                   ))
+    require_tokens(extract_braced_block(header, "inline ActorGenderCategory GetActorGenderCategory("),
+                   "gender-independent special category", (
+                       "IsSpecialActorModelName(entry.modelName)",
+                       "ActorGenderCategory::Special",
+                   ))
+
+    slot_allocator = extract_braced_block(source, "static int ReserveSpecialActorSlot(")
+    require_tokens(slot_allocator, "special actor slot reuse", (
+        "preferredSlot",
+        "state.pluginOwned",
+        "state.referenceCount == 0",
+        "gameSlot.flags & 0x06u",
+    ))
+    actor_spawn = extract_braced_block(source, 'WriteLog("ACTOR_STAGE before-AddPed')
+    require_tokens(actor_spawn, "actor renderability path", (
+        "kEntityVisibleMask",
+        "CreateRwObjectFn",
+        "ACTOR_STAGE render-state",
+        "actorPrefix->rwObject",
+    ))
+    special_preempt = extract_braced_block(source, "if (c.type == EntityType::Actor && specialActor)")
+    require_tokens(special_preempt, "preview special slot preemption", (
+        "canRecyclePrevious",
+        "DestroyGameEntity(previousLive)",
+        "preferredSlot = candidateSlot",
+        "ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray, preferredSlot)",
     ))
 
     confirm = extract_braced_block(source, "g_callbacks.onConfirmCatalogSelection =")
