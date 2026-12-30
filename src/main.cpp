@@ -884,6 +884,18 @@ static std::string WorldRemovalFilePath() {
                                     : g_state.dataRoot + "/world_removals.csv";
 }
 
+static uint32_t AllocateWorldRemovalGroupId() {
+    for (size_t attempt = 0; attempt < 4096; ++attempt) {
+        uint32_t candidate = g_nextWorldRemovalGroupId++;
+        if (candidate == 0) candidate = g_nextWorldRemovalGroupId++;
+        const bool used = std::any_of(
+            g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
+            [&](const WorldRemovalRecord& r) { return r.groupId == candidate; });
+        if (!used && candidate != 0) return candidate;
+    }
+    return 0;
+}
+
 static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
     if (outError) outError->clear();
     const std::string path = WorldRemovalFilePath();
@@ -897,11 +909,12 @@ static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
         if (outError) *outError = "Tidak bisa membuat daftar penghapusan.";
         return false;
     }
-    bool ok = std::fprintf(file, "# DamzMapEditor world removals v1\n") > 0;
+    bool ok = std::fprintf(file, "# DamzMapEditor world removals v2: group,model,x,y,z\n") > 0;
     for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
         if (!ok) break;
-        ok = std::fprintf(file, "%d,%.4f,%.4f,%.4f\n",
-                          record.modelId, record.pos.x, record.pos.y, record.pos.z) > 0;
+        ok = std::fprintf(file, "%u,%d,%.4f,%.4f,%.4f\n",
+                          record.groupId, record.modelId,
+                          record.pos.x, record.pos.y, record.pos.z) > 0;
     }
     if (ok) ok = std::fflush(file) == 0;
     if (ok) ok = ::fsync(::fileno(file)) == 0;
@@ -919,8 +932,11 @@ static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
 
 static void LoadWorldRemovalRecords() {
     g_worldRemovalRecords.clear();
-    g_worldSelectedBuilding = nullptr;
     g_worldUndoStack.clear();
+    g_worldSelectedGroup.clear();
+    g_worldSelectedBuilding = nullptr;
+    g_nextWorldRemovalGroupId = 1;
+
     const std::string path = WorldRemovalFilePath();
     if (!path.empty()) {
         FILE* file = std::fopen(path.c_str(), "r");
@@ -929,17 +945,35 @@ static void LoadWorldRemovalRecords() {
             char line[256];
             while (std::fgets(line, sizeof(line), file) &&
                    g_worldRemovalRecords.size() < kMaxWorldRemovalRecords) {
+                unsigned groupId = 0;
                 int modelId = -1;
                 Vec3 pos {};
-                if (std::sscanf(line, "%d,%f,%f,%f",
-                                &modelId, &pos.x, &pos.y, &pos.z) != 4) continue;
-                if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) continue;
+                const int v2Fields = std::sscanf(line, "%u,%d,%f,%f,%f",
+                    &groupId, &modelId, &pos.x, &pos.y, &pos.z);
+                if (v2Fields != 5) {
+                    // v1 compatibility: one old line represented one removed building.
+                    if (std::sscanf(line, "%d,%f,%f,%f",
+                                    &modelId, &pos.x, &pos.y, &pos.z) != 4) {
+                        continue;
+                    }
+                    groupId = g_nextWorldRemovalGroupId++;
+                }
+                if (groupId == 0 || modelId < 0 || modelId >= 20000 ||
+                    !IsFinitePosition(pos)) continue;
                 const bool duplicate = std::any_of(
                     g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
                     [&](const WorldRemovalRecord& r) {
                         return SameWorldRemoval(r, modelId, pos);
                     });
-                if (!duplicate) g_worldRemovalRecords.push_back({modelId, pos});
+                if (!duplicate) {
+                    g_worldRemovalRecords.push_back({
+                        modelId, pos, static_cast<uint32_t>(groupId)
+                    });
+                    if (groupId >= g_nextWorldRemovalGroupId &&
+                        groupId < std::numeric_limits<uint32_t>::max()) {
+                        g_nextWorldRemovalGroupId = groupId + 1;
+                    }
+                }
             }
             std::fclose(file);
         }
@@ -949,26 +983,285 @@ static void LoadWorldRemovalRecords() {
         g_state.worldRemovalReady = !path.empty();
         g_state.worldRemovedCount = g_worldRemovalRecords.size();
         g_state.worldTargetValid = false;
+        g_state.worldTargetGroupCount = 0;
         g_state.worldTargetModelId = -1;
     }
-    WriteLog("World Editor removal list loaded: %zu records (file=%s).",
-             g_worldRemovalRecords.size(), path.c_str());
+    WriteLog("World Editor removal list loaded: %zu components (file=%s, nextGroup=%u).",
+             g_worldRemovalRecords.size(), path.c_str(), g_nextWorldRemovalGroupId);
+}
+
+static void* GetWorldBuildingLodRoot(void* building) {
+    if (!building || !g_isBuildingPointerValid ||
+        !g_isBuildingPointerValid(building)) return nullptr;
+    void* current = building;
+    // LOD links are CEntity pointers. Stop on an invalid link or a cycle instead
+    // of following an untrusted pool pointer.
+    for (int depth = 0; depth < 8; ++depth) {
+        void* next = static_cast<BuildingPoolEntityLayout*>(current)->lod;
+        if (!next || next == current || !g_isBuildingPointerValid(next)) break;
+        current = next;
+    }
+    return current;
+}
+
+static Vec3 TransformBuildingLocalPoint(void* building, const Vec3& local) {
+    const auto* prefix = static_cast<const EntityPrefixLayout*>(building);
+    if (prefix->placeable.matrix) {
+        const MatrixLayout& m = *prefix->placeable.matrix;
+        return {
+            local.x * m.xx + local.y * m.xy + local.z * m.xz + m.tx,
+            local.x * m.yx + local.y * m.yy + local.z * m.yz + m.ty,
+            local.x * m.zx + local.y * m.zy + local.z * m.zz + m.tz
+        };
+    }
+
+    const SimpleTransformLayout& t = prefix->placeable.transform;
+    const float c = std::cos(t.heading);
+    const float si = std::sin(t.heading);
+    return {
+        t.x + local.x * c - local.y * si,
+        t.y + local.x * si + local.y * c,
+        t.z + local.z
+    };
+}
+
+static bool TryGetWorldBuildingBounds(void* building, WorldBuildingBounds* out) {
+    if (!building || !out || !g_getEntityColModel) return false;
+    void* colModel = g_getEntityColModel(building);
+    if (!colModel) return false;
+
+    // CColModel begins with CBoundingBox: local min followed by local max.
+    const auto* values = static_cast<const float*>(colModel);
+    const Vec3 localMin {values[0], values[1], values[2]};
+    const Vec3 localMax {values[3], values[4], values[5]};
+    if (!IsFinitePosition(localMin) || !IsFinitePosition(localMax) ||
+        localMin.x > localMax.x || localMin.y > localMax.y ||
+        localMin.z > localMax.z ||
+        localMax.x - localMin.x > 250.0f ||
+        localMax.y - localMin.y > 250.0f ||
+        localMax.z - localMin.z > 250.0f) return false;
+
+    WorldBuildingBounds bounds;
+    bounds.min = {std::numeric_limits<float>::max(),
+                  std::numeric_limits<float>::max(),
+                  std::numeric_limits<float>::max()};
+    bounds.max = {std::numeric_limits<float>::lowest(),
+                  std::numeric_limits<float>::lowest(),
+                  std::numeric_limits<float>::lowest()};
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vec3 local {
+            (corner & 1) ? localMax.x : localMin.x,
+            (corner & 2) ? localMax.y : localMin.y,
+            (corner & 4) ? localMax.z : localMin.z
+        };
+        const Vec3 world = TransformBuildingLocalPoint(building, local);
+        if (!IsFinitePosition(world)) return false;
+        bounds.min.x = std::min(bounds.min.x, world.x);
+        bounds.min.y = std::min(bounds.min.y, world.y);
+        bounds.min.z = std::min(bounds.min.z, world.z);
+        bounds.max.x = std::max(bounds.max.x, world.x);
+        bounds.max.y = std::max(bounds.max.y, world.y);
+        bounds.max.z = std::max(bounds.max.z, world.z);
+    }
+    bounds.valid = true;
+    *out = bounds;
+    return true;
+}
+
+static bool AreWorldBuildingPartsConnected(const WorldBuildingBounds& a,
+                                           const WorldBuildingBounds& b) {
+    if (!a.valid || !b.valid) return false;
+    const float overlapX = std::max(0.0f, std::min(a.max.x, b.max.x) -
+                                          std::max(a.min.x, b.min.x));
+    const float overlapY = std::max(0.0f, std::min(a.max.y, b.max.y) -
+                                          std::max(a.min.y, b.min.y));
+    const float areaA = std::max(0.0f, a.max.x - a.min.x) *
+                        std::max(0.0f, a.max.y - a.min.y);
+    const float areaB = std::max(0.0f, b.max.x - b.min.x) *
+                        std::max(0.0f, b.max.y - b.min.y);
+    const float smallerArea = std::min(areaA, areaB);
+    if (smallerArea < 0.25f) return false;
+
+    const float overlapRatio = (overlapX * overlapY) / smallerArea;
+    const float zGap = std::max({0.0f, a.min.z - b.max.z, b.min.z - a.max.z});
+    const float centerDx = ((a.min.x + a.max.x) - (b.min.x + b.max.x)) * 0.5f;
+    const float centerDy = ((a.min.y + a.max.y) - (b.min.y + b.max.y)) * 0.5f;
+    const float centerDz = ((a.min.z + a.max.z) - (b.min.z + b.max.z)) * 0.5f;
+    const float centerDistanceSq = centerDx * centerDx + centerDy * centerDy +
+                                   centerDz * centerDz;
+    // A part must cover most of the smaller footprint and meet/approach vertically.
+    // This avoids grouping structures that are merely next to one another.
+    return overlapRatio >= 0.70f && zGap <= 4.0f &&
+           centerDistanceSq <= (35.0f * 35.0f);
+}
+
+struct WorldBuildingCandidate {
+    WorldUndoEntry undo {};
+    void* lodRoot = nullptr;
+    WorldBuildingBounds bounds {};
+};
+
+static bool BuildWorldBuildingGroup(void* selected,
+                                    std::vector<WorldUndoEntry>* outGroup,
+                                    std::string* outError) {
+    if (outError) outError->clear();
+    if (!selected || !outGroup || !g_isBuildingPointerValid ||
+        !g_isBuildingPointerValid(selected) || !g_getBuildingPool ||
+        !g_getEntityColModel) {
+        if (outError) *outError =
+            "Group Editor tidak tersedia: pool bangunan atau data collision tidak ditemukan.";
+        return false;
+    }
+
+    void* pool = g_getBuildingPool();
+    if (!pool) {
+        if (outError) *outError = "Building pool GTA belum siap.";
+        return false;
+    }
+    auto* poolBytes = static_cast<uint8_t*>(pool);
+    void* storage = *reinterpret_cast<void**>(poolBytes);
+    const uint8_t* slotStates =
+        *reinterpret_cast<const uint8_t**>(poolBytes + sizeof(void*));
+    const size_t capacity =
+        *reinterpret_cast<const size_t*>(poolBytes + sizeof(void*) * 2);
+    constexpr size_t kMaxBuildingPoolSlots = 20000;
+    constexpr float kCandidateDistance = 50.0f;
+    constexpr size_t kMaxWorldBuildingGroupSize = 32;
+    if (!storage || !slotStates || capacity == 0 ||
+        capacity > kMaxBuildingPoolSlots) {
+        if (outError) *outError =
+            "Layout building pool tidak valid; penghapusan dibatalkan demi keamanan.";
+        return false;
+    }
+
+    const Vec3 selectedPos = GetEntityPosition(selected);
+    if (!IsFinitePosition(selectedPos)) {
+        if (outError) *outError = "Posisi bangunan target tidak valid.";
+        return false;
+    }
+    const void* selectedRoot = GetWorldBuildingLodRoot(selected);
+    if (!selectedRoot) {
+        if (outError) *outError = "Hubungan LOD target tidak dapat diverifikasi.";
+        return false;
+    }
+
+    std::vector<WorldBuildingCandidate> candidates;
+    candidates.reserve(64);
+    const float maxDistanceSq = kCandidateDistance * kCandidateDistance;
+    for (size_t i = 0; i < capacity; ++i) {
+        if ((slotStates[i] & 0x80u) != 0) continue; // CPool::SlotState::IsEmpty
+        void* entity = storage + i * sizeof(BuildingPoolEntityLayout);
+        if (!g_isBuildingPointerValid(entity)) continue;
+
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+        const int32_t modelId = prefix->modelIndex;
+        if (modelId < 0 || modelId >= 20000) continue;
+        const Vec3 pos = GetEntityPosition(entity);
+        if (!IsFinitePosition(pos)) continue;
+        const Vec3 delta {pos.x - selectedPos.x, pos.y - selectedPos.y,
+                          pos.z - selectedPos.z};
+        const bool nearSelected = (delta.x * delta.x + delta.y * delta.y +
+                                   delta.z * delta.z) <= maxDistanceSq;
+        void* lodRoot = GetWorldBuildingLodRoot(entity);
+        if (entity != selected && !nearSelected &&
+            (!lodRoot || lodRoot != selectedRoot)) continue;
+        if (MatchesDeletedWorldBuilding(modelId, pos)) continue;
+
+        WorldBuildingCandidate candidate;
+        candidate.undo.record = {modelId, pos, 0};
+        candidate.undo.entity = entity;
+        candidate.undo.randomSeed = prefix->randomSeed;
+        candidate.lodRoot = lodRoot;
+        candidate.bounds.valid = TryGetWorldBuildingBounds(entity, &candidate.bounds);
+        candidates.push_back(candidate);
+    }
+
+    auto selectedIt = std::find_if(
+        candidates.begin(), candidates.end(),
+        [&](const WorldBuildingCandidate& item) { return item.undo.entity == selected; });
+    if (selectedIt == candidates.end() || !selectedIt->bounds.valid) {
+        if (outError) *outError =
+            "Collision bounding box bangunan target tidak tersedia; tidak ada yang dihapus.";
+        return false;
+    }
+
+    std::vector<size_t> groupIndices;
+    groupIndices.reserve(16);
+    groupIndices.push_back(static_cast<size_t>(selectedIt - candidates.begin()));
+    std::vector<bool> included(candidates.size(), false);
+    included[groupIndices.front()] = true;
+
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            if (included[i]) continue;
+            bool linked = candidates[i].lodRoot == selectedRoot;
+            if (!linked && candidates[i].bounds.valid) {
+                for (size_t memberIndex : groupIndices) {
+                    if (AreWorldBuildingPartsConnected(
+                            candidates[i].bounds, candidates[memberIndex].bounds)) {
+                        linked = true;
+                        break;
+                    }
+                }
+            }
+            if (!linked) continue;
+            included[i] = true;
+            groupIndices.push_back(i);
+            changed = true;
+            if (groupIndices.size() > kMaxWorldBuildingGroupSize) {
+                if (outError) *outError =
+                    "Kelompok bangunan terlalu besar (>32 bagian). Tidak ada yang dihapus.";
+                return false;
+            }
+        }
+    }
+
+    outGroup->clear();
+    outGroup->reserve(groupIndices.size());
+    for (size_t index : groupIndices) outGroup->push_back(candidates[index].undo);
+    if (outGroup->empty()) {
+        if (outError) *outError = "Tidak ada komponen bangunan yang aman untuk dihapus.";
+        return false;
+    }
+
+    WriteLog("World Editor group scan: target model=%d, poolSlots=%zu, nearbyCandidates=%zu, groupParts=%zu, lodRoot=%p.",
+             static_cast<int32_t>(static_cast<EntityPrefixLayout*>(selected)->modelIndex),
+             capacity, candidates.size(), outGroup->size(), selectedRoot);
+    for (const WorldUndoEntry& item : *outGroup) {
+        WriteLog("World Editor group part model=%d seed=%u at %.2f,%.2f,%.2f ptr=%p.",
+                 item.record.modelId, item.randomSeed, item.record.pos.x,
+                 item.record.pos.y, item.record.pos.z, item.entity);
+    }
+    return true;
 }
 
 static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
-                              Vec3* outPosition, void** outEntity) {
-    if (!outModelId || !outRandomSeed || !outPosition || !outEntity ||
+                              Vec3* outPosition, void** outEntity,
+                              std::vector<WorldUndoEntry>* outGroup,
+                              std::string* outError) {
+    if (!outModelId || !outRandomSeed || !outPosition || !outEntity || !outGroup ||
         !g_findPlayerPed || !g_findPlayerCoors || !g_theCamera ||
         !g_find3rdPersonCamTargetVector || !g_processLineOfSight ||
         !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove ||
-        !g_origWorldAdd || !g_worldAdd) return false;
+        !g_origWorldAdd || !g_worldAdd) {
+        if (outError) *outError = "Hook raycast/building tidak tersedia.";
+        return false;
+    }
     void* player = g_findPlayerPed(-1);
-    if (!player) return false;
+    if (!player) {
+        if (outError) *outError = "CJ belum tersedia.";
+        return false;
+    }
     const Vec3 playerPos = g_findPlayerCoors(-1);
     Vec3 rayStart {}, rayEnd {};
     if (!g_find3rdPersonCamTargetVector(g_theCamera, 200.0f, playerPos,
                                         &rayStart, &rayEnd) ||
-        !IsFinitePosition(rayStart) || !IsFinitePosition(rayEnd)) return false;
+        !IsFinitePosition(rayStart) || !IsFinitePosition(rayEnd)) {
+        if (outError) *outError = "Ray kamera tidak valid.";
+        return false;
+    }
 
     alignas(16) uint8_t colPointStorage[0x100] {};
     void* hitEntity = nullptr;
@@ -978,13 +1271,21 @@ static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
                                           &hitEntity, true, false, false, false,
                                           false, false, false, false);
     *g_ignoreEntity = previousIgnore;
-    if (!hit || !hitEntity || !g_isBuildingPointerValid(hitEntity)) return false;
+    if (!hit || !hitEntity || !g_isBuildingPointerValid(hitEntity)) {
+        if (outError) *outError = "Ray tidak mengenai bangunan statis.";
+        return false;
+    }
 
     const auto* prefix = static_cast<const EntityPrefixLayout*>(hitEntity);
     const int32_t modelId = prefix->modelIndex;
     const Vec3 pos = GetEntityPosition(hitEntity);
     if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos) ||
-        MatchesDeletedWorldBuilding(modelId, pos)) return false;
+        MatchesDeletedWorldBuilding(modelId, pos)) {
+        if (outError) *outError = "Bangunan target tidak valid atau sudah dihapus.";
+        return false;
+    }
+    if (!BuildWorldBuildingGroup(hitEntity, outGroup, outError)) return false;
+
     *outModelId = modelId;
     *outRandomSeed = prefix->randomSeed;
     *outPosition = pos;
