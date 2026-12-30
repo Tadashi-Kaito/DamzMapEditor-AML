@@ -2059,48 +2059,103 @@ static void UpdateSelectionMarker() {
 
 static void ProcessWorldEditorCommands() {
     if (g_worldPickRequested.exchange(false, std::memory_order_acq_rel)) {
-        int32_t modelId = -1;
-        uint16_t randomSeed = 0;
-        Vec3 pos {};
-        void* entity = nullptr;
-        std::vector<WorldUndoEntry> group;
+        const int32_t requestedModelId =
+            g_worldRequestedModelId.exchange(-1, std::memory_order_acq_rel);
+        WorldUndoEntry candidate {};
         std::string pickError;
-        if (PickWorldBuilding(&modelId, &randomSeed, &pos, &entity,
-                              &group, &pickError)) {
-            g_worldSelectedBuilding = entity;
-            g_worldSelectedModelId = modelId;
-            g_worldSelectedRandomSeed = randomSeed;
-            g_worldSelectedPosition = pos;
-            g_worldSelectedGroup = std::move(group);
+        if (PickWorldBuilding(requestedModelId, &candidate, &pickError)) {
+            g_worldPreviewCandidate = candidate;
+            g_worldPreviewCandidateValid = true;
+            g_worldSelectedBuilding = candidate.entity;
             std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = true;
-            g_state.worldTargetModelId = modelId;
-            g_state.worldTargetPos = pos;
+            g_state.worldTargetModelId = candidate.record.modelId;
+            g_state.worldTargetPos = candidate.record.pos;
             g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
-            g_state.lastStatus = "Grup bangunan terpilih. Periksa marker lalu konfirmasi Hapus.";
-            WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f groupParts=%zu ptr=%p.",
-                     modelId, randomSeed, pos.x, pos.y, pos.z,
-                     g_worldSelectedGroup.size(), entity);
+            g_state.lastStatus =
+                "Instance cocok. Marker menandai satu penempatan; tambahkan ke grup bila diperlukan.";
+            WriteLog("World Editor preview model=%d seed=%u at %.2f,%.2f,%.2f staged=%zu ptr=%p.",
+                     candidate.record.modelId, candidate.randomSeed,
+                     candidate.record.pos.x, candidate.record.pos.y,
+                     candidate.record.pos.z, g_worldSelectedGroup.size(),
+                     candidate.entity);
         } else {
+            g_worldPreviewCandidate = {};
+            g_worldPreviewCandidateValid = false;
             g_worldSelectedBuilding = nullptr;
-            g_worldSelectedGroup.clear();
             std::lock_guard<std::mutex> lock(g_stateMutex);
             g_state.worldTargetValid = false;
             g_state.worldTargetModelId = -1;
-            g_state.worldTargetGroupCount = 0;
+            g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
             g_state.lastStatus = pickError.empty()
-                ? "Tidak ada kelompok bangunan yang aman untuk dipilih."
+                ? "Instance dengan Model ID tersebut tidak ditemukan di titik bidik."
                 : pickError;
-            WriteLog("World Editor group selection rejected: %s",
-                     g_state.lastStatus.c_str());
+            WriteLog("World Editor ID preview rejected: requested=%d reason=%s.",
+                     requestedModelId, g_state.lastStatus.c_str());
+        }
+    }
+
+    if (g_worldAddTargetRequested.exchange(false, std::memory_order_acq_rel)) {
+        bool valid = g_worldPreviewCandidateValid &&
+                     g_worldPreviewCandidate.entity && g_isBuildingPointerValid &&
+                     g_isBuildingPointerValid(g_worldPreviewCandidate.entity);
+        if (valid) {
+            const auto* prefix = static_cast<const EntityPrefixLayout*>(
+                g_worldPreviewCandidate.entity);
+            const Vec3 pos = GetEntityPosition(g_worldPreviewCandidate.entity);
+            valid = prefix->modelIndex == g_worldPreviewCandidate.record.modelId &&
+                    prefix->randomSeed == g_worldPreviewCandidate.randomSeed &&
+                    SameWorldRemoval(g_worldPreviewCandidate.record,
+                                     prefix->modelIndex, pos, prefix->randomSeed) &&
+                    !MatchesDeletedWorldBuilding(prefix->modelIndex, pos,
+                                                 prefix->randomSeed);
+        }
+
+        if (!valid) {
+            g_worldPreviewCandidate = {};
+            g_worldPreviewCandidateValid = false;
+            g_worldSelectedBuilding = nullptr;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false;
+            g_state.lastStatus =
+                "Target berubah/tidak valid. Tampilkan ulang sebelum menambahkannya.";
+        } else if (g_worldSelectedGroup.size() >= 32) {
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.lastStatus = "Grup dibatasi maksimal 32 instance.";
+        } else {
+            const WorldUndoEntry candidate = g_worldPreviewCandidate;
+            const bool duplicate = std::any_of(
+                g_worldSelectedGroup.begin(), g_worldSelectedGroup.end(),
+                [&](const WorldUndoEntry& item) {
+                    return SameWorldRemoval(item.record,
+                        candidate.record.modelId, candidate.record.pos,
+                        candidate.randomSeed);
+                });
+            if (duplicate) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.lastStatus =
+                    "Instance ini sudah ada di grup. ID sama di lokasi lain tetap boleh ditambahkan.";
+            } else {
+                g_worldSelectedGroup.push_back(candidate);
+                WriteLog("World Editor staged exact instance model=%d seed=%u at %.2f,%.2f,%.2f (groupParts=%zu).",
+                         candidate.record.modelId, candidate.randomSeed,
+                         candidate.record.pos.x, candidate.record.pos.y,
+                         candidate.record.pos.z, g_worldSelectedGroup.size());
+                g_worldPreviewCandidate = {};
+                g_worldPreviewCandidateValid = false;
+                g_worldSelectedBuilding = nullptr;
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.worldTargetValid = false;
+                g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
+                g_state.lastStatus = "Bagian ditambahkan. Arahkan kamera ke bagian berikutnya atau hapus grup.";
+            }
         }
     }
 
     if (g_worldDeleteRequested.exchange(false, std::memory_order_acq_rel)) {
         bool valid = !g_worldSelectedGroup.empty() &&
-                     g_worldSelectedBuilding && g_isBuildingPointerValid &&
-                     g_worldSelectedGroup.size() <= 32 && g_worldRemove;
-        bool selectedMemberFound = false;
+                     g_worldSelectedGroup.size() <= 32 && g_worldRemove &&
+                     g_isBuildingPointerValid;
         if (valid) {
             for (const WorldUndoEntry& item : g_worldSelectedGroup) {
                 void* entity = item.entity;
@@ -2113,24 +2168,20 @@ static void ProcessWorldEditorCommands() {
                 if (prefix->modelIndex != item.record.modelId ||
                     prefix->randomSeed != item.randomSeed ||
                     !IsFinitePosition(pos) ||
-                    !SameWorldRemoval(item.record, prefix->modelIndex, pos) ||
-                    MatchesDeletedWorldBuilding(prefix->modelIndex, pos)) {
+                    !SameWorldRemoval(item.record, prefix->modelIndex, pos,
+                                      prefix->randomSeed) ||
+                    MatchesDeletedWorldBuilding(prefix->modelIndex, pos,
+                                                prefix->randomSeed)) {
                     valid = false;
                     break;
                 }
-                if (entity == g_worldSelectedBuilding) selectedMemberFound = true;
             }
-            valid = valid && selectedMemberFound;
         }
 
         if (!valid) {
-            g_worldSelectedBuilding = nullptr;
-            g_worldSelectedGroup.clear();
             std::lock_guard<std::mutex> lock(g_stateMutex);
-            g_state.worldTargetValid = false;
-            g_state.worldTargetGroupCount = 0;
             g_state.lastStatus =
-                "Grup berubah/tidak valid. Pilih ulang; tidak ada bagian yang dihapus.";
+                "Ada bagian yang berubah/tidak valid. Grup tidak dihapus; pilih ulang bagian tersebut.";
         } else {
             const size_t groupSize = g_worldSelectedGroup.size();
             std::string error;
@@ -2142,6 +2193,7 @@ static void ProcessWorldEditorCommands() {
                     error = "ID grup penghapusan tidak tersedia.";
                 } else {
                     for (WorldUndoEntry& item : g_worldSelectedGroup) {
+                        item.record.randomSeed = item.randomSeed;
                         item.record.groupId = groupId;
                         g_worldRemovalRecords.push_back(item.record);
                     }
@@ -2154,35 +2206,37 @@ static void ProcessWorldEditorCommands() {
                         undo.entries = g_worldSelectedGroup;
                         g_worldUndoStack.push_back(std::move(undo));
 
-                        // Each component is pool-owned. Remove from CWorld only;
-                        // do not destruct it or free the CBuilding pool slot.
+                        // Every staged pointer is one explicitly raycast world instance.
+                        // Remove only these exact instances; never expand by Model ID.
                         for (const WorldUndoEntry& item : g_worldSelectedGroup) {
                             g_worldRemove(item.entity);
-                            WriteLog("World Editor removed group=%u part model=%d seed=%u at %.2f,%.2f,%.2f.",
+                            WriteLog("World Editor removed group=%u exact instance model=%d seed=%u at %.2f,%.2f,%.2f.",
                                      groupId, item.record.modelId, item.randomSeed,
                                      item.record.pos.x, item.record.pos.y,
                                      item.record.pos.z);
                         }
+                        WriteLog("World Editor removed manual group=%u parts=%zu (total records=%zu).",
+                                 groupId, groupSize, g_worldRemovalRecords.size());
+                        g_worldSelectedGroup.clear();
+                        g_worldPreviewCandidate = {};
+                        g_worldPreviewCandidateValid = false;
+                        g_worldSelectedBuilding = nullptr;
                         {
                             std::lock_guard<std::mutex> lock(g_stateMutex);
                             g_state.worldTargetValid = false;
                             g_state.worldTargetModelId = -1;
                             g_state.worldTargetGroupCount = 0;
                             g_state.worldRemovedCount = g_worldRemovalRecords.size();
-                            g_state.lastStatus = "Satu grup bangunan dihapus: " +
-                                std::to_string(groupSize) + " bagian tersimpan.";
+                            g_state.lastStatus = "Grup pilihan dihapus: " +
+                                std::to_string(groupSize) + " instance tersimpan.";
                         }
-                        WriteLog("World Editor removed group=%u parts=%zu (total records=%zu).",
-                                 groupId, groupSize, g_worldRemovalRecords.size());
-                        g_worldSelectedBuilding = nullptr;
-                        g_worldSelectedGroup.clear();
                     }
                 }
             }
             if (!error.empty()) {
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 g_state.lastStatus = error;
-                WriteLog("World Editor group delete failed: %s", error.c_str());
+                WriteLog("World Editor exact group delete failed: %s", error.c_str());
             }
         }
     }
@@ -2211,7 +2265,6 @@ static void ProcessWorldEditorCommands() {
                     g_worldUndoStack.back().groupId == groupId) {
                     const WorldUndoGroup undo = std::move(g_worldUndoStack.back());
                     g_worldUndoStack.pop_back();
-                    // Re-add each member only if its exact pool slot is still valid.
                     for (const WorldUndoEntry& item : undo.entries) {
                         void* entity = item.entity;
                         if (!entity || !g_isBuildingPointerValid ||
@@ -2221,7 +2274,8 @@ static void ProcessWorldEditorCommands() {
                         const Vec3 pos = GetEntityPosition(entity);
                         if (prefix->modelIndex == item.record.modelId &&
                             prefix->randomSeed == item.randomSeed &&
-                            SameWorldRemoval(item.record, prefix->modelIndex, pos)) {
+                            SameWorldRemoval(item.record, prefix->modelIndex, pos,
+                                              prefix->randomSeed)) {
                             g_worldAdd(entity);
                         }
                     }
@@ -2231,9 +2285,9 @@ static void ProcessWorldEditorCommands() {
                     g_state.worldRemovedCount = g_worldRemovalRecords.size();
                     g_state.worldTargetValid = false;
                     g_state.worldTargetModelId = -1;
-                    g_state.worldTargetGroupCount = 0;
+                    g_state.worldTargetGroupCount = g_worldSelectedGroup.size();
                     g_state.lastStatus = "Grup penghapusan terakhir diurungkan: " +
-                        std::to_string(removedGroup.size()) + " bagian.";
+                        std::to_string(removedGroup.size()) + " instance.";
                 }
                 WriteLog("World Editor undo group=%u parts=%zu (records=%zu).",
                          groupId, removedGroup.size(), g_worldRemovalRecords.size());
