@@ -349,11 +349,12 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
                 modelIdValid = false;
                 break;
             }
-            requestedModelId = requestedModelId * 10 + (*p - '0');
-            if (requestedModelId > 19999) {
+            const int digit = *p - '0';
+            if (requestedModelId > (19999 - digit) / 10) {
                 modelIdValid = false;
                 break;
             }
+            requestedModelId = requestedModelId * 10 + digit;
         }
     }
 
