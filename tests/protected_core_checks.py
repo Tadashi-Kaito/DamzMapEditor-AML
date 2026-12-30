@@ -182,6 +182,19 @@ def main() -> int:
         "g_appliedActorRotations",
         "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
+        "const float placementX = placeable->transform.x;",
+        "placeable->matrix->tx = placementX;",
+        "const float tx = placeable->matrix->tx;",
+        "placeable->matrix->tx = tx;",
+        "CMatrix::SetRotate resets its translation",
+    ))
+    require_order(rotations, "actor rotation must preserve world position", (
+        "const float placementX = placeable->transform.x;",
+        "g_allocatePlaceableMatrix(item.entity);",
+        "placeable->matrix->tx = placementX;",
+        "const float tx = placeable->matrix->tx;",
+        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
+        "placeable->matrix->tx = tx;",
     ))
 
     special_actor = extract_braced_block(source, "static bool IsSpecialActorModelId(")
