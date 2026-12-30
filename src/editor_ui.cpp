@@ -982,7 +982,7 @@ static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
         const std::string selected = state.catalogCategoryFilter;
         if (!selected.empty() &&
             std::find(cache.categories.begin(), cache.categories.end(), selected) == cache.categories.end()) {
-            state.catalogCategoryFilter[0] = '\0';
+            state.catalogCategoryFilter[0] = '\\0';
         }
     }
 
@@ -1019,10 +1019,10 @@ static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
             ImGui::BeginDisabled(categorySwipeActive);
-            const bool allSelected = state.catalogCategoryFilter[0] == '\0';
+            const bool allSelected = state.catalogCategoryFilter[0] == '\\0';
             if (TouchSelectable("Semua kategori SA-MP", allSelected, 0, ImVec2(0, btnH))) {
-                state.catalogCategoryFilter[0] = '\0';
-                state.searchQuery[0] = '\0';
+                state.catalogCategoryFilter[0] = '\\0';
+                state.searchQuery[0] = '\\0';
                 categoryPickerOpen = false;
             }
             for (const std::string& category : cache.categories) {
@@ -1030,7 +1030,7 @@ static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
                 if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
                     std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
                                   "%s", category.c_str());
-                    state.searchQuery[0] = '\0';
+                    state.searchQuery[0] = '\\0';
                     categoryPickerOpen = false;
                 }
             }
@@ -1061,8 +1061,8 @@ static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
             "Belum ada objek SA-MP yang siap dipakai. Pastikan objects.csv memiliki kategori, "
             "virtual ID, base model ID, serta file DFF dan TXD yang tersedia di folder SA-MP.");
         if (TouchButton("Atur ulang filter SA-MP", ImVec2(-1.0f, 38.0f * s))) {
-            state.catalogCategoryFilter[0] = '\0';
-            state.searchQuery[0] = '\0';
+            state.catalogCategoryFilter[0] = '\\0';
+            state.searchQuery[0] = '\\0';
             cache.indices = catalog.FilterIndices(3, "", "");
             cache.query.clear();
             cache.category.clear();
@@ -1529,8 +1529,8 @@ void DrawMapEditorUi(EditorState& state,
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) {
                 if (state.railTab != RailTab::Catalog) {
-                    state.searchQuery[0] = '\0';
-                    state.catalogCategoryFilter[0] = '\0';
+                    state.searchQuery[0] = '\\0';
+                    state.catalogCategoryFilter[0] = '\\0';
                     state.searchKeyboardOpen = false;
                 }
                 state.railTab = RailTab::Catalog;
@@ -1538,8 +1538,8 @@ void DrawMapEditorUi(EditorState& state,
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("SA-MP", state.railTab == RailTab::Samp, state.uiOpacity, tabH, tabW)) {
                 if (state.railTab != RailTab::Samp) {
-                    state.searchQuery[0] = '\0';
-                    state.catalogCategoryFilter[0] = '\0';
+                    state.searchQuery[0] = '\\0';
+                    state.catalogCategoryFilter[0] = '\\0';
                     state.searchKeyboardOpen = false;
                 }
                 state.railTab = RailTab::Samp;

@@ -78,6 +78,11 @@ int main() {
           samp[0].source == "samp_local" && samp[0].baseModelId == 19379 &&
           samp[0].dffFile == "wallzzz.dff" && samp[0].txdFile == "wallzzz.txd",
           "SA-MP virtual object manifest preserves negative ID, base ID and asset files");
+    const auto sampCategories = custom.Categories(3);
+    Check(sampCategories.size() == 1 && sampCategories[0] == "SA-MP Custom",
+          "every SA-MP catalogue object is exposed under its assigned category");
+    Check(custom.Filter(1, "wallzzz").empty(),
+          "SA-MP custom models do not leak into the stock GTA SA object tab");
     Check(custom.Filter(3, "-30001").empty() && custom.Filter(3, "-2001").empty(),
           "SA-MP virtual object ID range and asset filenames are validated");
 
@@ -107,6 +112,9 @@ int main() {
     Check(availableSampObjects.size() == 1 &&
           availableSampObjects[0].modelId == -2000,
           "SA-MP manifest hides rows whose local DFF or TXD file is missing");
+    Check(sampManifest.Categories(3).size() == 1 &&
+          sampManifest.Categories(3)[0] == "SA-MP Custom",
+          "loaded SA-MP object categories are available to the dedicated menu");
     ::unlink((modelsDir + "/wallzzz.dff").c_str());
     ::unlink((texturesDir + "/wallzzz.txd").c_str());
     ::unlink((sampRoot + "/objects.csv").c_str());
