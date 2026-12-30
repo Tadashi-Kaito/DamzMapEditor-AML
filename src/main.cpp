@@ -2887,9 +2887,25 @@ static void ApplyPendingActorRotations() {
             std::fabs(lastAppliedRotation->second.rotation.x - item.rotation.x) < 0.001f &&
             std::fabs(lastAppliedRotation->second.rotation.y - item.rotation.y) < 0.001f &&
             std::fabs(lastAppliedRotation->second.rotation.z - item.rotation.z) < 0.001f;
-        if (unchangedRotation && !item.keepAtMapPlacement) continue;
-
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
+        if (unchangedRotation) {
+            if (!item.keepAtMapPlacement) continue;
+
+            // Keep the animation/fade anchored to the map position without
+            // reapplying orientation or rebuilding the matrix every game tick.
+            if (placeable->matrix) {
+                placeable->matrix->tx = item.placement.x;
+                placeable->matrix->ty = item.placement.y;
+                placeable->matrix->tz = item.placement.z;
+            } else {
+                placeable->transform.x = item.placement.x;
+                placeable->transform.y = item.placement.y;
+                placeable->transform.z = item.placement.z;
+            }
+            SyncEntityRwMatrix(item.entity);
+            if (g_updateRwFrame) g_updateRwFrame(item.entity);
+            continue;
+        }
         const bool hadFullMatrix = placeable->matrix != nullptr;
         // Left/right rotation changes yaw only. Keep the ped on its existing
         // CSimpleTransform path instead of allocating a new CMatrix on the first
