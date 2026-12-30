@@ -273,12 +273,15 @@ public:
 
     bool ReadAnim(AnimMetadata& anim) {
         if (!Consume('{')) return false;
-        bool hasLoopProperty = false;
         while (pos_ < s_.size()) {
             SkipWs();
             if (Consume('}')) {
-                if (!hasLoopProperty && anim.dict == "stock") {
-                    anim.loop = !IsOneShotStockActorAnimation(anim.name);
+                // Older builds could save a one-shot stock preset with loop=true
+                // because loop was defaulted before preset playback policy existed.
+                // The catalog's one-shot policy is authoritative for these keys.
+                if (anim.dict == "stock" &&
+                    IsOneShotStockActorAnimation(anim.name)) {
+                    anim.loop = false;
                 }
                 return true;
             }
@@ -290,7 +293,6 @@ public:
                 if (!ReadString(anim.name)) return false;
             } else if (k == "loop") {
                 if (!ReadBool(anim.loop)) return false;
-                hasLoopProperty = true;
             } else {
                 SkipValue();
             }
