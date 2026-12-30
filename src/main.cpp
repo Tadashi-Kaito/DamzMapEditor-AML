@@ -87,13 +87,8 @@ struct LiveEntity {
 struct WorldRemovalRecord {
     int32_t modelId = -1;
     Vec3 pos {};
+    uint16_t randomSeed = 0;
     uint32_t groupId = 0;
-};
-
-struct WorldBuildingBounds {
-    Vec3 min {};
-    Vec3 max {};
-    bool valid = false;
 };
 
 struct WorldUndoEntry {
@@ -197,25 +192,6 @@ static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntit
 static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
 
-struct BuildingPoolEntityLayout {
-    EntityPrefixLayout prefix;
-    void* references = nullptr;
-    void* streamingLink = nullptr;
-    uint16_t scanCode = 0;
-    uint8_t iplIndex = 0;
-    int8_t areaCode = 0;
-    uint32_t lodPadding = 0;
-    void* lod = nullptr;
-    uint8_t lodChildren = 0;
-    int8_t lodChildrenRendered = 0;
-    uint8_t entityInfo = 0;
-    uint8_t reserved[5] {};
-};
-static_assert(offsetof(BuildingPoolEntityLayout, lod) == 0x50,
-              "Unexpected ARM64 CEntity LOD pointer offset");
-static_assert(sizeof(BuildingPoolEntityLayout) == 0x60,
-              "Unexpected ARM64 CBuilding pool slot size");
-static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
@@ -233,8 +209,6 @@ using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using Find3rdPersonCamTargetVectorFn = bool (*)(void*, float, Vec3, Vec3*, Vec3*);
 using ProcessLineOfSightFn = bool (*)(const Vec3*, const Vec3*, void*, void**, bool, bool, bool, bool, bool, bool, bool, bool);
-using GetBuildingPoolFn = void* (*)();
-using GetEntityColModelFn = void* (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
@@ -276,17 +250,19 @@ static Find3rdPersonCamTargetVectorFn g_find3rdPersonCamTargetVector = nullptr;
 static ProcessLineOfSightFn g_processLineOfSight = nullptr;
 static void* g_theCamera = nullptr;
 static void** g_ignoreEntity = nullptr;
-static GetBuildingPoolFn g_getBuildingPool = nullptr;
-static GetEntityColModelFn g_getEntityColModel = nullptr;
 static std::vector<WorldRemovalRecord> g_worldRemovalRecords;
 static std::vector<WorldUndoGroup> g_worldUndoStack;
 static std::vector<WorldUndoEntry> g_worldSelectedGroup;
+static WorldUndoEntry g_worldPreviewCandidate {};
+static bool g_worldPreviewCandidateValid = false;
 static uint32_t g_nextWorldRemovalGroupId = 1;
 static void* g_worldSelectedBuilding = nullptr;
 static int32_t g_worldSelectedModelId = -1;
 static uint16_t g_worldSelectedRandomSeed = 0;
 static Vec3 g_worldSelectedPosition {};
 static std::atomic<bool> g_worldPickRequested{false};
+static std::atomic<int32_t> g_worldRequestedModelId{-1};
+static std::atomic<bool> g_worldAddTargetRequested{false};
 static std::atomic<bool> g_worldDeleteRequested{false};
 static std::atomic<bool> g_worldUndoRequested{false};
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
