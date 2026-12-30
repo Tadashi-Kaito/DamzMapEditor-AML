@@ -225,6 +225,8 @@ static bool g_logSessionStarted = false;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
+static void* g_orig3dMarkersUpdate = nullptr;
+static bool g_markerUpdateHooked = false;
 static void* g_origTouchEvent = nullptr;
 
 // Resolved GTA SA symbols
@@ -2001,11 +2003,11 @@ static void UpdateSelectionMarker() {
         if (worldTargetMarker) {
             // Large warm marker sits on the exact collision point selected by
             // the camera, so similarly named nearby buildings are not confused.
-            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.72f,
-                              255, 125, 24, 255, 700, 0.55f, 0, 0);
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.10f,
+                              255, 96, 16, 255, 700, 0.55f, 0, 0);
         } else {
-            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.48f,
-                              55, 220, 255, 235, 900, 0.35f, 0, 0);
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.70f,
+                              55, 220, 255, 255, 900, 0.35f, 0, 0);
         }
         g_lastSelectionMarkerPosition = markerPos;
         g_selectionMarkerVisible = true;
@@ -2016,9 +2018,18 @@ static void UpdateSelectionMarker() {
     }
 }
 
-
-
-
+// GTA's marker pool is double-buffered by C3dMarkers::Update:
+// PlaceMarkerCone sets m_bIsUsed, then Update promotes it to m_bIsActive.
+// Place the marker immediately before the native Update so the next Render
+// call sees an active marker in the same frame.
+static void HookedC3dMarkersUpdate() {
+    if (g_hasPlayer.load(std::memory_order_relaxed)) {
+        UpdateSelectionMarker();
+    }
+    if (g_orig3dMarkersUpdate) {
+        reinterpret_cast<void (*)()>(g_orig3dMarkersUpdate)();
+    }
+}
 
 static void ProcessWorldEditorCommands() {
     if (g_worldPickRequested.exchange(false, std::memory_order_acq_rel)) {
@@ -2038,8 +2049,9 @@ static void ProcessWorldEditorCommands() {
             g_state.worldTargetPos = pos;
             g_state.worldTargetMarkerPos = markerPos;
             g_state.lastStatus = "Objek ditandai langsung pada titik yang kamu bidik. Tekan Hapus Objek untuk menghapusnya.";
-            WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f ptr=%p.",
-                     modelId, randomSeed, pos.x, pos.y, pos.z, entity);
+            WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f markerSurface=%.2f,%.2f,%.2f ptr=%p.",
+                     modelId, randomSeed, pos.x, pos.y, pos.z,
+                     markerPos.x, markerPos.y, markerPos.z, entity);
         } else {
             g_worldSelectedBuilding = nullptr;
             std::lock_guard<std::mutex> lock(g_stateMutex);
@@ -2157,6 +2169,11 @@ static void ProcessWorldEditorCommands() {
 }
 
 static void HookedGameProcess() {
+    // Fallback only when C3dMarkers::Update cannot be hooked.
+    // Run before the game tick so its native marker update activates the entry.
+    if (!g_markerUpdateHooked && g_findPlayerPed && g_findPlayerPed(-1)) {
+        UpdateSelectionMarker();
+    }
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
@@ -2179,7 +2196,6 @@ static void HookedGameProcess() {
     if (hasPlayer) {
         FlushWorldCommands();
         ProcessWorldEditorCommands();
-        UpdateSelectionMarker();
     }
 }
 
@@ -2534,6 +2550,28 @@ ON_MOD_LOAD() {
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
+
+        // Hook the pool update phase, not CGame::Process after it: the native
+        // 3D-marker renderer only draws entries promoted from used -> active by
+        // C3dMarkers::Update. This guarantees our marker is ready before Render.
+        const uintptr_t markerUpdateAddr =
+            aml->GetSym(gameLib, "_ZN10C3dMarkers6UpdateEv");
+        if (markerUpdateAddr && g_placeMarkerCone) {
+            aml->Hook(reinterpret_cast<void*>(markerUpdateAddr),
+                      reinterpret_cast<void*>(&HookedC3dMarkersUpdate),
+                      &g_orig3dMarkersUpdate);
+            g_markerUpdateHooked = g_orig3dMarkersUpdate != nullptr;
+        }
+        WriteLog("3D marker phase: placeCone=%p update=%p original=%p hooked=%d.",
+                 reinterpret_cast<void*>(g_placeMarkerCone),
+                 reinterpret_cast<void*>(markerUpdateAddr),
+                 g_orig3dMarkersUpdate, g_markerUpdateHooked ? 1 : 0);
+        if (!g_placeMarkerCone) {
+            WriteLog("WARN: PlaceMarkerCone export unavailable; no world selection marker can be drawn.");
+        }
+        if (!g_markerUpdateHooked) {
+            WriteLog("WARN: C3dMarkers::Update hook unavailable; using pre-game-tick marker fallback.");
+        }
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
