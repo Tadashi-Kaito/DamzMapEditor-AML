@@ -25,7 +25,10 @@ bool IsSafeAssetBasename(const std::string& name, const char* extension) {
     for (unsigned char ch : name) {
         if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
     }
-    const std::string lower = LowerAscii(name);
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
     const std::string suffix(extension);
     return lower.size() > suffix.size() &&
            lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
