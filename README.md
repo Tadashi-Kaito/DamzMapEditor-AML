@@ -50,35 +50,14 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
 
 
-## World Editor (Model ID + daftar instance)
+## World Editor (stock static map buildings)
 
-Tab **Dunia** menerima Model ID GTA dan mencari instance bangunan statis
-(`CBuilding`) yang sedang tercatat berada di `CWorld` di sekitar pemain.
-Daftar menunjukkan ID, jarak, dan koordinat setiap instance. Hasil diurutkan
-dari yang terdekat; maksimal 256 instance ditampilkan per pencarian.
+The **Dunia** tab can raycast from the active game camera and select a stock static `CBuilding` entity from the GTA world. The selected target is marked in-world before the user confirms **Hapus Objek**.
 
-- **Cari Instance Model ID** mengumpulkan daftar untuk satu jenis model.
-  Model ID bukan identitas unik penempatan, sehingga beberapa instance bisa
-  mempunyai ID yang sama.
-- Pilih satu baris pada daftar untuk menandai hanya satu instance. Identitas
-  dipertahankan sebagai pointer runtime plus validasi Model ID, posisi, random
-  seed, dan status keanggotaan pada `CWorld`.
-- **Tambahkan Instance ke Grup** menambahkan hanya instance yang sedang
-  ditandai. Untuk bangunan multi-bagian, cari ID komponen lain dan pilih
-  bagian-bagiannya secara eksplisit.
-- **Hapus Grup** tidak pernah menghapus massal hanya berdasarkan Model ID.
-  Sebelum menghapus, semua pointer dan identitas instance diperiksa ulang pada
-  game thread.
-- Daftar runtime dibangun dari hook `CWorld::Add/Remove`; hanya bangunan
-  statis yang sudah dimuat/tercatat yang dapat dicari. Maksimal 256 hasil
-  terdekat ditampilkan bila jumlah cocok lebih banyak.
-- Penghapusan disimpan ke `world_removals.csv` sebagai transaksi grup
-  (`group ID + model ID + random seed + world position`). Berkas v1/v2 tetap
-  dapat dibaca; filter `CWorld::Add` menerapkan identitas instance yang sama
-  saat area dimuat ulang.
-- **Kosongkan Grup** membatalkan pilihan tanpa menghapus objek.
-  **Urungkan Grup Terakhir** mengembalikan grup terakhir yang dihapus.
+- Removal calls `CWorld::Remove` only. It does not destroy the pool-owned building, free its pool slot, or touch mapping objects and vehicles.
+- Removed placements are stored in `world_removals.csv` under the MapEditor data directory. Records use the stock model ID and world position, with a small floating-point tolerance.
+- The `CWorld::Add` filter skips matching buildings when they are streamed into the world again. The deletion list is written through a temporary file and atomically renamed.
+- **Urungkan Hapus Terakhir** removes the most recent record and re-adds the building when its current pool instance is still available. After a game restart, undo clears the persistent record; the building may return after its area is streamed again.
+- Dynamic `CObject` instances, mission objects, vehicles, and editor mapping entities are deliberately not targeted by this first implementation.
 
-World Editor ini menargetkan bangunan statis GTA (`CBuilding`), bukan objek
-dinamis `CObject`, objek misi, kendaraan, atau mapping buatan editor.
-Pencarian/hasil CI belum menggantikan pengujian langsung di GTA SA 2.10.
+The World Editor engine callbacks run on the GTA game thread. Host tests and the ARM64 CI build do not replace validation inside GTA SA 2.10 on a device.

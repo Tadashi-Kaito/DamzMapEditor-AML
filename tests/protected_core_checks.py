@@ -136,60 +136,39 @@ absent(MAIN, "runtime", (
 ))
 expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
 
-# World Editor searches the live static-building registry and selects one exact instance.
-search = extract(MAIN, "static bool FindWorldBuildingInstances(")
-expect(search, "World Editor Model ID instance search", (
-    "expectedModelId < 0", "g_worldTrackingReady",
-    "g_worldTrackedBuildings", "g_isBuildingPointerValid",
-    "actualModelId == expectedModelId", "kWorldInstanceMaxDistanceMeters",
-    "MatchesDeletedWorldBuilding", "result.target.entity = entity",
-    "result.target.randomSeed = prefix->randomSeed",
-    "std::sort(matches.begin()", "kMaxWorldInstanceResults",
-))
-absent(search, "World Editor Model ID search", (
+# World Editor must stay isolated from the protected Object/Vehicle mapping lifecycle.
+pick = extract(MAIN, "static bool PickWorldBuilding(")
+expect(pick, "World Editor raycast", (
     "g_find3rdPersonCamTargetVector", "g_processLineOfSight",
-    "g_worldRemove(", "g_worldAdd(",
+    "g_isBuildingPointerValid", "true, false, false, false",
+    "GetEntityPosition(hitEntity)",
 ))
+absent(pick, "World Editor raycast", ("g_isObjectPointerValid", "g_isVehiclePointerValid",
+                                      "EntityType::Object", "EntityType::Vehicle"))
 world_add = extract(MAIN, "static void HookedWorldAdd(")
-expect(world_add, "persistent exact-instance filter and live registry", (
+expect(world_add, "persistent world building filter", (
     "g_isBuildingPointerValid", "MatchesDeletedWorldBuilding",
-    "g_origWorldAdd", "g_worldTrackedBuildings[entity]",
-))
-world_remove = extract(MAIN, "static void HookedWorldRemove(")
-expect(world_remove, "streamed-out building tracking cleanup", (
-    "g_worldTrackedBuildings.erase(entity)", "g_origWorldRemove",
+    "g_origWorldAdd", "return; // Keep this IPL building out",
 ))
 world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
-expect(world_tick, "World Editor exact instance selection", (
-    "g_worldRequestedModelId.exchange", "FindWorldBuildingInstances",
-    "g_worldInstanceResults = std::move(found)",
-    "g_worldSelectInstanceRequested.exchange", "requestedToken",
-    "g_worldTrackedBuildings.find(found->target.entity)",
-    "g_worldAddTargetRequested.exchange", "g_worldSelectedGroup.push_back(candidate)",
-    "g_worldDeleteRequested.exchange", "SaveWorldRemovalRecords",
-    "g_worldRemove(item.entity)", "g_worldUndoStack.back().groupId",
-    "g_worldUndoStack.pop_back()", "g_worldAdd(entity)",
-    "g_state.worldRemovedCount", "g_state.worldTargetGroupCount",
+expect(world_tick, "World Editor game-thread lifecycle", (
+    "g_worldPickRequested.exchange", "g_worldDeleteRequested.exchange",
+    "g_worldUndoRequested.exchange", "SaveWorldRemovalRecords",
+    "g_worldRemove(entity)", "g_worldUndoStack.back()",
+    "g_worldUndoStack.pop_back()", "g_worldAdd(undo.entity)",
+    "g_isBuildingPointerValid", "g_state.worldRemovedCount",
 ))
-expect(MAIN, "persistent exact instance storage", (
+expect(MAIN, "persistent removal storage", (
     "world_removals.csv", "fsync", "::rename", "LoadWorldRemovalRecords",
-    "kMaxWorldRemovalRecords = 4096", "group,model,seed,x,y,z",
-    "record.randomSeed", "SameWorldRemoval",
+    "kMaxWorldRemovalRecords = 4096",
 ))
 expect(callbacks, "World Editor UI callbacks", (
-    "onWorldPickTarget", "onWorldSelectInstance", "onWorldAddTargetToGroup",
-    "onWorldClearGroup", "onWorldDeleteTarget", "onWorldUndo",
+    "onWorldPickTarget", "onWorldDeleteTarget", "onWorldUndo",
 ))
-expect(UI, "World Editor Model ID list workflow", (
+expect(UI, "World Editor UI tab", (
     'DrawSegTab("Dunia"', "DrawWorldTab(state, callbacks, s)",
-    "worldModelIdInput", "CARI INSTANCE MODEL ID",
-    "worldInstances", "TouchSelectable(label, selected)",
-    "onWorldSelectInstance", "SATU INSTANCE DIPILIH",
-    "TAMBAHKAN INSTANCE KE GRUP", "HAPUS GRUP (%zu INSTANCE)",
-    "URUNGKAN GRUP TERAKHIR", "Tidak ada penghapusan massal",
+    "PILIH OBJEK YANG DITATAP", "HAPUS OBJEK",
+    "URUNGKAN HAPUS TERAKHIR",
 ))
-expect(STATE, "World Editor instance display state", (
-    "WorldInstanceInfo", "worldInstanceSearchReady", "worldInstancesModelId",
-    "worldInstanceTotal", "worldTargetToken",
-))
+
 print("protected_core_checks: PASS")

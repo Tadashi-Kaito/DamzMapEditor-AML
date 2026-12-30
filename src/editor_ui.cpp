@@ -332,127 +332,33 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
 
 static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
     ImGui::TextColored(kAccent, "WORLD EDITOR");
-    ImGui::TextWrapped("Masukkan Model ID untuk melihat daftar instance bangunan statis yang sedang dimuat di sekitar pemain. Pilih satu baris; objek lain dengan ID sama tidak ikut terpilih.");
+    ImGui::TextWrapped("Pilih bangunan atau prop statis bawaan GTA yang sedang ditatap kamera. Objek mapping dan kendaraan tidak disentuh.");
     ImGui::Spacing();
 
-    ImGui::Text("MODEL ID GTA (0-19999)");
-    TouchInputTextWithHint("##world_model_id", "Contoh: 11492",
-                           state.worldModelIdInput,
-                           sizeof(state.worldModelIdInput),
-                           ImGuiInputTextFlags_CharsDecimal);
-
-    int32_t requestedModelId = 0;
-    bool modelIdValid = state.worldModelIdInput[0] != '\0';
-    if (modelIdValid) {
-        for (const char* p = state.worldModelIdInput; *p; ++p) {
-            if (*p < '0' || *p > '9') {
-                modelIdValid = false;
-                break;
-            }
-            const int digit = *p - '0';
-            if (requestedModelId > (19999 - digit) / 10) {
-                modelIdValid = false;
-                break;
-            }
-            requestedModelId = requestedModelId * 10 + digit;
-        }
-    }
-
-    ImGui::BeginDisabled(!state.worldRemovalReady || !modelIdValid ||
-                         !cb.onWorldPickTarget);
-    if (TouchButton("CARI INSTANCE MODEL ID", ImVec2(-1.0f, 44.0f * s)) &&
+    ImGui::BeginDisabled(!state.worldRemovalReady || !cb.onWorldPickTarget);
+    if (TouchButton("PILIH OBJEK YANG DITATAP", ImVec2(-1.0f, 44.0f * s)) &&
         cb.onWorldPickTarget) {
-        cb.onWorldPickTarget(requestedModelId);
+        cb.onWorldPickTarget();
     }
     ImGui::EndDisabled();
 
-    ImGui::TextWrapped("Daftar berasal dari bangunan statis yang sedang berada di CWorld (umumnya area sekitar pemain). Maksimal 256 hasil terdekat ditampilkan. Jika objek baru saja dimuat, tekan Cari lagi.");
-    ImGui::Spacing();
-
-    if (state.worldInstanceSearchReady) {
-        ImGui::TextColored(kSuccess, "HASIL PENCARIAN");
-        ImGui::Text("Model ID %d - %zu instance ditemukan",
-                    state.worldInstancesModelId, state.worldInstanceTotal);
-        if (state.worldInstanceTotal > state.worldInstances.size()) {
-            ImGui::TextDisabled("Menampilkan %zu instance terdekat dari %zu.",
-                                state.worldInstances.size(), state.worldInstanceTotal);
-        }
-        static TouchScrollState worldListScroll;
-        if (TouchBeginChild("##world_instance_results",
-                            ImVec2(0.0f, 184.0f * s), true,
-                            ImGuiWindowFlags_NoScrollbar |
-                            ImGuiWindowFlags_NoScrollWithMouse)) {
-            const bool scrolling = ApplyTouchDragScroll(worldListScroll);
-            if (!scrolling) {
-                ImGuiListClipper clipper;
-                clipper.Begin(static_cast<int>(state.worldInstances.size()));
-                while (clipper.Step()) {
-                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                        const WorldInstanceInfo& instance =
-                            state.worldInstances[static_cast<size_t>(i)];
-                        char label[192];
-                        std::snprintf(label, sizeof(label),
-                            "#%03d  ID %d  %.1fm  (%.1f, %.1f, %.1f)",
-                            i + 1, instance.modelId, instance.distance,
-                            instance.pos.x, instance.pos.y, instance.pos.z);
-                        const bool selected = state.worldTargetValid &&
-                            state.worldTargetToken == instance.token;
-                        if (TouchSelectable(label, selected) &&
-                            cb.onWorldSelectInstance) {
-                            cb.onWorldSelectInstance(instance.token);
-                        }
-                    }
-                }
-            }
-        }
-        ImGui::EndChild();
-        if (state.worldInstances.empty()) {
-            ImGui::TextDisabled("Tidak ada instance dengan ID tersebut pada area yang sedang dimuat.");
-        }
-    } else {
-        ImGui::TextDisabled("Belum ada daftar instance. Masukkan Model ID lalu tekan Cari.");
-    }
-
     ImGui::Spacing();
     if (state.worldTargetValid) {
-        ImGui::TextColored(kSuccess, "SATU INSTANCE DIPILIH");
+        ImGui::TextColored(kSuccess, "TARGET TERPILIH");
         ImGui::Text("Model ID: %d", state.worldTargetModelId);
         ImGui::TextDisabled("Posisi: %.2f, %.2f, %.2f",
                             state.worldTargetPos.x, state.worldTargetPos.y,
                             state.worldTargetPos.z);
-        ImGui::TextWrapped("Marker menunjukkan tepat satu penempatan. Periksa posisinya sebelum menambahkan ke grup.");
-        ImGui::BeginDisabled(!cb.onWorldAddTargetToGroup);
-        if (TouchButton("TAMBAHKAN INSTANCE KE GRUP", ImVec2(-1.0f, 42.0f * s)) &&
-            cb.onWorldAddTargetToGroup) {
-            cb.onWorldAddTargetToGroup();
-        }
-        ImGui::EndDisabled();
     } else {
-        ImGui::TextDisabled("Pilih salah satu baris hasil pencarian untuk menandai satu objek.");
+        ImGui::TextDisabled("Belum ada target. Arahkan kamera ke bangunan map, lalu tekan Pilih.");
     }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextColored(kAccent, "GRUP PENGHAPUSAN");
-    ImGui::Text("%zu instance dipilih", state.worldTargetGroupCount);
-    ImGui::TextWrapped("Untuk bangunan beberapa bagian, cari ID bagian berikutnya dan tambahkan instance yang memang termasuk bangunan itu. Tidak ada penghapusan massal hanya karena ID sama.");
-
-    ImGui::BeginDisabled(state.worldTargetGroupCount == 0 || !cb.onWorldClearGroup);
-    if (TouchButton("KOSONGKAN GRUP", ImVec2(-1.0f, 38.0f * s)) &&
-        cb.onWorldClearGroup) {
-        cb.onWorldClearGroup();
-    }
-    ImGui::EndDisabled();
 
     const float alpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
     ImGui::PushStyleColor(ImGuiCol_Button,
         WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), alpha));
     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-    char deleteLabel[72];
-    std::snprintf(deleteLabel, sizeof(deleteLabel), "HAPUS GRUP (%zu INSTANCE)",
-                  state.worldTargetGroupCount);
-    ImGui::BeginDisabled(state.worldTargetGroupCount == 0 || !cb.onWorldDeleteTarget);
-    if (TouchButton(deleteLabel, ImVec2(-1.0f, 44.0f * s)) &&
+    ImGui::BeginDisabled(!state.worldTargetValid || !cb.onWorldDeleteTarget);
+    if (TouchButton("HAPUS OBJEK", ImVec2(-1.0f, 44.0f * s)) &&
         cb.onWorldDeleteTarget) {
         cb.onWorldDeleteTarget();
     }
@@ -462,10 +368,10 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "PENGHAPUSAN TERSIMPAN");
-    ImGui::Text("%zu instance tersimpan", state.worldRemovedCount);
+    ImGui::Text("%zu objek map dihapus", state.worldRemovedCount);
     ImGui::BeginDisabled(!state.worldRemovalReady ||
                          state.worldRemovedCount == 0 || !cb.onWorldUndo);
-    if (TouchButton("URUNGKAN GRUP TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
+    if (TouchButton("URUNGKAN HAPUS TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
         cb.onWorldUndo) {
         cb.onWorldUndo();
     }
@@ -473,6 +379,9 @@ static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float 
 
     if (!state.worldRemovalReady) {
         ImGui::TextColored(kDanger, "Penyimpanan World Editor belum tersedia.");
+    }
+    if (!state.lastStatus.empty()) {
+        ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
     }
 }
 
