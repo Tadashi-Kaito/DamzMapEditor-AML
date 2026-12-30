@@ -356,7 +356,6 @@ def main() -> int:
         "SyncEntityRwMatrix(item.entity);",
         "During the short animation-removal fade, retain the map position.",
         "placeable->matrix->tx = item.placement.x;",
-        "SyncEntityRwMatrix(item.entity);",
     ))
 
     require_tokens(rotations, "animated actors are anchored to saved mapping coordinates", (
