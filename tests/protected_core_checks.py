@@ -159,21 +159,28 @@ def main() -> int:
     ))
 
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
-    require_tokens(source, "CAnimManager methods use enum-typed ARM64 symbols", (
+    require_tokens(source, "CAnimManager methods use Android 2.10 ABI symbols", (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"',
         '"_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"',
-        '"_ZN12CAnimManager22GetAnimationBlockIndexE12AssocGroupId"',
+        '"_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"',
+        '"_ZN12CAnimManager22GetAnimationBlockIndexEPKc"',
+    ))
+    require_tokens(animations, "map animation group to the Android 2.10 IFP block", (
+        "g_getAnimationBlockName(groupId)",
+        "g_getAnimationBlockIndex(animationBlockName)",
     ))
     for wrong_symbol in (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"',
         '"_ZN12CAnimManager12AddAnimationEP7RpClumpii"',
         '"_ZN12CAnimManager22GetAnimationBlockIndexEi"',
+        '"_ZN12CAnimManager22GetAnimationBlockIndexE12AssocGroupId"',
     ):
         if wrong_symbol in source:
             raise AssertionError(f"stale int-overload animation symbol remains: {wrong_symbol}")
 
     require_tokens(animations, "streamed actor animation block loading", (
-        "g_getAnimationBlockIndex(groupId)",
+        "g_getAnimationBlockName(groupId)",
+        "g_getAnimationBlockIndex(animationBlockName)",
         "kIfpModelIdBase + animationBlockIndex",
         "animationInfo.status != 1",
         "animationInfo.cdSize == 0",
@@ -182,7 +189,8 @@ def main() -> int:
         "ACTOR_ANIM_BLOCK ready",
     ))
     require_order(animations, "load animation IFP before applying association", (
-        "g_getAnimationBlockIndex(groupId)",
+        "g_getAnimationBlockName(groupId)",
+        "g_getAnimationBlockIndex(animationBlockName)",
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
         "if (animationInfo.status != 1)",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",

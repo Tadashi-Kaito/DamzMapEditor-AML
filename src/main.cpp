@@ -226,7 +226,8 @@ using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
-using GetAnimationBlockIndexFn = int32_t (*)(int32_t);
+using GetAnimationBlockNameFn = const char* (*)(int32_t);
+using GetAnimationBlockIndexFn = int32_t (*)(const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 using RenderEntityFn         = void (*)(void*);
@@ -290,6 +291,7 @@ static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
+static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
 static void*                   g_origPedRender = nullptr;
 static void*                   g_origEntityRender = nullptr;
@@ -2322,20 +2324,32 @@ static void ApplyPendingActorAnimations() {
         // Assoc groups are backed by separately streamed IFP files. Do not call
         // BlendAnimation until the selected group's block has finished loading
         // and CStreaming has created its animation associations.
-        if (!g_getAnimationBlockIndex) {
+        if (!g_getAnimationBlockName || !g_getAnimationBlockIndex) {
             if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager::GetAnimationBlockIndex unavailable; cannot resolve IFP group=%d (S%d:#%llu).",
+                WriteLog("WARN: CAnimManager block-name/index APIs unavailable (GetAnimBlockName=%p GetAnimationBlockIndex=%p) for group=%d (S%d:#%llu).",
+                         reinterpret_cast<void*>(g_getAnimationBlockName),
+                         reinterpret_cast<void*>(g_getAnimationBlockIndex),
                          groupId, item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
                 g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
             continue;
         }
-        const int32_t animationBlockIndex = g_getAnimationBlockIndex(groupId);
+        const char* animationBlockName = g_getAnimationBlockName(groupId);
+        if (!animationBlockName || !animationBlockName[0]) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: CAnimManager::GetAnimBlockName returned an empty name for group=%d (S%d:#%llu).",
+                         groupId, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+        const int32_t animationBlockIndex = g_getAnimationBlockIndex(animationBlockName);
         if (animationBlockIndex < 0 || animationBlockIndex >= kIfpModelBlockCount) {
             if (!issueAlreadyReported) {
-                WriteLog("WARN: invalid animation block index=%d for group=%d (S%d:#%llu).",
-                         animationBlockIndex, groupId, item.key.ownerSlot,
+                WriteLog("WARN: invalid animation block index=%d for group=%d blockName=%s (S%d:#%llu).",
+                         animationBlockIndex, groupId, animationBlockName, item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
                 g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
             }
@@ -2365,8 +2379,8 @@ static void ApplyPendingActorAnimations() {
                     g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
                     g_requestedActorAnimationBlocks[animationBlockIndex] = true;
                     if (firstRequest) {
-                        WriteLog("ACTOR_ANIM_BLOCK requested group=%d block=%d model=%d status=%u flags=0x%x.",
-                                 groupId, animationBlockIndex, animationModelId,
+                        WriteLog("ACTOR_ANIM_BLOCK requested group=%d blockName=%s block=%d model=%d status=%u flags=0x%x.",
+                                 groupId, animationBlockName, animationBlockIndex, animationModelId,
                                  static_cast<unsigned>(animationInfo.status),
                                  kAnimationStreamingRequestFlags);
                     }
@@ -2378,8 +2392,8 @@ static void ApplyPendingActorAnimations() {
                 continue;
             }
             if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
-                WriteLog("ACTOR_ANIM_BLOCK ready group=%d block=%d model=%d.",
-                         groupId, animationBlockIndex, animationModelId);
+                WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d.",
+                         groupId, animationBlockName, animationBlockIndex, animationModelId);
             }
         } else {
             if (g_requestModel) {
@@ -2389,8 +2403,8 @@ static void ApplyPendingActorAnimations() {
                 g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
                 g_requestedActorAnimationBlocks[animationBlockIndex] = true;
                 if (firstRequest) {
-                    WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d block=%d model=%d.",
-                             groupId, animationBlockIndex, animationModelId);
+                    WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d blockName=%s block=%d model=%d.",
+                             groupId, animationBlockName, animationBlockIndex, animationModelId);
                 }
             }
             continue;
@@ -3047,11 +3061,14 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"));
+        g_getAnimationBlockName = reinterpret_cast<GetAnimationBlockNameFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"));
         g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexE12AssocGroupId"));
-        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimationBlockIndex=%p).",
+            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
+        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimBlockName=%p GetAnimationBlockIndex=%p).",
                  reinterpret_cast<void*>(g_blendActorAnimation),
                  reinterpret_cast<void*>(g_addActorAnimation),
+                 reinterpret_cast<void*>(g_getAnimationBlockName),
                  reinterpret_cast<void*>(g_getAnimationBlockIndex));
 
         g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
