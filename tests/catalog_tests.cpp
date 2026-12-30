@@ -58,14 +58,24 @@ int main() {
 
     EntityCatalog custom;
     const std::string csv =
-        "object,1234,Test Object,Props,sa_stock,land,test_object,prop\n"
-        "actor,280,Old Ped,Ped,sa_stock,land,cop,cop,6\n"
-        "vehicle,411,Test Vehicle,Cars,sa_stock,land,infernus,car\n";
+        "object,1234,Test Object,Props,sa_stock,land,test_object,prop\\n"
+        "actor,280,Old Ped,Ped,sa_stock,land,cop,cop,6\\n"
+        "vehicle,411,Test Vehicle,Cars,sa_stock,land,infernus,car\\n"
+        "object,-2000,SA-MP Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\\n"
+        "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\\n"
+        "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\\n";
     Check(custom.LoadCatalogText(csv), "custom catalogue accepts supported rows");
     Check(custom.Filter(0, "").size() == 2 &&
           custom.Filter(1, "").size() == 1 &&
           custom.Filter(2, "").size() == 1,
           "legacy actor rows are ignored while object/vehicle rows remain available");
+    const auto samp = custom.Filter(1, "wallzzz");
+    Check(samp.size() == 1 && samp[0].modelId == -2000 &&
+          samp[0].source == "samp_local" && samp[0].baseModelId == 19379 &&
+          samp[0].dffFile == "wallzzz.dff" && samp[0].txdFile == "wallzzz.txd",
+          "SA-MP virtual object manifest preserves negative ID, base ID and asset files");
+    Check(custom.Filter(1, "-30001").empty() && custom.Filter(1, "-2001").empty(),
+          "SA-MP virtual object ID range and asset filenames are validated");
 
     std::cout << "catalog_tests: PASS\n";
     return 0;
