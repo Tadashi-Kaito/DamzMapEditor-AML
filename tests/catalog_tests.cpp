@@ -53,6 +53,7 @@ int main() {
     int specialActors = 0;
     bool foundFemaleWfyri = false;
     bool foundSpecialMaccer = false;
+    bool foundSpecialClaude = false;
     for (const CatalogEntry& entry : actors) {
         switch (GetActorGenderCategory(entry)) {
             case ActorGenderCategory::Male: ++maleActors; break;
@@ -63,13 +64,14 @@ int main() {
             case ActorGenderCategory::Special:
                 ++specialActors;
                 if (entry.modelId == 2) foundSpecialMaccer = true;
+                if (entry.modelId == 299) foundSpecialClaude = true;
                 break;
         }
     }
-    Check(maleActors == 217 && femaleActors == 79 && specialActors == 3,
-          "all 299 stock actors are partitioned into male, female, and special groups");
-    Check(foundFemaleWfyri && foundSpecialMaccer,
-          "WFYRI is female and Maccer is special");
+    Check(maleActors == 207 && femaleActors == 79 && specialActors == 13,
+          "all 299 stock actors are partitioned into male, female, and special groups including IDs 290-299");
+    Check(foundFemaleWfyri && foundSpecialMaccer && foundSpecialClaude,
+          "WFYRI is female while Maccer and Claude are special");
     Check(actorIds.count(74) == 0,
           "undefined PEDS.IDE model ID 74 is not fabricated");
     for (int32_t id = 0; id <= 299; ++id) {
