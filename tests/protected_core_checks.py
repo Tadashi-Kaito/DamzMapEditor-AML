@@ -270,6 +270,18 @@ def main() -> int:
         "layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);",
     ))
     removal = extract_braced_block(source, "g_callbacks.onRemoveActorAnimation =")
+
+    require_tokens(header, "legacy stock animation loop-policy migration helper", (
+        '"0:148"', '"0:149"', '"54:4"', '"1:193"',
+        "IsOneShotStockActorAnimation",
+    ))
+    legacy_anim_reader = extract_braced_block(read_source("src/map_storage.cpp"), "bool ReadAnim(")
+    require_tokens(legacy_anim_reader, "legacy animation metadata defaults without overriding explicit loop", (
+        "bool hasLoopProperty = false;",
+        "hasLoopProperty = true;",
+        "if (!hasLoopProperty && anim.dict == \"stock\")",
+        "anim.loop = !IsOneShotStockActorAnimation(anim.name);",
+    ))
     require_tokens(removal, "actor animation removal callback", (
         "selected->type != EntityType::Actor",
         "selected->anim.removeRequested = true;",
@@ -322,21 +334,27 @@ def main() -> int:
         "placeable->matrix->tx = positionBeforeOrientation.x;",
         "CMatrix::SetRotate resets its translation",
     ))
-    require_tokens(rotations, "actor rotation is applied only when the requested angle changes", (
+    require_tokens(rotations, "unchanged actor rotation is reasserted after GTA processing", (
         "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
         "const bool unchangedRotation =",
         "lastAppliedRotation->second.entity == item.entity",
         "if (unchangedRotation) {",
-        "placeable->matrix->tx = item.placement.x;",
-        "placeable->transform.x = item.placement.x;",
+        "if (!item.keepAtMapPlacement) {",
+        "TryGetEntityRwFramePosition(item.entity, &reassertFramePosition)",
+        "const Vec3 reassertPosition = hasReassertFramePosition",
+        "g_setPlaceableOrientation(item.entity, rx, ry, rz);",
+        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
+        "placeable->matrix->tx = reassertPosition.x;",
         "SyncEntityRwMatrix(item.entity);",
+        "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
     ))
-    require_order(rotations, "unchanged static rotation is skipped but fade placement is retained", (
-        "if (live == g_liveEntities.end() || live->second.ptr != item.entity",
-        "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
-        "auto* placeable = static_cast<PlaceableLayout*>(item.entity);",
+    require_order(rotations, "static rotation persistence and animation-removal placement are separated", (
         "if (unchangedRotation) {",
-        "if (!item.keepAtMapPlacement) continue;",
+        "if (!item.keepAtMapPlacement) {",
+        "const Vec3 reassertPosition",
+        "SyncEntityRwMatrix(item.entity);",
+        "During the short animation-removal fade, retain the map position.",
+        "placeable->matrix->tx = item.placement.x;",
         "SyncEntityRwMatrix(item.entity);",
     ))
 
