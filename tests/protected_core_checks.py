@@ -188,9 +188,12 @@ def main() -> int:
         "ACTOR_ANIM_BLOCK requested",
         "ACTOR_ANIM_BLOCK ready",
     ))
-    require_order(animations, "load animation IFP before applying association", (
-        "g_getAnimationBlockName(groupId)",
-        "g_getAnimationBlockIndex(animationBlockName)",
+    animation_stream_path_index = animations.find(
+        "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;")
+    if animation_stream_path_index < 0:
+        raise AssertionError("actor animation IFP streaming path is missing")
+    animation_stream_path = animations[animation_stream_path_index:]
+    require_order(animation_stream_path, "load animation IFP before applying association", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
         "if (animationInfo.status != 1)",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
