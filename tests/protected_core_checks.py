@@ -371,7 +371,11 @@ def main() -> int:
         "placeable->transform.heading = rz;",
         "} else if (g_setPlaceableOrientation)",
     ))
-    require_order(rotations, "actor rotation must preserve world position", (
+    rotation_transform_index = rotations.find("const bool yawOnlySimpleTransform")
+    if rotation_transform_index < 0:
+        raise AssertionError("actor rotation transform path is missing")
+    rotation_transform_path = rotations[rotation_transform_index:]
+    require_order(rotation_transform_path, "actor rotation must preserve world position", (
         "const bool yawOnlySimpleTransform",
         "const Vec3 simplePosition {",
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
@@ -384,11 +388,11 @@ def main() -> int:
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
     ))
-    rotation_apply_index = rotations.find(
+    rotation_apply_index = rotation_transform_path.find(
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);")
     if rotation_apply_index < 0:
         raise AssertionError("actor rotation matrix application path is missing")
-    rotation_apply_path = rotations[rotation_apply_index:]
+    rotation_apply_path = rotation_transform_path[rotation_apply_index:]
     require_order(rotation_apply_path, "actor rotation must synchronize the RenderWare matrix", (
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
