@@ -249,12 +249,33 @@ def main() -> int:
     for required in required_streaming_checks:
         if required not in main_source:
             fail(f"engine-backed IFP streaming check is missing: {required}")
-    if "animationInfo.cdSize == 0" in main_source:
-        fail("actor animation streaming still rejects blocks using the raw CD-size mirror")
+    if "hasArchiveEntry && g_requestModel" in main_source:
+        fail("IFP streaming still treats IsObjectInCdImage as a hard request gate")
+    if "archiveReported && g_requestModel" in main_source:
+        fail("IFP streaming still blocks RequestModel when archive metadata is false")
+    if "ACTOR_ANIM_BLOCK request-submitted" not in main_source:
+        fail("IFP request diagnostics are missing")
+    if "auditFrame - requestLog->second >= 120" not in main_source:
+        fail("IFP request diagnostics do not report a still-unloaded block periodically")
     if "_ZN10CStreaming17IsObjectInCdImageEi" not in main_source:
-        fail("CStreaming::IsObjectInCdImage symbol is not resolved")
+        fail("CStreaming::IsObjectInCdImage symbol is not resolved for diagnostics")
     if "_ZN12CAnimManager17GetAnimationBlockEPKc" not in main_source:
         fail("CAnimManager::GetAnimationBlock symbol is not resolved")
+
+    required_playback_audit = [
+        "ACTOR_ANIM_PLAYBACK started",
+        "ACTOR_ANIM_PLAYBACK tick",
+        "ACTOR_ANIM_PLAYBACK stalled",
+        "ACTOR_ANIM_PLAYBACK zero-blend",
+        "ACTOR_ANIM_PLAYBACK finished",
+        "playback.currentTime",
+        "playback.blendAmount",
+        "playback.speed",
+        "previousApplied.lastProgressFrame",
+    ]
+    for required in required_playback_audit:
+        if required not in main_source:
+            fail(f"live actor animation playback audit is missing: {required}")
 
     # Every catalog entry uses the same engine-native route:
     # register/find the IFP block, wait until it is loaded, find the named
