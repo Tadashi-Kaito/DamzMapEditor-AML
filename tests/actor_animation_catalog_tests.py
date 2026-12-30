@@ -277,20 +277,28 @@ def main() -> int:
         if required not in main_source:
             fail(f"live actor animation playback audit is missing: {required}")
 
-    # Every catalog entry uses the same engine-native route:
-    # register/find the IFP block, wait until it is loaded, find the named
-    # hierarchy inside that block, then blend that hierarchy onto the actor.
-    required_hierarchy_path = [
+    # Catalog entries use GTA's native static association so body, facial,
+    # partial and synchronized animation semantics are preserved.
+    required_native_animation_path = [
         '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
-        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
+        '"_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"',
         "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
-        "g_blendActorAnimationHierarchy(",
+        "ResolveActorAnimationAssociationByName(",
+        "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
+        "metadata.hierarchy != expectedHierarchy",
+        "if (!legacyStockKey && !hasStaticAssociationMetadata)",
+        "raw hierarchy playback is disabled",
+        "g_blendActorAnimation(",
+        '"BlendAnimation(group metadata)"',
+        "kAnimationBlendAutoRemoveFlag",
         "kAnimationFinishAutoRemoveFlag",
         "kAnimationLoopedFlag",
     ]
-    for required in required_hierarchy_path:
+    for required in required_native_animation_path:
         if required not in main_source:
-            fail(f"raw IFP hierarchy playback path is missing: {required}")
+            fail(f"safe native actor animation path is missing: {required}")
+    if "g_blendActorAnimationHierarchy" in main_source:
+        fail("raw hierarchy blending must be disabled for catalog actor animations")
 
     # Prefer GTA's static association metadata whenever an IFP entry has one.
     # That preserves the native body/facial/partial/synchronized blend rules.
@@ -301,8 +309,8 @@ def main() -> int:
         "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
         "metadata.hierarchy != expectedHierarchy",
         "metadata.blendSequences",
-        "const bool useNativeGroupBlend",
-        "if (animationHierarchy && useNativeGroupBlend)",
+        "if (!hasStaticAssociationMetadata) continue;",
+        "if (!legacyStockKey) {",
         "g_blendActorAnimation(",
         '"BlendAnimation(group metadata)"',
         "staticFlags=0x%x",
@@ -324,7 +332,7 @@ def main() -> int:
         "actor_animation_catalog_tests: PASS "
         f"({len(actual)} entries; " +
         ", ".join(f"{EXPECTED_CATEGORIES[i]}={category_counts[i]}" for i in range(8)) +
-        "; raw IFP hierarchy playback path required for every entry)"
+        "; native metadata route required for every entry)"
     )
     return 0
 

@@ -185,21 +185,27 @@ def main() -> int:
     ))
 
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
-    require_tokens(source, "CAnimManager methods use Android 2.10 ABI symbols", (
+    require_tokens(source, "CAnimManager methods use Android 2.10 native association ABI symbols", (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"',
-        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
         '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
+        '"_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"',
         '"_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"',
         '"_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"',
         '"_ZN12CAnimManager22GetAnimationBlockIndexEPKc"',
     ))
-    require_tokens(animations, "new library/name presets resolve the raw IFP hierarchy", (
+    require_tokens(source, "new library/name presets resolve native GTA association metadata", (
         "g_getAnimationBlockIndex(animationBlockName)",
         "g_getAnimationBlock(animationBlockName)",
         "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
-        "g_blendActorAnimationHierarchy(",
+        "ResolveActorAnimationAssociationByName(",
+        "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
+        "hasStaticAssociationMetadata",
+        "no valid native static association",
+        "raw hierarchy playback is disabled",
+        "g_blendActorAnimation(",
         "previousApplied.hierarchy == animationHierarchy",
         "kAnimationFinishAutoRemoveFlag",
+        "kAnimationBlendAutoRemoveFlag",
     ))
     for wrong_symbol in (
         '"_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"',
@@ -240,7 +246,8 @@ def main() -> int:
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
         "IsActorAnimationClumpReady(entityPrefix->rwObject",
         "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
-        "g_blendActorAnimationHierarchy(",
+        "ResolveActorAnimationAssociationByName(",
+        "g_blendActorAnimation(",
     ))
     require_tokens(animations, "built-in ped IFP readiness bypass", (
         'std::strcmp(animationBlockName, "ped") == 0',
@@ -301,13 +308,13 @@ def main() -> int:
         "SetActorAnimationLoopFlag(association, item.loop)",
         "loopFlagSet",
     ))
-    require_tokens(source, "Android 2.10 raw hierarchy lookup and blend ABI", (
+    require_tokens(source, "Android 2.10 hierarchy and static association ABI", (
         '"_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"',
-        '"_ZN12CAnimManager14BlendAnimationEP7RpClumpP19CAnimBlendHierarchyif"',
         "offsetof(ActorAnimationHierarchyLayout64, sequences) == 0x08",
         "offsetof(ActorAnimationHierarchyLayout64, sequenceCount) == 0x10",
         "offsetof(ActorAnimationHierarchyLayout64, animationBlockId) == 0x14",
         "sizeof(ActorAnimationHierarchyLayout64) == 0x20",
+        "sizeof(ActorAnimationStaticAssociationLayout64) == 0x20",
     ))
     require_order(animations, "resolve the library/name against the loaded IFP hierarchy only after clump readiness", (
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
@@ -315,10 +322,20 @@ def main() -> int:
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "IsActorAnimationClumpReady(entityPrefix->rwObject",
         "g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock)",
-        "g_blendActorAnimationHierarchy(",
+        "ResolveActorAnimationAssociationByName(",
+        "g_blendActorAnimation(",
     ))
-    if "candidateGroup < 118" in animations or "g_getActorAnimationAssociationByName(candidateGroup" in animations:
-        raise AssertionError("new library/name presets must not depend on a static association-group scan")
+    require_tokens(source, "preset animations require exact native static association metadata", (
+        "candidateGroup < kAnimationAssociationGroupCount",
+        "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
+        "metadata.hierarchy != expectedHierarchy",
+        "if (!hasStaticAssociationMetadata) continue;",
+        "g_blendActorAnimation(",
+    ))
+    if "g_blendActorAnimationHierarchy" in source:
+        raise AssertionError("raw hierarchy blend must be disabled for editor actor presets")
+    if "FadeTrackedActorAnimation(entityPrefix->rwObject, previousApplied)" in animations:
+        raise AssertionError("GTA must own transitions between actor animation presets")
     require_tokens(source, "safe animation association replacement", (
         "g_getFirstActorAnimation",
         "g_getNextActorAnimation",
@@ -637,6 +654,14 @@ def main() -> int:
         '_ZN12CAnimManager15AddAnimBlockRefEi',
         '_ZN12CAnimManager18RemoveAnimBlockRefEi',
     ))
+    fade_animation = extract_braced_block(source, "static bool FadeTrackedActorAnimation(")
+    require_order(fade_animation, "explicit animation removal uses blend-auto-remove", (
+        "SnapshotActorAnimationAssociations(clump)",
+        "IsReadableRange(applied.association",
+        "kAnimationBlendAutoRemoveFlag",
+        "g_setActorAnimationBlend(applied.association, 0.0f, -4.0f)",
+    ))
+
     destroy_actor = extract_braced_block(source, "static bool DestroyGameEntity(")
     destroy_tail = destroy_actor[destroy_actor.find("reinterpret_cast<DeleteEntityFn>"):]
     require_order(destroy_tail, "release IFP refs only after actor destruction", (
