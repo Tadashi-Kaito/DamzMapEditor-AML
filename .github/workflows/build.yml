@@ -71,18 +71,35 @@ jobs:
 
       - name: Package plugin ZIP
         run: |
-          mkdir -p dist/package/catalog
+          mkdir -p dist/package/catalog dist/package/SA-MP/models dist/package/SA-MP/textures dist/package/SA-MP/collision
           install -m 0644 build/arm64-v8a/libDamzMapEditor64.so dist/package/libDamzMapEditor64.so
           install -m 0644 catalog/gta_sa_objects.csv dist/package/catalog/gta_sa_objects.csv
+          # Include a redistributable SA-MP 0.3.DL sample model (MIT-licensed source).
+          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.dff -o dist/package/SA-MP/models/tde.dff
+          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.txd -o dist/package/SA-MP/textures/tde.txd
+          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/LICENSE -o dist/package/SA-MP/ASSET-LICENSE-MIT.txt
+          cat > dist/package/SA-MP/objects.csv <<'EOF'
+          # DamzMapEditor SA-MP simple object sample
+          # Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile
+          object,-2000,TextDraw Editor Sample,SA-MP Sample,samp_local,land,tde,tde,19379,tde.dff,tde.txd
+          EOF
+          test -s dist/package/SA-MP/models/tde.dff
+          test -s dist/package/SA-MP/textures/tde.txd
           cat > dist/package/INSTALL.txt <<'EOF'
           DamzMapEditor AML - Android ARM64
 
           1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
-          2. Launch GTA San Andreas Android 2.10 (64-bit).
+          2. Copy the included SA-MP folder to DamzMods/MapEditor/SA-MP.
+          3. Launch GTA San Andreas Android 2.10 (64-bit).
 
-          The stock object and vehicle catalog is embedded in the plugin.
-          The included catalog/gta_sa_objects.csv contains all stock entity catalog rows and is provided as a reference/backup;
-          it is not required to be copied to the game data folder.
+          Included sample custom object:
+          - Virtual ID: -2000
+          - Base collision model: 19379
+          - DFF: SA-MP/models/tde.dff
+          - TXD: SA-MP/textures/tde.txd
+
+          This is one sample AddSimpleModel-style asset, not a full community object pack.
+          Restart GTA after changing the manifest or replacing model files.
           This build targets arm64-v8a only.
           EOF
           (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
