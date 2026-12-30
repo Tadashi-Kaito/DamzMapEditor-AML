@@ -342,8 +342,11 @@ public:
                 ent.type = EntityTypeFromString(type);
                 haveType = true;
             } else if (k == "model_id") {
-                if (haveModelId || !ReadInteger(ent.modelId) || ent.modelId < 0 ||
-                    ent.modelId > 100000) return false;
+                // Negative IDs are provisionally read here; the full entity is
+                // validated at the closing brace after source/base/DFF/TXD fields
+                // have been parsed, so only valid SA-MP virtual objects survive.
+                if (haveModelId || !ReadInteger(ent.modelId) ||
+                    ent.modelId < -30000 || ent.modelId > 100000) return false;
                 haveModelId = true;
             } else if (k == "label") {
                 if (!ReadString(ent.label)) return false;
