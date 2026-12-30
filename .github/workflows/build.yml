@@ -71,9 +71,9 @@ jobs:
 
       - name: Package plugin ZIP
         run: |
-          mkdir -p dist/package/catalog dist/package/SA-MP/models dist/package/SA-MP/textures dist/package/SA-MP/collision
+          mkdir -p dist/package/SA-MP/models dist/package/SA-MP/textures dist/package/SA-MP/collision
           install -m 0644 build/arm64-v8a/libDamzMapEditor64.so dist/package/libDamzMapEditor64.so
-          install -m 0644 catalog/gta_sa_objects.csv dist/package/catalog/gta_sa_objects.csv
+          # The stock GTA object catalog is embedded in the plugin at build time; do not ship a duplicate CSV.
           # Include a redistributable SA-MP 0.3.DL sample model (MIT-licensed source).
           curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.dff -o dist/package/SA-MP/models/tde.dff
           curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.txd -o dist/package/SA-MP/textures/tde.txd
@@ -85,24 +85,7 @@ jobs:
           EOF
           test -s dist/package/SA-MP/models/tde.dff
           test -s dist/package/SA-MP/textures/tde.txd
-          cat > dist/package/INSTALL.txt <<'EOF'
-          DamzMapEditor AML - Android ARM64
-
-          1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
-          2. Copy the included SA-MP folder to DamzMods/MapEditor/SA-MP.
-          3. Launch GTA San Andreas Android 2.10 (64-bit).
-
-          Included sample custom object:
-          - Virtual ID: -2000
-          - Base collision model: 19379
-          - DFF: SA-MP/models/tde.dff
-          - TXD: SA-MP/textures/tde.txd
-
-          This is one sample AddSimpleModel-style asset, not a full community object pack.
-          Restart GTA after changing the manifest or replacing model files.
-          This build targets arm64-v8a only.
-          EOF
-          (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
+          # Keep the ZIP focused on the plugin and runtime SA-MP assets; no redundant install note or stock catalog.          (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
           unzip -l dist/DamzMapEditor64.zip
           unzip -t dist/DamzMapEditor64.zip
           test -s dist/DamzMapEditor64.zip
