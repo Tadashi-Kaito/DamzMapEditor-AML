@@ -32,7 +32,6 @@ static const char* VehicleClassTag(VehicleClass cls) {
 }
 
 static const char* EntityTag(const CatalogEntry& e) {
-    if (e.type == EntityType::Actor) return "ACT";
     if (e.type == EntityType::Vehicle) return VehicleClassTag(e.vehicleClass);
     return "OBJ";
 }
@@ -631,7 +630,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                         state.selectedKey = entity.key;
                         state.transformControlsVisible = true;
                         state.backup = { true, entity.key, entity.pos, entity.rot,
-                                         entity.scale, entity.axisScale, entity.anim,
+                                         entity.scale, entity.axisScale,
                                          entity.type, entity.modelId, entity.label,
                                          entity.source, IsSlotDirty(state, entity.key.ownerSlot) };
                         state.uiMode = UiMode::Gizmo;
@@ -727,14 +726,12 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 2.0f) / 3.0f;
     if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Objek", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Kendaraan", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -743,7 +740,6 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         int typeFilter = -1;
         std::string query;
         std::string category;
-        int genderFilter = -1;
         std::vector<std::string> categories;
         std::vector<size_t> indices;
     };
@@ -769,23 +765,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     static bool categoryPickerOpen = false;
     static TouchScrollState categoryTouchScroll;
-    if (state.catalogTypeFilter == 2) {
-        // Actor-only gender filter: male models, female models, and special peds.
-        const float genderGap = ImGui::GetStyle().ItemSpacing.x;
-        const float genderW = (ImGui::GetContentRegionAvail().x - genderGap * 3.0f) / 4.0f;
-        if (DrawSegTab("Semua", state.actorGenderFilter == 0, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 0;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Male", state.actorGenderFilter == 1, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 1;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Female", state.actorGenderFilter == 2, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 2;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Spesial", state.actorGenderFilter == 3, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 3;
-    } else {
-        ImGui::SetNextItemWidth(-1.0f);
+    ImGui::SetNextItemWidth(-1.0f);
         const char* categoryPreview = state.catalogCategoryFilter[0]
             ? state.catalogCategoryFilter : "Semua kategori";
         if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
@@ -839,13 +819,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             ImGui::End();
         }
     
-    }
-
     const std::string selectedCategory(state.catalogCategoryFilter);
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter ||
-        cache.query != query || cache.category != selectedCategory ||
-        cache.genderFilter != state.actorGenderFilter) {
+        cache.query != query || cache.category != selectedCategory) {
         cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
@@ -854,15 +831,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.typeFilter = state.catalogTypeFilter;
         cache.query = query;
         cache.category = selectedCategory;
-        cache.genderFilter = state.actorGenderFilter;
-        if (state.catalogTypeFilter == 2 && state.actorGenderFilter != 0) {
-            const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
-                state.actorGenderFilter - 1);
-            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
-                [&](size_t index) {
-                    return GetActorGenderCategory(catalog.All()[index]) != wanted;
-                }), cache.indices.end());
-        }
+        // Only object and vehicle catalogue entries are retained.
     }
 
     const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
@@ -898,9 +867,6 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         kindLabel = "OBJEK";
         openLabel = "OKE";
     } else if (state.catalogTypeFilter == 2) {
-        kindLabel = "AKTOR";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 3) {
         kindLabel = "KENDARAAN";
         openLabel = "OKE";
     }
@@ -940,7 +906,7 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "TRANSFORMASI");
-    ImGui::TextDisabled("Kecepatan geser dan rotasi objek.");
+    ImGui::TextDisabled("Kecepatan geser dan rotasi objek/kendaraan.");
     ImGui::SetNextItemWidth(-1.0f);
     TouchSliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
@@ -973,11 +939,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
     }
 
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
-    const bool isActor = (ent->type == EntityType::Actor);
     const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
-    const float panelBaseHeight = state.transformControlsVisible
-        ? (isActor ? 640.0f : 560.0f)
-        : 250.0f;
+    const float panelBaseHeight = state.transformControlsVisible ? 560.0f : 250.0f;
     const float h = std::min(panelBaseHeight * s, displayH - 18.0f);
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
@@ -1001,7 +964,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             const EntityCatalog* catalog = nullptr;
             size_t catalogSize = 0;
             int typeFilter = -1;
-            int genderFilter = -1;
             std::string query;
             std::string category;
             EntityType entityType = EntityType::Object;
@@ -1016,21 +978,13 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const std::string navCategory(state.catalogCategoryFilter);
         if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
             nav.typeFilter != state.catalogTypeFilter ||
-            nav.genderFilter != state.actorGenderFilter || nav.query != navQuery ||
+            nav.query != navQuery ||
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
             nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
-            if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
-                const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
-                    state.actorGenderFilter - 1);
-                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
-                    [&](size_t index) {
-                        return GetActorGenderCategory(catalog.All()[index]) != wanted;
-                    }), nav.visible.end());
-            }
             nav.current = -1;
             if (state.pendingCatalogIndex >= 0) {
                 for (size_t i = 0; i < nav.visible.size(); ++i) {
@@ -1053,7 +1007,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             nav.catalog = &catalog;
             nav.catalogSize = catalog.All().size();
             nav.typeFilter = state.catalogTypeFilter;
-            nav.genderFilter = state.actorGenderFilter;
             nav.query = navQuery;
             nav.category = navCategory;
             nav.entityType = ent->type;
@@ -1116,7 +1069,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         // Stage 2 contains transform controls only; model browsing stays on
         // the preceding dedicated picker screen.
-        ImGui::TextColored(kAccent, "ATUR OBJEK");
+        ImGui::TextColored(kAccent, "ATUR ENTITAS");
         ImGui::Text("%s", ent->label.c_str());
         ImGui::TextDisabled("Model ID: %d", ent->modelId);
         ImGui::Separator();
@@ -1134,7 +1087,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::TextColored(kAccent, "GERAKAN");
             ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
             TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
-            ImGui::TextDisabled("Tekan dan tahan untuk menggeser aktor/objek.");
+            ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek/kendaraan.");
             if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
             ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
             if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
@@ -1157,15 +1110,10 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
         };
 
-        if (isActor) {
-            // MapEditor handles actor placement and transforms only.
-            drawMovementControls();
-            drawRotationControls();
-        } else {
-            drawMovementControls();
-            drawRotationControls();
+        drawMovementControls();
+        drawRotationControls();
 
-            if (ent->type == EntityType::Object) {
+        if (ent->type == EntityType::Object) {
                 ImGui::Spacing();
                 ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
                 ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);

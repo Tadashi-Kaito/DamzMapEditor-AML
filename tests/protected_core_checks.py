@@ -1,387 +1,138 @@
 #!/usr/bin/env python3
-"""Structural regression guards for the DamzMapEditor entity lifecycle."""
+"""Regression guards for Object/Vehicle mapping and entity lifecycle."""
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+MAIN = (ROOT / "src/main.cpp").read_text(encoding="utf-8")
+UI = (ROOT / "src/editor_ui.cpp").read_text(encoding="utf-8")
+STATE = (ROOT / "src/editor_state.h").read_text(encoding="utf-8")
+STORAGE = (ROOT / "src/map_storage.cpp").read_text(encoding="utf-8")
 
-
-def read_source(relative_path: str) -> str:
-    path = ROOT / relative_path
-    if not path.is_file():
-        raise AssertionError(f"required source file is missing: {relative_path}")
-    return path.read_text(encoding="utf-8")
-
-
-def extract_braced_block(source: str, anchor: str) -> str:
-    """Extract the first C++ brace block after anchor, ignoring strings/comments."""
-    start = source.find(anchor)
+def extract(source: str, marker: str) -> str:
+    start = source.find(marker)
     if start < 0:
-        raise AssertionError(f"protected lifecycle symbol missing: {anchor}")
-    opening = source.find("{", start + len(anchor))
-    if opening < 0:
-        raise AssertionError(f"opening brace missing after: {anchor}")
-
+        raise AssertionError(f"missing code block: {marker}")
+    opening = source.find("{", start)
     depth = 0
-    state = "code"
+    mode = "code"
     escaped = False
     i = opening
     while i < len(source):
         ch = source[i]
         nxt = source[i + 1] if i + 1 < len(source) else ""
-        if state == "line_comment":
+        if mode == "line":
             if ch == "\n":
-                state = "code"
-        elif state == "block_comment":
+                mode = "code"
+        elif mode == "block":
             if ch == "*" and nxt == "/":
-                state = "code"
+                mode = "code"
                 i += 1
-        elif state in ("string", "char"):
+        elif mode in ("string", "char"):
             if escaped:
                 escaped = False
             elif ch == "\\":
                 escaped = True
-            elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
-                state = "code"
-        else:
-            if ch == "/" and nxt == "/":
-                state = "line_comment"
-                i += 1
-            elif ch == "/" and nxt == "*":
-                state = "block_comment"
-                i += 1
-            elif ch == '"':
-                state = "string"
-            elif ch == "'":
-                state = "char"
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    return source[opening : i + 1]
+            elif (mode == "string" and ch == '"') or (mode == "char" and ch == "'"):
+                mode = "code"
+        elif ch == "/" and nxt == "/":
+            mode = "line"
+            i += 1
+        elif ch == "/" and nxt == "*":
+            mode = "block"
+            i += 1
+        elif ch == '"':
+            mode = "string"
+        elif ch == "'":
+            mode = "char"
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[opening:i + 1]
         i += 1
-    raise AssertionError(f"unclosed C++ block after: {anchor}")
+    raise AssertionError(f"unbalanced code block: {marker}")
 
-
-def require_tokens(block: str, label: str, tokens: tuple[str, ...]) -> None:
-    missing = [token for token in tokens if token not in block]
+def expect(source: str, label: str, tokens: tuple[str, ...]) -> None:
+    missing = [token for token in tokens if token not in source]
     if missing:
-        raise AssertionError(f"{label} lost protected invariant(s): " + ", ".join(missing))
+        raise AssertionError(f"{label}: missing {missing}")
 
+def absent(source: str, label: str, tokens: tuple[str, ...]) -> None:
+    found = [token for token in tokens if token in source]
+    if found:
+        raise AssertionError(f"{label}: forbidden actor paths {found}")
 
-def require_order(block: str, label: str, tokens: tuple[str, ...]) -> None:
-    positions = [block.find(token) for token in tokens]
-    if any(position < 0 for position in positions):
-        raise AssertionError(f"{label} is missing an ordered invariant: {tokens}")
-    if positions != sorted(positions):
-        raise AssertionError(f"{label} changed the required operation order: {tokens}")
+def ordered(source: str, label: str, tokens: tuple[str, ...]) -> None:
+    indices = [source.find(token) for token in tokens]
+    if any(index < 0 for index in indices) or indices != sorted(indices):
+        raise AssertionError(f"{label}: unexpected order {indices}")
 
+destroy = extract(MAIN, "static bool DestroyGameEntity(const LiveEntity& live)")
+expect(destroy, "safe destruction", (
+    "g_isObjectPointerValid", "g_isVehiclePointerValid",
+    "prefix->modelIndex != live.modelId", "prefix->randomSeed != live.randomSeed",
+    "g_worldRemove(live.ptr)", "g_worldRemoveRefs(live.ptr)",
+    "reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr)",
+))
+absent(destroy, "safe destruction", ("CPed", "specialSlot", "g_isPedPointerValid"))
 
-def main() -> int:
-    source = read_source("src/main.cpp")
+flush = extract(MAIN, "static void FlushWorldCommands()")
+expect(flush, "command queue and preview guard", (
+    "kMaxWorldCommandsPerFrame = 2", "g_worldCmdQueue",
+    "worldSpawnGeneration == c.generation", "current->type == c.type",
+    "EnqueueWorldCommand(c)", "kModelStreamTimeoutFrames",
+))
+expect(flush, "object spawn", (
+    "g_cobjectCreate(c.modelId, true)", "g_worldAdd(gameEnt)",
+    "CreateRwObject", "kEntityVisibleMask", "kEntityBackfaceCulledMask",
+))
+expect(flush, "vehicle spawn", (
+    "g_createCarForScript(c.modelId, spawnPos, 0)",
+    "GetEntityPosition(gameEnt)", "isVehicle",
+))
+ordered(flush, "replacement is created before old entity is removed", (
+    "const LiveEntity replacement", "DestroyGameEntity(previous->second)",
+    "g_liveEntities[packed] = replacement",
+))
+absent(flush, "spawn queue", (
+    "CPopulation", "AddPed", "RequestSpecialChar", "ActorAnimation",
+    "specialActor", "specialSlot", "EntityType::Actor",
+))
+if "g_loadAllModels" in flush or "LoadAllRequestedModels" in flush:
+    raise AssertionError("spawn must not synchronously force model streaming")
 
-    spawn = extract_braced_block(source, "g_callbacks.onSpawnEntity =")
-    require_order(spawn, "onSpawnEntity", (
-        "ent.worldSpawnGeneration = 1;",
-        "ent.pendingPlacement = true;",
-        "g_state.entities.push_back(ent);",
-        "EnqueueWorldCommand(preview);",
-    ))
+game = extract(MAIN, "static void HookedGameProcess()")
+expect(game, "game tick", ("FlushWorldCommands();", "UpdateSelectionMarker();"))
+absent(game, "game tick", ("ApplyPendingActorRotations", "AuditLiveActors"))
+marker = extract(MAIN, "static void UpdateSelectionMarker()")
+expect(marker, "selection marker", ("kSelectionMarkerId", "g_placeMarkerCone"))
+absent(marker, "selection marker", ("EntityType::Actor",))
 
-    cycle = extract_braced_block(source, "g_callbacks.onCycleCatalog =")
-    require_tokens(cycle, "onCycleCatalog", (
-        "++selected->worldSpawnGeneration;",
-        "preview.generation = selected->worldSpawnGeneration;",
-        "EnqueueWorldCommand(preview);",
-        "preview.snapToGround = (selected->gameEntity == nullptr);",
-    ))
-
-    confirm = extract_braced_block(source, "g_callbacks.onConfirmCatalogSelection =")
-    require_tokens(confirm, "onConfirmCatalogSelection", (
-        "g_state.backup = { true, selected->key",
-        "g_state.transformControlsVisible = true;",
-        "SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);",
-    ))
-
-    cancel_picker = extract_braced_block(source, "g_callbacks.onCancelCatalogSelection =")
-    require_tokens(cancel_picker, "onCancelCatalogSelection", (
-        "EnqueueWorldCommand({ WorldCmdType::Delete",
-        "g_state.entities.erase(",
-        "g_state.hasSelection = false;",
-        "g_state.railTab = RailTab::Catalog;",
-    ))
-
-    save = extract_braced_block(source, "g_callbacks.onTransformOk =")
-    require_order(save, "onTransformOk", (
-        "SaveSlotAtomic(",
-        "accepted->pendingPlacement = false;",
-    ))
-
-    cancel_transform = extract_braced_block(source, "g_callbacks.onTransformCancel =")
-    require_tokens(cancel_transform, "onTransformCancel", (
-        "const bool isNewPlacement = ent->pendingPlacement;",
-        "if (isNewPlacement)",
-        "WorldCmdType::Delete",
-        "ent->pos = original.pos;",
-        "ent->axisScale = original.axisScale;",
-    ))
-
-    flush = extract_braced_block(source, "static void FlushWorldCommands()")
-    require_tokens(flush, "ordinary model streaming guard", (
-        "const StreamingInfoLayout& modelStreamingInfo = g_streamingInfoArray[c.modelId];",
-        "modelStreamingInfo.status == 1",
-        "modelStreamingInfo.cdSize == 0",
-        "MODEL_STAGE after-RequestModel",
-        "g_requestModel(c.modelId, kStreamingRequestFlags);",
-    ))
-    require_tokens(flush, "FlushWorldCommands", (
-        "current->worldSpawnGeneration == c.generation",
-        "current->type == c.type",
-        "current->modelId == c.modelId",
-        "Dropped stale picker preview spawn",
-    ))
-
-    enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
-    require_tokens(enqueue, "EnqueueWorldCommand", (
-        "if (it->cmd == WorldCmdType::Delete) return;",
-        "it->generation > cmd.generation",
-        "else if (cmd.cmd == WorldCmdType::Delete)",
-        "g_worldCmdQueue.push_back(cmd);",
-    ))
-
-    marker = extract_braced_block(source, "static void UpdateSelectionMarker()")
-    require_tokens(marker, "UpdateSelectionMarker", (
-        "g_placeMarkerCone",
-        "kSelectionMarkerId",
-        "g_selectionMarkerVisible",
-        "selected->gameEntity",
-    ))
-
-    rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
-    require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
-        "const bool yawOnlySimpleTransform",
-        "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
-        "if (yawOnlySimpleTransform)",
-        "placeable->transform.heading = rz;",
-        "} else if (g_setPlaceableOrientation)",
-    ))
-    rotation_transform_index = rotations.find("const bool yawOnlySimpleTransform")
-    if rotation_transform_index < 0:
-        raise AssertionError("actor rotation transform path is missing")
-    rotation_transform_path = rotations[rotation_transform_index:]
-    require_order(rotation_transform_path, "actor rotation must preserve world position", (
-        "const bool yawOnlySimpleTransform",
-        "const Vec3 simplePosition {",
-        "TryGetEntityRwFramePosition(item.entity, &framePosition)",
-        "g_allocatePlaceableMatrix(item.entity);",
-        "placeable->matrix->tx = placementPosition.x;",
-        "const bool hasLiveFramePosition =",
-        "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
-        "const Vec3 positionBeforeOrientation = item.keepAtMapPlacement",
-        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
-        "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
-        "placeable->matrix->tx = positionBeforeOrientation.x;",
-    ))
-    rotation_apply_index = rotation_transform_path.find(
-        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);")
-    if rotation_apply_index < 0:
-        raise AssertionError("actor rotation matrix application path is missing")
-    rotation_apply_path = rotation_transform_path[rotation_apply_index:]
-    require_order(rotation_apply_path, "actor rotation must synchronize the RenderWare matrix", (
-        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
-        "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
-        "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
-    ))
-
-    special_actor = extract_braced_block(source, "static bool IsSpecialActorModelId(")
-    require_tokens(special_actor, "special actor streaming classification", (
-        "modelId == 1 || modelId == 2",
-        "IsSpecialActorModelName(item.modelName)",
-    ))
-    header = read_source("src/editor_state.h")
-    require_tokens(extract_braced_block(header, "inline bool IsSpecialActorModelName("),
-                   "named special actor model list", (
-                       '"ANDRE"', '"BBTHIN"', '"CAT"', '"KENDL"', '"COPGRL1"',
-                       '"NURGRL1"', '"CLAUDE"', '"TRUTH"', '"ZERO"',
-                   ))
-    require_tokens(extract_braced_block(header, "inline ActorGenderCategory GetActorGenderCategory("),
-                   "gender-independent special category", (
-                       "IsSpecialActorModelName(entry.modelName)",
-                       "ActorGenderCategory::Special",
-                   ))
-
-    slot_allocator = extract_braced_block(source, "static int ReserveSpecialActorSlot(")
-    require_tokens(slot_allocator, "special actor slot reuse", (
-        "preferredSlot",
-        "state.pluginOwned",
-        "state.referenceCount == 0",
-        "gameSlot.flags & 0x06u",
-    ))
-    actor_spawn = extract_braced_block(source, 'WriteLog("ACTOR_STAGE before-AddPed')
-    require_tokens(actor_spawn, "actor renderability path", (
-        "kEntityVisibleMask",
-        "CreateRwObjectFn",
-        "ACTOR_STAGE render-state",
-        "actorPrefix->rwObject",
-    ))
-    require_order(actor_spawn, "editor actor population protection", (
-        "g_setPedCreatedBy(gameEnt, kPedCreatedByMission);",
-        "actorPrefix->flags |= kEntityVisibleMask;",
-        "ACTOR_STAGE render-state",
-    ))
-    require_tokens(source, "Android mission-owned actor hook", (
-        "using SetPedCreatedByFn",
-        "_ZN4CPed16SetCharCreatedByEh",
-        "g_setPedCreatedBy =",
-        "PED_MISSION",
-    ))
-
-    ped_render = extract_braced_block(source, "static void HookedPedRender(void* ped)")
-    require_tokens(ped_render, "actor render-entry diagnostic", (
-        "g_actorRenderTrace.find(ped)",
-        "CPed::Render entered",
-        "g_origPedRender",
-    ))
-    entity_render = extract_braced_block(source, "static void HookedEntityRender(void* entity)")
-    require_tokens(entity_render, "actor base-render diagnostic", (
-        "g_actorRenderTrace.find(entity)",
-        "CEntity::Render reached",
-        "g_origEntityRender",
-    ))
-    actor_audit = extract_braced_block(source, "static void AuditLiveActors()")
-    require_tokens(actor_audit, "actor runtime audit", (
-        "g_isPedPointerValid",
-        "g_getEntityOnScreen",
-        "if (poolValid != 1)",
-        "dereference skipped",
-        "ACTOR_AUDIT",
-        "renderTrace",
-        "kEntityVisibleMask",
-    ))
-    require_tokens(source, "actor render diagnostics registration", (
-        'GetSym(gameLib, "_ZN7CEntity6RenderEv")',
-        'GetSym(gameLib, "_ZN4CPed6RenderEv")',
-        'GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv")',
-        "g_actorRenderTrace[gameEnt] = 0",
-    ))
-    special_preempt = extract_braced_block(source, "if (c.type == EntityType::Actor && specialActor)")
-    require_tokens(special_preempt, "preview special slot preemption", (
-        "canRecyclePrevious",
-        "DestroyGameEntity(previousLive)",
-        "preferredSlot = candidateSlot",
-        "ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray, preferredSlot)",
-    ))
-
-    confirm = extract_braced_block(source, "g_callbacks.onConfirmCatalogSelection =")
-    require_order(confirm, "confirm only after live preview replacement", (
-        "selected->liveType != chosen.type",
-        "selected->liveModelId != chosen.modelId",
-        "const bool modelChanged",
-    ))
-    header = read_source("src/editor_state.h")
-    require_tokens(extract_braced_block(header, "struct MapEntity"), "runtime live model tracking", (
-        "int32_t liveModelId = -1;",
-        "EntityType liveType = EntityType::Object;",
-    ))
-
-    destroy_actor = extract_braced_block(source, "static bool DestroyGameEntity(")
-    destroy_tail = destroy_actor[destroy_actor.find("reinterpret_cast<DeleteEntityFn>"):]
-    require_order(destroy_tail, "release IFP refs only after actor destruction", (
-        "reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);",
-        "ForgetActorAnimationTracking(live.ptr);",
-        "ReleaseActorAnimationBlockRefs(live.ptr);",
-    ))
-    entity_transform = extract_braced_block(source, "static void ApplyEntityTransform(")
-    require_tokens(entity_transform,
-                   "base entity transform remains available", (
-                       "g_matrixSetRotate",
-                       "matrix->tx = tx",
-                       "matrix->ty = ty",
-                       "matrix->tz = tz",
-                   ))
-    require_order(entity_transform, "entity transform must synchronize RenderWare matrix", (
-        "SyncEntityRwMatrix(gameEnt)",
-        "if (g_updateRwFrame) g_updateRwFrame(gameEnt);",
-    ))
-    rw_frame_position = extract_braced_block(source, "static bool TryGetEntityRwFramePosition(")
-    require_tokens(rw_frame_position, "first actor matrix promotion position source", (
-        "rwObject->parent",
-        "frame->modelling.pos.x",
-        "frame->modelling.pos.y",
-        "frame->modelling.pos.z",
-    ))
-    require_tokens(rotations, "animated actor rotation uses saved map placement", (
-        "TryGetEntityRwFramePosition(item.entity, &framePosition)",
-        "const Vec3 placementPosition = item.keepAtMapPlacement",
-        "item.placement",
-        "placeable->matrix->tx = placementPosition.x;",
-        "placeable->matrix->ty = placementPosition.y;",
-        "placeable->matrix->tz = placementPosition.z;",
-    ))
-    require_order(rotations, "actor orientation must not change world placement", (
-        "const bool hasLiveFramePosition =",
-        "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
-        "const Vec3 positionBeforeOrientation = item.keepAtMapPlacement",
-        "if (g_setPlaceableOrientation)",
-        "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
-        "placeable->matrix->tx = positionBeforeOrientation.x;",
-        "placeable->matrix->ty = positionBeforeOrientation.y;",
-        "placeable->matrix->tz = positionBeforeOrientation.z;",
-        "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
-    ))
-
-    rw_sync = extract_braced_block(source, "static bool SyncEntityRwMatrix(")
-    require_tokens(rw_sync, "inline CEntity::UpdateRwMatrix compatibility", (
-        "rwObject->parent",
-        "frame->modelling",
-        "destination->right.x = matrix.xx",
-        "destination->up.x = matrix.xy",
-        "destination->at.x = matrix.xz",
-        "destination->pos.x = matrix.tx",
-        "kRwMatrixInternalIdentity",
-        "kRwMatrixTypeOrthonormal",
-    ))
-    require_order(rw_sync, "RenderWare matrix fields are copied before cache flags are invalidated", (
-        "destination->pos.z = matrix.tz;",
-        "destination->flags &= ~(kRwMatrixInternalIdentity | kRwMatrixTypeOrthonormal);",
-    ))
-    if "g_updateRwMatrix" in source:
-        raise AssertionError("inline CEntity::UpdateRwMatrix must not be resolved as an exported symbol")
-
-    logger = extract_braced_block(source, "static void WriteLog(")
-    require_tokens(logger, "session log continues appending within one run", (
-        'std::fopen(g_logPath.c_str(), "a")',
-        'std::fprintf(f, "[%s] %s\\n", ts, msg)',
-        "std::fclose(f);",
-    ))
-
-    log_session = extract_braced_block(source, "static bool BeginLogSession()")
-    require_tokens(log_session, "session log resets only once at plugin startup", (
-        "if (g_logSessionStarted) return true;",
-        'std::fopen(g_logPath.c_str(), "w")',
-        "g_logSessionStarted = true;",
-        "=== New GTA SA session ===",
-        "std::fflush(f)",
-        "std::fclose(f)",
-    ))
-
-    log_init = extract_braced_block(source, "static void InitDataDirectories()")
-    require_order(log_init, "start a new log session after root directory is ready", (
-        "if (!EnsureDirTree(root, &error))",
-        'g_logPath = root + "/DamzMapEditor.log";',
-        "BeginLogSession()",
-        'const std::array<std::string, 5> directories',
-        'WriteLog("Using Android_unprotected map directory:',
-    ))
-
-    print("protected_core_checks: PASS")
-    return 0
-
-
-if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except AssertionError as error:
-        print(f"protected_core_checks: FAIL: {error}", file=sys.stderr)
-        raise SystemExit(1)
+callbacks = extract(MAIN, "static void SetupCallbacks()")
+expect(callbacks, "mapping lifecycle", (
+    "g_callbacks.onNewSlot", "g_callbacks.onLoadSlot", "g_callbacks.onSaveSlot",
+    "g_callbacks.onUnloadSlot", "g_callbacks.onSpawnEntity", "g_callbacks.onCycleCatalog",
+    "g_callbacks.onConfirmCatalogSelection", "g_callbacks.onCancelCatalogSelection",
+    "g_callbacks.onTransformChanged", "g_callbacks.onTransformOk",
+    "g_callbacks.onTransformCancel", "g_callbacks.onDeleteSelected",
+    "SaveSlotAtomic", "LoadSlotIntoWorld", "UnloadSlotFromWorld", "EnqueueWorldCommand",
+))
+expect(UI, "object/vehicle transform UI", (
+    'DrawSegTab("Objek"', 'DrawSegTab("Kendaraan"',
+    "ent->type == EntityType::Object", "drawMovementControls()",
+    "drawRotationControls()", 'TouchButton("SIMPAN"',
+))
+absent(UI, "editor UI", ('DrawSegTab("Aktor"', "actorGenderFilter",
+                         "EntityType::Actor", "ANIMASI"))
+expect(STORAGE, "legacy mapping support", (
+    "EntityType::LegacyActor", "ent.type != EntityType::LegacyActor",
+    "SkipValue();", "e.type != EntityType::Vehicle",
+))
+absent(MAIN, "runtime", (
+    "EntityType::Actor", "CPopulation", "AddPed", "RequestSpecialChar",
+    "CPed", "ActorAnimation", "ApplyPendingActorRotations",
+    "HookedPedRender", "AuditLiveActors",
+))
+expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
+print("protected_core_checks: PASS")

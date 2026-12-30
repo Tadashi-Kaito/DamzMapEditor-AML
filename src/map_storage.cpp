@@ -271,35 +271,6 @@ public:
         return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
     }
 
-    bool ReadAnim(AnimMetadata& anim) {
-        if (!Consume('{')) return false;
-        while (pos_ < s_.size()) {
-            SkipWs();
-            if (Consume('}')) {
-                // Older builds could save a one-shot stock preset with loop=true
-                // because loop was defaulted before preset playback policy existed.
-                // The catalog's one-shot policy is authoritative for these keys.
-                if (anim.dict == "stock" &&
-                    IsOneShotStockActorAnimation(anim.name)) {
-                    anim.loop = false;
-                }
-                return true;
-            }
-            std::string k;
-            if (!ReadString(k) || !Consume(':')) return false;
-            if (k == "dict") {
-                if (!ReadString(anim.dict)) return false;
-            } else if (k == "name") {
-                if (!ReadString(anim.name)) return false;
-            } else if (k == "loop") {
-                if (!ReadBool(anim.loop)) return false;
-            } else {
-                SkipValue();
-            }
-            Consume(',');
-        }
-        return false;
-    }
 
     bool ReadInteger(int32_t& out) {
         double value = 0.0;
@@ -369,7 +340,8 @@ public:
                     value.z < 0.1f || value.z > 10.0f) return false;
                 ent.axisScale = value;
             } else if (k == "anim") {
-                if (!ReadAnim(ent.anim)) return false;
+                // Legacy actor animation metadata is consumed but never applied.
+                SkipValue();
             } else {
                 SkipValue();
             }
@@ -406,7 +378,8 @@ public:
                     if (Consume(']')) break;
                     MapEntity ent;
                     if (!ReadEntity(ent, defaultSlot)) return false;
-                    outEntities.push_back(std::move(ent));
+                    if (ent.type != EntityType::LegacyActor)
+                        outEntities.push_back(std::move(ent));
                     Consume(',');
                 }
             } else {
@@ -551,7 +524,8 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
 
     bool first = true;
     for (const MapEntity& e : allEntities) {
-        if (e.key.ownerSlot != slot) continue;
+        if (e.key.ownerSlot != slot ||
+            (e.type != EntityType::Object && e.type != EntityType::Vehicle)) continue;
         if (!first) oss << ",\n";
         first = false;
         oss << "    {\n";
@@ -566,11 +540,6 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
         oss << "      \"scale\": " << e.scale << ",\n";
         oss << "      \"axis_scale\": [" << e.axisScale.x << ", "
             << e.axisScale.y << ", " << e.axisScale.z << "]";
-        if (e.type == EntityType::Actor) {
-            oss << ",\n      \"anim\": { \"dict\": \"" << EscapeJson(e.anim.dict)
-                << "\", \"name\": \"" << EscapeJson(e.anim.name)
-                << "\", \"loop\": " << (e.anim.loop ? "true" : "false") << " }";
-        }
         oss << "\n    }";
     }
     oss << "\n  ]\n}\n";

@@ -35,54 +35,17 @@ VehicleClass ParseVehicleClass(const std::string& value) {
 
 bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) return false;
-    if (typeFilter == 1 && entry.type != EntityType::Object) return false;
-    if (typeFilter == 2 && entry.type != EntityType::Actor) return false;
-    if (typeFilter == 3 && entry.type != EntityType::Vehicle) return false;
-    return true;
+    if (typeFilter == 1) return entry.type == EntityType::Object;
+    if (typeFilter == 2) return entry.type == EntityType::Vehicle;
+    if (typeFilter != 0) return false;
+    return entry.type == EntityType::Object || entry.type == EntityType::Vehicle;
 }
 
 } // namespace
 
 void EntityCatalog::LoadBuiltInDefaults() {
+    // Stock models are supplied by the embedded object/vehicle catalogue.
     entries_.clear();
-
-    // Full stock object model IDs are loaded from catalog/gta_sa_objects.csv.
-    // These entries keep a small actor fallback available even without the embedded catalog.
-    entries_.push_back({ EntityType::Actor, 0, "CJ (player)", "Ped", "sa_stock", VehicleClass::Land, "player", "" });
-    entries_.push_back({ EntityType::Actor, 280, "LSPD Officer", "Police", "sa_stock", VehicleClass::Land, "cop", "" });
-    entries_.push_back({ EntityType::Actor, 287, "Army Soldier", "Military", "sa_stock", VehicleClass::Land, "army", "" });
-    entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land, "grove", "" });
-    entries_.push_back({ EntityType::Actor, 17, "Business Suit", "Civilian", "sa_stock", VehicleClass::Land, "business", "" });
-
-    // Thirteen documented SCM special-actor names are not represented as
-    // ordinary PEDS.IDE rows in the embedded 0..299 catalog. Give them
-    // editor-only IDs 300..312; the runtime always loads them into the
-    // game's real temporary special-character slots 290..299.
-    struct ExtraSpecialActor {
-        int32_t editorId;
-        const char* modelName;
-        const char* displayName;
-    };
-    static constexpr ExtraSpecialActor extraSpecialActors[] = {
-        {300, "COPGRL1", "Cop Girl 1"},
-        {301, "COPGRL2", "Cop Girl 2"},
-        {302, "CROGRL1", "Crooked Girl 1"},
-        {303, "CROGRL2", "Crooked Girl 2"},
-        {304, "GANGRL1", "Gang Girl 1"},
-        {305, "GANGRL2", "Gang Girl 2"},
-        {306, "GUNGRL1", "Gun Girl 1"},
-        {307, "GUNGRL2", "Gun Girl 2"},
-        {308, "MECGRL1", "Mechanic Girl 1"},
-        {309, "MECGRL2", "Mechanic Girl 2"},
-        {310, "NURGRL1", "Nurse Girl 1"},
-        {311, "NURGRL2", "Nurse Girl 2"},
-        {312, "RYDER1", "Ryder 1"}
-    };
-    for (const ExtraSpecialActor& item : extraSpecialActors) {
-        entries_.push_back({ EntityType::Actor, item.editorId, item.displayName,
-                             "Special", "sa_special", VehicleClass::Land,
-                             item.modelName, item.modelName, 23 });
-    }
 }
 
 bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
@@ -122,7 +85,7 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
 
         std::istringstream row(line);
-        std::string typeText, idText, name, category, source, classText, modelName, aliases, pedTypeText;
+        std::string typeText, idText, name, category, source, classText, modelName, aliases;
         if (!std::getline(row, typeText, ',') ||
             !std::getline(row, idText, ',') ||
             !std::getline(row, name, ',')) {
@@ -133,10 +96,9 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         std::getline(row, classText, ',');
         std::getline(row, modelName, ',');
         std::getline(row, aliases, ',');
-        std::getline(row, pedTypeText, ',');
 
         typeText = ToLower(typeText);
-        if (typeText != "object" && typeText != "actor" && typeText != "vehicle") continue;
+        if (typeText != "object" && typeText != "vehicle") continue;
 
         char* end = nullptr;
         const long modelId = std::strtol(idText.c_str(), &end, 10);
@@ -157,13 +119,6 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         entry.vehicleClass = vehicleClass;
         entry.modelName = modelName.empty() ? name : modelName;
         entry.aliases = aliases;
-        if (type == EntityType::Actor && !pedTypeText.empty()) {
-            char* pedEnd = nullptr;
-            const long pedType = std::strtol(pedTypeText.c_str(), &pedEnd, 10);
-            if (pedEnd != pedTypeText.c_str() && *pedEnd == '\0' && pedType >= 0 && pedType <= 31)
-                entry.pedType = static_cast<int32_t>(pedType);
-        }
-
         const auto existing = std::find_if(entries_.begin(), entries_.end(),
             [&](const CatalogEntry& current) {
                 return current.type == entry.type &&

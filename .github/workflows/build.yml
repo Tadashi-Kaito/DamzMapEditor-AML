@@ -80,7 +80,7 @@ jobs:
           1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
           2. Launch GTA San Andreas Android 2.10 (64-bit).
 
-          The full stock object, vehicle, and actor/ped catalog is embedded in the plugin.
+          The stock object and vehicle catalog is embedded in the plugin.
           The included catalog/gta_sa_objects.csv contains all stock entity catalog rows and is provided as a reference/backup;
           it is not required to be copied to the game data folder.
           This build targets arm64-v8a only.

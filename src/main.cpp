@@ -51,20 +51,7 @@ constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
 constexpr float kDegToRad   = 0.01745329251994329577f;
 constexpr int kStreamingRequestFlags = 0x10; // PRIORITY_REQUEST: prioritize async map spawns without blocking the game thread.
-constexpr int kSpecialActorRequestFlags = 0x10; // PRIORITY_REQUEST; ped reference count keeps it resident
-constexpr int kSpecialModelIdBase = 290;
-constexpr int kSpecialActorSlotCount = 10;
-constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
-// GTA SA Android 2.10 resource table: streamed IFP animation blocks begin at
-// model ID 25575 and occupy 180 entries. Keep + prioritize a selected block.
-constexpr int32_t kIfpModelIdBase = 25575;
-constexpr int32_t kIfpModelBlockCount = 180;
-constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORITY_REQUEST
-constexpr uint16_t kAnimationLoopedFlag = 0x2u;
-constexpr uint16_t kAnimationBlendAutoRemoveFlag = 0x4u;
-constexpr uint16_t kAnimationFinishAutoRemoveFlag = 0x8u;
-constexpr size_t kMaxActorAnimationAssociations = 512;
-constexpr int kAnimationAssociationGroupCount = 118;
+constexpr uint16_t kModelStreamTimeoutFrames = 900;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -93,15 +80,8 @@ enum class WorldCmdType {
 struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
-    int32_t modelId = 0; // effective game model ID (special actors use 290..299)
+    int32_t modelId = 0;
     uint16_t randomSeed = 0;
-    int8_t specialSlot = -1;
-};
-
-struct SpecialActorSlotState {
-    int32_t sourceModelId = -1;
-    uint32_t referenceCount = 0;
-    bool pluginOwned = false; // reusable after our last ped using this slot is deleted
 };
 
 struct WorldCommand {
@@ -114,9 +94,7 @@ struct WorldCommand {
     float scale = 1.0f;
     bool snapToGround = false; // only for newly spawned catalog entries
     Vec3 axisScale { 1.0f, 1.0f, 1.0f };
-    uint16_t modelLoadAttempts = 0; // actor spawn waits for its streamed model
-    int8_t specialSlot = -1;        // reserved special-character slot, if any
-    bool specialRequestIssued = false;
+    uint16_t modelLoadAttempts = 0;
     bool modelRequestIssued = false;
     uint64_t generation = 0; // nonzero for replaceable live catalog previews
 };
@@ -168,14 +146,7 @@ static_assert(offsetof(RwFrameLayout, modelling) == 32, "Unexpected RenderWare f
 constexpr uint32_t kRwMatrixInternalIdentity = 0x00020000u;
 constexpr uint32_t kRwMatrixTypeOrthonormal = 0x00000003u;
 
-struct PoolLayout {
-    void* storage;
-    uint8_t* flags;
-    int32_t size;
-    int32_t freeIndex;
-    uint8_t ownsArrays;
-    uint8_t dealWithNoMemory;
-};
+;
 struct StreamingInfoLayout {
     int16_t nextIndex;
     int16_t prevIndex;
@@ -187,39 +158,6 @@ struct StreamingInfoLayout {
     uint8_t status;
     uint8_t reserved[3];
 };
-// CAnimBlock on GTA SA Android 2.10: loaded is the byte at offset 0x10.
-// Read this engine-owned state rather than guessing that the streaming-info
-// table exposed through a global pointer is the same table used by the engine.
-struct ActorAnimationBlockLayout64 {
-    char name[16];
-    uint8_t loaded;
-    uint8_t reserved0;
-    int16_t numRefs;
-    int32_t animIndex;
-    int32_t numAnims;
-    int32_t firstAssocGroup;
-};
-// ARM64 CAnimBlendHierarchy layout: the IFP block owns the animation range;
-// GetAnimation(name, block) returns an entry from this array.
-struct ActorAnimationHierarchyLayout64 {
-    uint32_t hashKey;
-    uint32_t padding0;
-    void* sequences;
-    uint16_t sequenceCount;
-    uint8_t runningCompressed;
-    uint8_t padding1;
-    int32_t animationBlockId;
-    float totalTime;
-    int32_t field14;
-};
-static_assert(offsetof(ActorAnimationHierarchyLayout64, sequences) == 0x08,
-              "Unexpected ARM64 CAnimBlendHierarchy sequence pointer offset");
-static_assert(offsetof(ActorAnimationHierarchyLayout64, sequenceCount) == 0x10,
-              "Unexpected ARM64 CAnimBlendHierarchy sequence count offset");
-static_assert(offsetof(ActorAnimationHierarchyLayout64, animationBlockId) == 0x14,
-              "Unexpected ARM64 CAnimBlendHierarchy block id offset");
-static_assert(sizeof(ActorAnimationHierarchyLayout64) == 0x20,
-              "Unexpected ARM64 CAnimBlendHierarchy size");
 struct EntityPrefixLayout {
     PlaceableLayout placeable;
     void* rwObject;
@@ -235,30 +173,20 @@ static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation 
 static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
 static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
-static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset");
-static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
 static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
-static_assert(offsetof(ActorAnimationBlockLayout64, loaded) == 16, "Unexpected CAnimBlock loaded offset");
-static_assert(offsetof(ActorAnimationBlockLayout64, animIndex) == 20, "Unexpected CAnimBlock animIndex offset");
-static_assert(sizeof(ActorAnimationBlockLayout64) == 32, "Unexpected ARM64 CAnimBlock size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
-constexpr uint8_t kPedCreatedByMission = 2; // ePedCreatedBy::PED_MISSION; keep editor actors out of population cleanup.
 
 using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
 using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
-using RequestSpecialCharFn   = void (*)(int, const char*, int);
-using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
 using CreateRwObjectFn      = void (*)(void*);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
-using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
-using SetPedCreatedByFn     = void (*)(void*, uint8_t);
 using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
@@ -266,103 +194,7 @@ using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
-using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
-using AnimBlockRefFn = void (*)(int32_t);
-using GetAnimationBlockNameFn = const char* (*)(int32_t);
-using GetAnimationBlockIndexFn = int32_t (*)(const char*);
-using GetAnimationBlockFn = void* (*)(const char*);
-using GetActorAnimationHierarchyFn = void* (*)(const char*, const void*);
-using IsObjectInCdImageFn = bool (*)(int32_t);
-using GetActorAnimationAssociationByNameFn = void* (*)(int32_t, const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
-using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
-using FirstActorAnimationAssociationFn = void* (*)(void*);
-using NextActorAnimationAssociationFn = void* (*)(void*);
-using SetActorAnimationBlendFn = void (*)(void*, float, float);
-
-// ARM64 GTA SA 2.10 CAnimBlendAssociation layout. The two linked-list
-// pointers expand RwLLLink to 16 bytes; the loop bit is m_nFlags bit 1.
-struct ActorAnimationAssociationLayout64 {
-    void* vtable;
-    void* linkNext;
-    void* linkPrevious;
-    uint16_t numBlendNodes;
-    int16_t animGroup;
-    void* nodeArray;
-    void* hierarchy;
-    float blendAmount;
-    float blendDelta;
-    float currentTime;
-    float speed;
-    float timeStep;
-    int16_t animationId;
-    uint16_t flags;
-};
-
-static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46,
-              "Unexpected ARM64 CAnimBlendAssociation flags offset");
-
-// ARM64 CAnimBlendStaticAssociation metadata used to translate an open.mp
-// library/name pair into the native association group and global AnimationId.
-// This is a different layout from the running CAnimBlendAssociation above.
-struct ActorAnimationStaticAssociationLayout64 {
-    void* vtable;
-    uint16_t numBlendNodes;
-    int16_t animationId;
-    int16_t groupId;
-    uint16_t flags;
-    void* blendSequences;
-    void* hierarchy;
-};
-static_assert(offsetof(ActorAnimationStaticAssociationLayout64, animationId) == 0x0A,
-              "Unexpected ARM64 CAnimBlendStaticAssociation animation-id offset");
-static_assert(offsetof(ActorAnimationStaticAssociationLayout64, groupId) == 0x0C,
-              "Unexpected ARM64 CAnimBlendStaticAssociation group-id offset");
-static_assert(offsetof(ActorAnimationStaticAssociationLayout64, flags) == 0x0E,
-              "Unexpected ARM64 CAnimBlendStaticAssociation flags offset");
-static_assert(offsetof(ActorAnimationStaticAssociationLayout64, hierarchy) == 0x18,
-              "Unexpected ARM64 CAnimBlendStaticAssociation hierarchy offset");
-static_assert(sizeof(ActorAnimationStaticAssociationLayout64) == 0x20,
-              "Unexpected ARM64 CAnimBlendStaticAssociation size");
-
-
-// ARM64 GTA SA 2.10 CAnimBlendClumpData layout. The 16-byte association
-// list is followed by the frame count, an aligned ped-position pointer,
-// and then the actual AnimBlendFrameData array pointer.
-struct ActorAnimationClumpDataLayout64 {
-    void* associationListNext;
-    void* associationListPrevious;
-    uint32_t frameCount;
-    uint32_t padding;
-    void* pedPosition;
-    void* frameData;
-};
-static_assert(offsetof(ActorAnimationClumpDataLayout64, frameCount) == 0x10,
-              "Unexpected ARM64 CAnimBlendClumpData frame-count offset");
-static_assert(offsetof(ActorAnimationClumpDataLayout64, pedPosition) == 0x18,
-              "Unexpected ARM64 CAnimBlendClumpData ped-position offset");
-static_assert(offsetof(ActorAnimationClumpDataLayout64, frameData) == 0x20,
-              "Unexpected ARM64 CAnimBlendClumpData frame-array offset");
-
-// ARM64 AnimBlendFrameData: flags, vector offset, IFrame pointer, node ID.
-struct ActorAnimationFrameDataLayout64 {
-    uint32_t flags;
-    float offsetX;
-    float offsetY;
-    float offsetZ;
-    void* frame;
-    uint32_t nodeId;
-    uint32_t padding;
-};
-static_assert(offsetof(ActorAnimationFrameDataLayout64, frame) == 0x10,
-              "Unexpected ARM64 AnimBlendFrameData frame offset");
-static_assert(offsetof(ActorAnimationFrameDataLayout64, nodeId) == 0x18,
-              "Unexpected ARM64 AnimBlendFrameData node-id offset");
-static_assert(sizeof(ActorAnimationFrameDataLayout64) == 0x20,
-              "Unexpected ARM64 AnimBlendFrameData size");
-
-using RenderEntityFn         = void (*)(void*);
-using EntityGetOnScreenFn    = bool (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -373,49 +205,8 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
-struct AppliedActorAnimation {
-    void* entity = nullptr;
-    uint64_t revision = 0;
-    void* association = nullptr;
-    int32_t groupId = -1;
-    int32_t animationId = -1;
-    void* hierarchy = nullptr;
-    bool owned = false;
-    float lastCurrentTime = 0.0f;
-    uint64_t lastProgressFrame = 0;
-    uint64_t lastAuditFrame = 0;
-    bool playbackSampleInitialized = false;
-    bool playbackStallLogged = false;
-    bool playbackFadeLogged = false;
-    bool playbackFinishedLogged = false;
-};
-struct OwnedActorAnimationAssociation {
-    void* association = nullptr;
-    int32_t groupId = -1;
-    int32_t animationId = -1;
-};
-static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
-// Keep provenance for DAMZ-created associations while GTA is fading them out.
-// BlendAnimation may return the same still-linked association on the next apply.
-static std::unordered_map<void*, std::vector<OwnedActorAnimationAssociation>>
-    g_ownedActorAnimationAssociations;
-static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
-struct ActorAnimationRemovalLock {
-    void* entity = nullptr;
-    Vec3 position {};
-    int64_t expiresAtMs = 0;
-};
-static std::unordered_map<EntityKey, ActorAnimationRemovalLock, EntityKeyHash>
-    g_actorAnimationRemovalLocks;
-// Avoid repeating the informational log while an IFP block streams in.
-static std::unordered_map<int32_t, uint64_t> g_requestedActorAnimationBlocks;
-static uint64_t g_actorAnimationAuditFrame = 0;
-struct AppliedActorRotation { void* entity = nullptr; Vec3 rotation {}; };
-static std::unordered_map<EntityKey, AppliedActorRotation, EntityKeyHash> g_appliedActorRotations;
 static bool g_selectionMarkerVisible = false;
 static Vec3 g_lastSelectionMarkerPosition {};
-static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
-static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
 static bool g_logSessionStarted = false;
 
@@ -428,51 +219,21 @@ static FindPlayerPedFn       g_findPlayerPed = nullptr;
 static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
 static FindGroundZFn         g_findGroundZ = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
-static RequestSpecialCharFn   g_requestSpecialChar = nullptr;
-static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
-static PopulationAddPedFn    g_populationAddPed = nullptr;
-static SetPedCreatedByFn     g_setPedCreatedBy = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
 static EntityPointerValidFn  g_isVehiclePointerValid = nullptr;
-static EntityPointerValidFn  g_isPedPointerValid = nullptr;
-static void** g_objectPoolGlobal = nullptr;
-static void** g_vehiclePoolGlobal = nullptr;
-static void** g_pedPoolGlobal = nullptr;
-static void** g_pedIntelligencePoolGlobal = nullptr;
-static void** g_taskPoolGlobal = nullptr;
 static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
-static uintptr_t g_clumpOffsetSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
-static BlendActorAnimationFn g_blendActorAnimation = nullptr;
-static FirstActorAnimationAssociationFn g_getFirstActorAnimation = nullptr;
-static NextActorAnimationAssociationFn g_getNextActorAnimation = nullptr;
-static SetActorAnimationBlendFn g_setActorAnimationBlend = nullptr;
-static AddActorAnimationFn   g_addActorAnimation = nullptr;
-static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
-static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
-static GetAnimationBlockFn g_getAnimationBlock = nullptr;
-static GetActorAnimationHierarchyFn g_getActorAnimationHierarchy = nullptr;
-static IsObjectInCdImageFn g_isObjectInCdImage = nullptr;
-static GetActorAnimationAssociationByNameFn g_getActorAnimationAssociationByName = nullptr;
-static AnimBlockRefFn g_addAnimBlockRef = nullptr;
-static AnimBlockRefFn g_removeAnimBlockRef = nullptr;
-static std::unordered_map<void*, std::vector<int32_t>> g_actorAnimationBlockRefs;
-static void*                   g_origPedRender = nullptr;
-static void*                   g_origEntityRender = nullptr;
-static EntityGetOnScreenFn    g_getEntityOnScreen = nullptr;
-static std::unordered_map<void*, uint8_t> g_actorRenderTrace;
-static uint64_t g_actorAuditFrame = 0;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -552,69 +313,8 @@ static bool BeginLogSession() {
     return true;
 }
 
-static bool IsSpecialActorModelId(int32_t modelId) {
-    if (modelId == 1 || modelId == 2 ||
-        (modelId >= kSpecialModelIdBase &&
-         modelId < kSpecialModelIdBase + kSpecialActorSlotCount)) {
-        return true;
-    }
-    for (const CatalogEntry& item : g_catalog.All()) {
-        if (item.type == EntityType::Actor && item.modelId == modelId &&
-            (item.source == "sa_stock" || item.source == "sa_special") &&
-            IsSpecialActorModelName(item.modelName)) {
-            return true;
-        }
-    }
-    return false;
-}
 
-static int ReserveSpecialActorSlot(int32_t sourceModelId,
-                                   const StreamingInfoLayout* streamingInfo,
-                                   int preferredSlot = -1) {
-    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
-    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
-        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        if (state.referenceCount > 0 && state.sourceModelId == sourceModelId) {
-            ++state.referenceCount;
-            return slot;
-        }
-    }
-    if (!streamingInfo) return -1;
 
-    const auto canClaim = [&](int slot) {
-        if (slot < 0 || slot >= kSpecialActorSlotCount) return false;
-        const auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        const auto& gameSlot = streamingInfo[kSpecialModelIdBase + slot];
-        return state.referenceCount == 0 &&
-               (state.pluginOwned || gameSlot.status == 0) &&
-               (gameSlot.flags & 0x06u) == 0;
-    };
-    const auto claim = [&](int slot) {
-        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        state.sourceModelId = sourceModelId;
-        state.referenceCount = 1;
-        state.pluginOwned = true;
-        return slot;
-    };
-
-    // A special preview can recycle its own temporary slot after its previous
-    // ped has been removed. This prevents a long browsing session from
-    // consuming all ten slots even though only one preview actor is active.
-    if (canClaim(preferredSlot)) return claim(preferredSlot);
-
-    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
-        if (canClaim(slot)) return claim(slot);
-    }
-    return -1;
-}
-
-static void ReleaseSpecialActorSlot(int slot) {
-    if (slot < 0 || slot >= kSpecialActorSlotCount) return;
-    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
-    auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-    if (state.referenceCount > 0) --state.referenceCount;
-    if (state.referenceCount == 0) state.sourceModelId = -1;
-}
 
 static int64_t NowMs() {
     using namespace std::chrono;
@@ -1023,8 +723,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
                 // A streaming retry from an older picker selection must never
                 // replace a newer Previous/Next choice.
                 if (it->generation > cmd.generation) return;
-                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
-                *it = cmd;
+                                *it = cmd;
                 return;
             }
             ++it;
@@ -1061,8 +760,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             if (it->cmd == WorldCmdType::UpdateTransform) {
                 it = g_worldCmdQueue.erase(it);
             } else if (it->cmd == WorldCmdType::Spawn) {
-                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
-                it = g_worldCmdQueue.erase(it);
+                                it = g_worldCmdQueue.erase(it);
             } else {
                 hasPendingDelete = true;
                 ++it;
@@ -1248,138 +946,32 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
     return g_streamingInfoArray[modelId].status == 1;
 }
 
-static bool HoldActorAnimationBlock(void* actor, int32_t blockIndex) {
-    if (!actor || blockIndex < 0 || blockIndex >= kIfpModelBlockCount) return false;
 
-    // The base ped.ifp is loaded during CAnimManager initialization and stays
-    // resident for the game session. Other IFP blocks need a manager reference
-    // while any DAMZ actor can still own an association from that block.
-    if (blockIndex == 0) return true;
 
-    // Match the engine's StreamAnimBlock lifecycle: request through CStreaming,
-    // wait until the IFP model status is loaded, then AddAnimBlockRef. If either
-    // ref API is unavailable on this game build, retain the KEEP_IN_MEMORY
-    // request policy instead of calling a partially available ref pair.
-    if (!g_addAnimBlockRef || !g_removeAnimBlockRef) {
-        static bool loggedMissingAnimBlockRef = false;
-        if (!loggedMissingAnimBlockRef) {
-            WriteLog("WARN: CAnimManager animation-block ref pair unavailable (add=%p remove=%p); relying on KEEP_IN_MEMORY streaming requests.",
-                     reinterpret_cast<void*>(g_addAnimBlockRef),
-                     reinterpret_cast<void*>(g_removeAnimBlockRef));
-            loggedMissingAnimBlockRef = true;
-        }
-        return true;
-    }
 
-    auto& heldBlocks = g_actorAnimationBlockRefs[actor];
-    if (std::find(heldBlocks.begin(), heldBlocks.end(), blockIndex) != heldBlocks.end())
-        return true;
-
-    g_addAnimBlockRef(blockIndex);
-    heldBlocks.push_back(blockIndex);
-    WriteLog("Pinned actor IFP block=%d actor=%p refCount=1-per-actor.", blockIndex, actor);
-    return true;
-}
-
-static void ReleaseActorAnimationBlockRefs(void* actor) {
-    if (!actor) return;
-    const auto held = g_actorAnimationBlockRefs.find(actor);
-    if (held == g_actorAnimationBlockRefs.end()) return;
-
-    if (g_removeAnimBlockRef) {
-        for (const int32_t blockIndex : held->second) {
-            if (blockIndex > 0 && blockIndex < kIfpModelBlockCount)
-                g_removeAnimBlockRef(blockIndex);
-        }
-        WriteLog("Released %zu actor IFP block reference(s) actor=%p.",
-                 held->second.size(), actor);
-    } else {
-        // This should not occur because PinActorAnimationBlock requires both
-        // APIs, but avoid dereferencing an unavailable function if symbols change.
-        WriteLog("WARN: cannot release actor IFP references; RemoveAnimBlockRef unavailable actor=%p.",
-                 actor);
-    }
-    g_actorAnimationBlockRefs.erase(held);
-}
-
-static void ForgetActorAnimationTracking(void* actor) {
-    if (!actor) return;
-    g_ownedActorAnimationAssociations.erase(actor);
-    for (auto it = g_appliedActorAnimations.begin(); it != g_appliedActorAnimations.end();) {
-        if (it->second.entity == actor) it = g_appliedActorAnimations.erase(it);
-        else ++it;
-    }
-    for (auto it = g_reportedActorAnimationIssues.begin();
-         it != g_reportedActorAnimationIssues.end();) {
-        if (it->second.entity == actor) it = g_reportedActorAnimationIssues.erase(it);
-        else ++it;
-    }
-}
 
 static bool DestroyGameEntity(const LiveEntity& live) {
-    const auto releaseSpecialSlot = [&live]() {
-        if (live.specialSlot >= 0) ReleaseSpecialActorSlot(live.specialSlot);
-    };
-    if (!live.ptr) {
-        releaseSpecialSlot();
-        return true;
-    }
-
+    if (!live.ptr) return true;
     EntityPointerValidFn isValid = nullptr;
-    switch (live.type) {
-        case EntityType::Object: isValid = g_isObjectPointerValid; break;
-        case EntityType::Vehicle: isValid = g_isVehiclePointerValid; break;
-        case EntityType::Actor: isValid = g_isPedPointerValid; break;
-    }
-    // Pool validity is checked before dereferencing the entity or its vtable:
-    // the game may have removed a ped/vehicle externally (death/destruction).
+    if (live.type == EntityType::Object) isValid = g_isObjectPointerValid;
+    else if (live.type == EntityType::Vehicle) isValid = g_isVehiclePointerValid;
+    // Legacy actor rows never reach runtime. Fail closed if an unknown type does.
     if (!isValid) return false;
-    if (!isValid(live.ptr)) {
-        if (live.type == EntityType::Actor) {
-            g_actorRenderTrace.erase(live.ptr);
-            ForgetActorAnimationTracking(live.ptr);
-            ReleaseActorAnimationBlockRefs(live.ptr);
-        }
-        releaseSpecialSlot();
+    if (!isValid(live.ptr)) return true;
+    const auto* prefix = static_cast<const EntityPrefixLayout*>(live.ptr);
+    if (prefix->modelIndex != live.modelId || prefix->randomSeed != live.randomSeed)
         return true;
-    }
-
-    // Pool slots can be reused after the game removes an entity externally.
-    // Match the model ID and stable per-entity random seed before touching the
-    // pointer, so a reused pool slot is not deleted by this editor.
-    const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
-    if (entityPrefix->modelIndex != live.modelId ||
-        entityPrefix->randomSeed != live.randomSeed) {
-        if (live.type == EntityType::Actor) {
-            g_actorRenderTrace.erase(live.ptr);
-            ForgetActorAnimationTracking(live.ptr);
-            ReleaseActorAnimationBlockRefs(live.ptr);
-        }
-        releaseSpecialSlot();
-        return true;
-    }
-
     if (!g_worldRemove || !g_worldRemoveRefs) return false;
     void** vtable = *reinterpret_cast<void***>(live.ptr);
     if (!vtable || !vtable[1]) return false;
-
     g_worldRemove(live.ptr);
     g_worldRemoveRefs(live.ptr);
-    if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
-    // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
-    // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
-    if (live.type == EntityType::Actor) {
-        ForgetActorAnimationTracking(live.ptr);
-        ReleaseActorAnimationBlockRefs(live.ptr);
-    }
-    releaseSpecialSlot();
     return true;
 }
 
+
 static void FlushWorldCommands() {
-    // Limit entity work per game tick. Loading a large mapping must not run
-    // hundreds of model requests/creations in one frame on low-end devices.
     constexpr size_t kMaxWorldCommandsPerFrame = 2;
     std::array<WorldCommand, kMaxWorldCommandsPerFrame> batch {};
     size_t batchSize = 0;
@@ -1390,529 +982,161 @@ static void FlushWorldCommands() {
             g_worldCmdQueue.pop_front();
         }
     }
-    if (batchSize == 0) return;
-
-    for (size_t commandIndex = 0; commandIndex < batchSize; ++commandIndex) {
-        WorldCommand c = batch[commandIndex];
+    for (size_t index = 0; index < batchSize; ++index) {
+        WorldCommand c = batch[index];
         const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn && c.generation != 0) {
             bool currentPreview = false;
             {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                std::lock_guard<std::mutex> lock(g_stateMutex);
                 const auto current = std::find_if(g_state.entities.begin(), g_state.entities.end(),
                     [&](const MapEntity& entity) { return entity.key == c.key; });
                 currentPreview = current != g_state.entities.end() &&
-                                 current->worldSpawnGeneration == c.generation &&
-                                 current->type == c.type &&
-                                 current->modelId == c.modelId;
+                    current->worldSpawnGeneration == c.generation &&
+                    current->type == c.type && current->modelId == c.modelId;
             }
             if (!currentPreview) {
-                // A special actor may already have reserved a streaming slot
-                // before the user navigated to another preview. Release that
-                // reference when discarding the stale command.
-                if (c.specialSlot >= 0) ReleaseSpecialActorSlot(c.specialSlot);
-                WriteLog("Dropped stale picker preview spawn type=%d model=%d generation=%llu (S%d:#%llu).",
-                         static_cast<int>(c.type), c.modelId,
-                         static_cast<unsigned long long>(c.generation),
-                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
+                WriteLog("Dropped stale picker preview type=%d model=%d (S%d:#%llu).",
+                    static_cast<int>(c.type), c.modelId, c.key.ownerSlot,
+                    static_cast<unsigned long long>(c.key.uid));
                 continue;
             }
         }
         if (c.cmd == WorldCmdType::Spawn) {
-            // Verify every lifecycle hook before requesting a model. A failed
-            // preflight must not pin models in the streaming system.
-            bool specialActor = c.type == EntityType::Actor &&
-                                IsSpecialActorModelId(c.modelId);
-            std::string specialActorName;
-            if (c.type == EntityType::Actor) {
-                for (const CatalogEntry& item : g_catalog.All()) {
-                    if (item.type != EntityType::Actor || item.modelId != c.modelId ||
-                        (item.source != "sa_stock" && item.source != "sa_special")) continue;
-                    if (IsSpecialActorModelName(item.modelName)) {
-                        specialActor = true;
-                        specialActorName = item.modelName;
-                    } else if (specialActor) {
-                        specialActorName = item.modelName;
-                    }
-                    break;
-                }
-            }
+            const bool isObject = c.type == EntityType::Object;
+            const bool isVehicle = c.type == EntityType::Vehicle;
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
-            // Never call an entity constructor until the streaming table proves
-            // the model is resident. The previous no-table fallback constructed
-            // objects immediately after RequestModel and caused failed RW
-            // creation / crashes while the model was still absent.
+            const bool hooksReady =
+                (isObject && g_worldAdd && g_cobjectCreate) ||
+                (isVehicle && g_createCarForScript);
+            if ((!isObject && !isVehicle) || !modelIdValid || !hooksReady || !g_requestModel) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "Spawn dibatalkan: jenis model atau hook tidak didukung.";
+                continue;
+            }
             if (!g_streamingInfoArray) {
-                if (!c.modelRequestIssued && !specialActor && g_requestModel) {
+                if (!c.modelRequestIssued) {
                     g_requestModel(c.modelId, kStreamingRequestFlags);
                     c.modelRequestIssued = true;
-                    WriteLog("MODEL_STAGE request-queued-wait-table type=%d model=%d.",
-                             static_cast<int>(c.type), c.modelId);
                 }
                 EnqueueWorldCommand(c);
                 continue;
             }
-            // Ordinary models and special peds both require a valid streaming table.
-            // Queue requests only. GTA's own CStreaming::Update calls
-            // LoadRequestedModels() once per frame; LoadAllRequestedModels()
-            // is synchronous and can block the game thread on disk I/O.
-            const bool streamingHooksReady = modelIdValid &&
-                (specialActor ? (g_requestSpecialChar && g_streamingInfoArray)
-                              : (g_requestModel != nullptr));
-            const bool specialActorDataReady = !specialActor || !specialActorName.empty();
-            // Creation functions own their pool allocation. Pointer validators and
-            // pool globals are for safe cleanup/diagnostics, not first-time creation.
-            const bool typeHooksReady =
-                (c.type == EntityType::Object && g_worldAdd && g_cobjectCreate) ||
-                (c.type == EntityType::Vehicle && g_createCarForScript) ||
-                (c.type == EntityType::Actor && g_populationAddPed && g_setPedCreatedBy);
-            if (!streamingHooksReady || !specialActorDataReady || !typeHooksReady) {
-                const char* reason = !streamingHooksReady
-                    ? "hook RequestModel/LoadAllRequestedModels tidak tersedia atau model ID tidak valid"
-                    : (!specialActorDataReady ? "nama model special actor tidak tersedia"
-                       : (c.type == EntityType::Object ? "hook CObject::Create/CWorld::Add tidak lengkap"
-                          : (c.type == EntityType::Vehicle ? "hook CCarCtrl::CreateCarForScript tidak tersedia"
-                                                           : "hook CPopulation::AddPed/CPed::SetCharCreatedBy tidak tersedia")));
-                WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = std::string("Spawn dibatalkan: ") + reason;
-                WriteLog("SPAWN_BLOCKED type=%d model=%d reason=%s (stream=%p updateFrame=%p matrixRotate=%p).",
-                         static_cast<int>(c.type), c.modelId, reason,
-                         reinterpret_cast<const void*>(g_streamingInfoArray),
-                         reinterpret_cast<void*>(g_updateRwFrame),
-                         reinterpret_cast<void*>(g_matrixSetRotate));
+            if (!c.modelRequestIssued) {
+                const StreamingInfoLayout& info = g_streamingInfoArray[c.modelId];
+                if (info.status == 1) {
+                    c.modelRequestIssued = true;
+                } else if (info.cdSize == 0) {
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Data streaming model tidak tersedia (CD entry kosong).";
+                    continue;
+                } else {
+                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    c.modelRequestIssued = true;
+                }
+            }
+            if (!IsStreamingModelLoaded(c.modelId)) {
+                if (++c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
+                } else {
+                    EnqueueWorldCommand(c);
+                }
                 continue;
             }
-
-            // Pool allocation is delegated to CObject::Create,
-            // CCarCtrl::CreateCarForScript and CPopulation::AddPed. Avoid reading
-            // private CPools arrays here: stale pool layouts can incorrectly report
-            // zero capacity and block every spawn on a device build.
-            int effectiveModelId = c.modelId;
-            int specialSlot = -1;
-            if (c.type == EntityType::Actor && specialActor) {
-                if (c.specialSlot < 0) {
-                    int preferredSlot = -1;
-                    const auto previous = g_liveEntities.find(packed);
-                    if (previous != g_liveEntities.end() &&
-                        previous->second.type == EntityType::Actor &&
-                        previous->second.specialSlot >= 0) {
-                        const int candidateSlot = previous->second.specialSlot;
-                        bool canRecyclePrevious = false;
-                        {
-                            std::lock_guard<std::mutex> slotLock(g_specialActorSlotMutex);
-                            const auto& slotState =
-                                g_specialActorSlots[static_cast<size_t>(candidateSlot)];
-                            canRecyclePrevious = slotState.pluginOwned &&
-                                slotState.referenceCount == 1 &&
-                                slotState.sourceModelId != c.modelId;
-                        }
-                        if (canRecyclePrevious) {
-                            const LiveEntity previousLive = previous->second;
-                            if (DestroyGameEntity(previousLive)) {
-                                g_liveEntities.erase(previous);
-                                g_appliedActorAnimations.erase(packed);
-                                g_reportedActorAnimationIssues.erase(packed);
-                                g_appliedActorRotations.erase(packed);
-                                {
-                                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                                    for (MapEntity& entity : g_state.entities) {
-                                        if (entity.key == c.key) {
-                                            entity.gameEntity = nullptr;
-                                            entity.liveModelId = -1;
-                                            break;
-                                        }
-                                    }
-                                }
-                                preferredSlot = candidateSlot;
-                                WriteLog("ACTOR_STAGE recycled special slot=%d from effectiveModel=%d for sourceModel=%d.",
-                                         candidateSlot, previousLive.modelId, c.modelId);
-                            } else {
-                                WriteLog("ACTOR_STAGE could not recycle previous special slot=%d; retaining the current actor.",
-                                         candidateSlot);
-                            }
-                        }
-                    }
-                    c.specialSlot = static_cast<int8_t>(
-                        ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray, preferredSlot));
-                    if (c.specialSlot < 0) {
-                        WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
-                                 c.modelId);
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Slot special actor penuh (maksimal 10 karakter khusus sekaligus).";
-                        continue;
-                    }
-                }
-                specialSlot = c.specialSlot;
-                effectiveModelId = kSpecialModelIdBase + specialSlot;
-
-                if (!c.specialRequestIssued) {
-                    WriteLog("ACTOR_STAGE before-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d name=%s flags=0x%x.",
-                             c.modelId, specialSlot, effectiveModelId,
-                             specialActorName.c_str(), kSpecialActorRequestFlags);
-                    g_requestSpecialChar(specialSlot, specialActorName.c_str(),
-                                         kSpecialActorRequestFlags);
-                    c.specialRequestIssued = true;
-                    // Do not synchronously flush streaming here. The native
-                    // game loop advances this priority request via
-                    // CStreaming::Update -> LoadRequestedModels on later frames.
-                    WriteLog("ACTOR_STAGE special-request-queued sourceModel=%d slot=%d effectiveModel=%d status=%u cdSize=%u.",
-                             c.modelId, specialSlot, effectiveModelId,
-                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status),
-                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].cdSize));
-                }
-
-                const unsigned status = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].status);
-                const unsigned cdSize = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].cdSize);
-                const bool loaded = IsStreamingModelLoaded(effectiveModelId);
-                WriteLog("ACTOR_STAGE special-resident-check sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u loaded=%d attempt=%u.",
-                         c.modelId, specialActorName.c_str(), specialSlot,
-                         effectiveModelId, status, cdSize, loaded ? 1 : 0,
-                         static_cast<unsigned>(c.modelLoadAttempts));
-                if (!loaded) {
-                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                        WriteLog("ACTOR_STAGE special-stream-timeout sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u.",
-                                 c.modelId, specialActorName.c_str(), specialSlot,
-                                 effectiveModelId, status, cdSize);
-                        ReleaseSpecialActorSlot(specialSlot);
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Model special actor gagal dimuat; periksa aset/streaming game.";
-                    } else {
-                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                            WriteLog("ACTOR_STAGE waiting-special-model sourceModel=%d name=%s slot=%d frame=%u status=%u cdSize=%u.",
-                                     c.modelId, specialActorName.c_str(), specialSlot,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status, cdSize);
-                        }
-                        EnqueueWorldCommand(c);
-                    }
-                    continue;
-                }
-            } else {
-                // Objects, vehicles and ordinary peds must be resident before
-                // their constructors run. Request once, then retry on later
-                // game ticks until CStreaming reports MODEL_LOADED.
-                if (!c.modelRequestIssued) {
-                    const StreamingInfoLayout& modelStreamingInfo = g_streamingInfoArray[c.modelId];
-                    WriteLog("MODEL_STAGE request-preflight type=%d model=%d info=%p status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
-                             static_cast<int>(c.type), c.modelId,
-                             static_cast<const void*>(&modelStreamingInfo),
-                             static_cast<unsigned>(modelStreamingInfo.status),
-                             static_cast<unsigned>(modelStreamingInfo.flags),
-                             static_cast<unsigned>(modelStreamingInfo.image),
-                             static_cast<unsigned>(modelStreamingInfo.cdPosn),
-                             static_cast<unsigned>(modelStreamingInfo.cdSize));
-                    if (modelStreamingInfo.status == 1) {
-                        // A model already resident in the game needs no new
-                        // RequestModel call. Mark the command requested and let
-                        // the normal resident check continue to entity creation.
-                        c.modelRequestIssued = true;
-                        WriteLog("MODEL_STAGE already-resident; skipped RequestModel type=%d model=%d.",
-                                 static_cast<int>(c.type), c.modelId);
-                    } else if (modelStreamingInfo.cdSize == 0) {
-                        // A non-resident ordinary model without a CD directory
-                        // entry cannot be streamed safely. In particular, don't
-                        // pass a broken low-ID catalog entry into CStreaming.
-                        WriteLog("MODEL_STAGE blocked missing-CD-entry type=%d model=%d status=%u image=%u cdPos=%u cdSize=0.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(modelStreamingInfo.status),
-                                 static_cast<unsigned>(modelStreamingInfo.image),
-                                 static_cast<unsigned>(modelStreamingInfo.cdPosn));
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Data streaming model tidak tersedia (CD entry kosong).";
-                        continue;
-                    } else {
-                        WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d info=%p status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<const void*>(&modelStreamingInfo),
-                                 static_cast<unsigned>(modelStreamingInfo.status),
-                                 static_cast<unsigned>(modelStreamingInfo.flags),
-                                 static_cast<unsigned>(modelStreamingInfo.image),
-                                 static_cast<unsigned>(modelStreamingInfo.cdPosn),
-                                 static_cast<unsigned>(modelStreamingInfo.cdSize));
-                        g_requestModel(c.modelId, kStreamingRequestFlags);
-                        c.modelRequestIssued = true;
-                        const StreamingInfoLayout& requestedInfo = g_streamingInfoArray[c.modelId];
-                        WriteLog("MODEL_STAGE after-RequestModel type=%d model=%d status=%u flags=0x%x image=%u cdPos=%u cdSize=%u.",
-                                 static_cast<int>(c.type), c.modelId,
-                                 static_cast<unsigned>(requestedInfo.status),
-                                 static_cast<unsigned>(requestedInfo.flags),
-                                 static_cast<unsigned>(requestedInfo.image),
-                                 static_cast<unsigned>(requestedInfo.cdPosn),
-                                 static_cast<unsigned>(requestedInfo.cdSize));
-                    }
-                    const StreamingInfoLayout& queuedInfo = g_streamingInfoArray[c.modelId];
-                    WriteLog("MODEL_STAGE request-state type=%d model=%d flags=0x%x status=%u cdSize=%u.",
-                             static_cast<int>(c.type), c.modelId, kStreamingRequestFlags,
-                             static_cast<unsigned>(queuedInfo.status),
-                             static_cast<unsigned>(queuedInfo.cdSize));
-                }
-
-                if (g_streamingInfoArray) {
-                    const unsigned status = static_cast<unsigned>(
-                        g_streamingInfoArray[c.modelId].status);
-                    const bool loaded = IsStreamingModelLoaded(c.modelId);
-                    if (!loaded) {
-                        if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                            WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
-                                     static_cast<int>(c.type), c.modelId,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status,
-                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                            if (g_state.hasSelection && g_state.selectedKey == c.key)
-                                g_state.modelWorldSpawned = false;
-                            g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
-                        } else {
-                            if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                                WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
-                                         static_cast<int>(c.type), c.modelId,
-                                         static_cast<unsigned>(c.modelLoadAttempts), status,
-                                         static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            }
-                            EnqueueWorldCommand(c);
-                        }
-                        continue;
-                    }
-                    WriteLog("MODEL_STAGE resident type=%d model=%d streamStatus=%u attempts=%u.",
-                             static_cast<int>(c.type), c.modelId,
-                             static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                             static_cast<unsigned>(c.modelLoadAttempts));
-                }
-            }
-
             Vec3 spawnPos = c.pos;
             if (c.snapToGround && g_findGroundZ) {
-                const float gz = g_findGroundZ(spawnPos.x, spawnPos.y);
-                if (gz > -90.0f && std::fabs(spawnPos.z - gz) < 1.5f) {
-                    spawnPos.z = gz + 0.35f;
-                }
+                const float groundZ = g_findGroundZ(spawnPos.x, spawnPos.y);
+                if (groundZ > -90.0f && std::fabs(spawnPos.z - groundZ) < 1.5f)
+                    spawnPos.z = groundZ + 0.35f;
             }
-
             void* gameEnt = nullptr;
-            if (c.type == EntityType::Object) {
+            if (isObject) {
                 gameEnt = g_cobjectCreate(c.modelId, true);
-                if (gameEnt && g_worldAdd) {
-                    auto* entityPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
-                    // CEntity::CreateRwObject exits immediately for invisible entities.
-                    // The constructor/factory path used by mobile can leave this bit clear;
-                    // set it before trying to instantiate the RenderWare model.
-                    entityPrefix->flags |= kEntityVisibleMask;
-                    // CObject::Create constructs with CreateRWObject=false in
-                    // this game build; create the RenderWare instance explicitly.
-                    if (!entityPrefix->rwObject) {
-                        // CObject overrides CEntity::CreateRwObject at vtable slot 8.
-                        void** objectVtable = *reinterpret_cast<void***>(gameEnt);
-                        if (objectVtable && objectVtable[8]) {
-                            reinterpret_cast<CreateRwObjectFn>(objectVtable[8])(gameEnt);
-                        }
+                if (gameEnt) {
+                    auto* prefix = static_cast<EntityPrefixLayout*>(gameEnt);
+                    prefix->flags |= kEntityVisibleMask;
+                    if (!prefix->rwObject) {
+                        void** vtable = *reinterpret_cast<void***>(gameEnt);
+                        if (vtable && vtable[8])
+                            reinterpret_cast<CreateRwObjectFn>(vtable[8])(gameEnt);
                     }
-                    if (!entityPrefix->rwObject) {
-                        // This object has not been inserted into CWorld yet, so
-                        // free its pool slot directly without calling Remove().
-                        void** failedVtable = *reinterpret_cast<void***>(gameEnt);
-                        if (failedVtable && failedVtable[1])
-                            reinterpret_cast<DeleteEntityFn>(failedVtable[1])(gameEnt);
+                    if (!prefix->rwObject) {
+                        void** vtable = *reinterpret_cast<void***>(gameEnt);
+                        if (vtable && vtable[1])
+                            reinterpret_cast<DeleteEntityFn>(vtable[1])(gameEnt);
                         gameEnt = nullptr;
-                        WriteLog("WARN: CObject::CreateRwObject failed for id=%d.", c.modelId);
+                        WriteLog("WARN: CObject::CreateRwObject failed for model=%d.", c.modelId);
                     } else {
-                        // Use GTA's existing per-entity two-sided rendering path.
-                        // This does not alter global OpenGL culling state.
-                        entityPrefix->flags &= ~kEntityBackfaceCulledMask;
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
-                                             c.scale, c.axisScale, true);
+                        prefix->flags &= ~kEntityBackfaceCulledMask;
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, c.axisScale, true);
                         g_worldAdd(gameEnt);
-                        WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
-                    }
-                } else {
-                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p worldAdd=%p)",
-                             c.modelId, reinterpret_cast<void*>(g_cobjectCreate),
-                             reinterpret_cast<void*>(g_worldAdd));
-                    gameEnt = nullptr;
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Entitas gagal muncul di dunia game (hook tidak tersedia)";
-                }
-            } else if (c.type == EntityType::Vehicle) {
-                if (g_createCarForScript) {
-                    gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
-                    if (gameEnt) {
-                        // CreateCarForScript may adjust boats to their water/ground height.
-                        // Preserve its final placement and only apply the editor rotation.
-                        ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
-                                             c.scale, c.axisScale, false);
-                        WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
-                    } else {
-                        WriteLog("WARN: CreateCarForScript returned null for id=%d", c.modelId);
-                    }
-                } else {
-                    WriteLog("WARN: CreateCarForScript symbol unavailable for id=%d", c.modelId);
-                }
-            } else if (c.type == EntityType::Actor) {
-                int pedType = specialActor ? 23 : 4; // PEDTYPE_SPECIAL for Truth/Maccer
-                for (const CatalogEntry& item : g_catalog.All()) {
-                    if (!specialActor && item.type == EntityType::Actor &&
-                        item.modelId == c.modelId && item.source == "sa_stock") {
-                        pedType = item.pedType;
-                        break;
                     }
                 }
-                const int createPedType = PedTypeForPopulationAddPed(pedType);
-                if (g_populationAddPed && createPedType >= 0) {
-                    WriteLog("ACTOR_STAGE before-AddPed sourceModel=%d effectiveModel=%d specialSlot=%d pedType=%d createType=%d pos=(%.2f,%.2f,%.2f).",
-                             c.modelId, effectiveModelId, specialSlot,
-                             pedType, createPedType,
-                             spawnPos.x, spawnPos.y, spawnPos.z);
-                    gameEnt = g_populationAddPed(createPedType,
-                                                 static_cast<uint32_t>(effectiveModelId),
-                                                 spawnPos, false);
-                    WriteLog("ACTOR_STAGE after-AddPed sourceModel=%d effectiveModel=%d result=%p.",
-                             c.modelId, effectiveModelId, gameEnt);
-                    if (gameEnt) {
-                        // AddPed creates a PED_GAME ped by default. Editor-owned actors must be
-                        // mission-created so CPopulation does not cull them as ambient population.
-                        // CPopulation::AddPed already inserts the ped into CWorld; do not add it twice.
-                        g_setPedCreatedBy(gameEnt, kPedCreatedByMission);
-                        WriteLog("ACTOR_STAGE marked mission-owned sourceModel=%d effectiveModel=%d createdBy=PED_MISSION(%u).",
-                                 c.modelId, effectiveModelId,
-                                 static_cast<unsigned>(kPedCreatedByMission));
-                        auto* actorPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
-                        const uint64_t flagsBeforeRenderFix = actorPrefix->flags;
-                        actorPrefix->flags |= kEntityVisibleMask;
-                        if (!actorPrefix->rwObject) {
-                            // CEntity::CreateRwObject exits when the visible bit is
-                            // clear. AddPed normally creates the clump itself, but
-                            // some mobile builds return the ped before that happens.
-                            void** actorVtable = *reinterpret_cast<void***>(gameEnt);
-                            if (actorVtable && actorVtable[8]) {
-                                reinterpret_cast<CreateRwObjectFn>(actorVtable[8])(gameEnt);
-                            }
-                        }
-                        WriteLog("ACTOR_STAGE render-state sourceModel=%d effectiveModel=%d visibleBefore=%d visibleAfter=%d flagsBefore=0x%llx flagsAfter=0x%llx rwObject=%p modelIndex=%d.",
-                                 c.modelId, effectiveModelId,
-                                 (flagsBeforeRenderFix & kEntityVisibleMask) ? 1 : 0,
-                                 (actorPrefix->flags & kEntityVisibleMask) ? 1 : 0,
-                                 static_cast<unsigned long long>(flagsBeforeRenderFix),
-                                 static_cast<unsigned long long>(actorPrefix->flags),
-                                 actorPrefix->rwObject,
-                                 static_cast<int>(actorPrefix->modelIndex));
-                        if (!actorPrefix->rwObject) {
-                            WriteLog("WARN: actor model has no RenderWare clump after AddPed/CreateRwObject (sourceModel=%d effectiveModel=%d).",
-                                     c.modelId, effectiveModelId);
-                        }
-                        WriteLog("ACTOR_STAGE before-transform sourceModel=%d entity=%p.",
-                                 c.modelId, gameEnt);
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
-                                             c.scale, c.axisScale, false);
-                        WriteLog("ACTOR_STAGE after-transform sourceModel=%d entity=%p.",
-                                 c.modelId, gameEnt);
-                        WriteLog("Spawned ACTOR sourceModel=%d effectiveModel=%d pedType=%d createType=%d specialSlot=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, effectiveModelId, pedType, createPedType,
-                                 specialSlot, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
-                    } else {
-                        WriteLog("WARN: CPopulation::AddPed returned null for sourceModel=%d effectiveModel=%d pedType=%d",
-                                 c.modelId, effectiveModelId, createPedType);
-                    }
-                } else {
-                    WriteLog("WARN: ped spawn hook unavailable or invalid pedType for id=%d type=%d",
-                             c.modelId, pedType);
-                }
-                if (!gameEnt && specialSlot >= 0) {
-                    ReleaseSpecialActorSlot(specialSlot);
-                    specialSlot = -1;
-                }
+            } else {
+                gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
+                if (gameEnt)
+                    ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
+                                         c.scale, c.axisScale, false);
             }
-
             if (gameEnt) {
-                const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
-                const Vec3 actualPos = GetEntityPosition(gameEnt);
-                const LiveEntity replacement{ gameEnt, c.type, effectiveModelId,
-                                              entityPrefix->randomSeed,
-                                              static_cast<int8_t>(specialSlot) };
+                const auto* prefix = static_cast<const EntityPrefixLayout*>(gameEnt);
+                const LiveEntity replacement { gameEnt, c.type, c.modelId, prefix->randomSeed };
                 auto previous = g_liveEntities.find(packed);
                 if (previous != g_liveEntities.end()) {
                     if (!DestroyGameEntity(previous->second)) {
-                        WriteLog("WARN: replacement created but old entity could not be safely removed (model=%d); keeping old entity.",
-                                 c.modelId);
-                        if (!DestroyGameEntity(replacement)) {
-                            WriteLog("ERROR: failed to clean up rejected replacement (model=%d).", c.modelId);
-                        }
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (!DestroyGameEntity(replacement))
+                            WriteLog("ERROR: rejected preview replacement could not be cleaned up.");
+                        std::lock_guard<std::mutex> lock(g_stateMutex);
                         if (g_state.hasSelection && g_state.selectedKey == c.key)
                             g_state.modelWorldSpawned = true;
                         continue;
                     }
                     g_liveEntities.erase(previous);
-                    g_appliedActorAnimations.erase(packed);
-                    g_reportedActorAnimationIssues.erase(packed);
-                    g_appliedActorRotations.erase(packed);
                 }
                 g_liveEntities[packed] = replacement;
-                if (c.type == EntityType::Actor) g_actorRenderTrace[gameEnt] = 0;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
-                for (MapEntity& e : g_state.entities) {
-                    if (e.key == c.key) {
-                        e.gameEntity = gameEnt;
-                        e.liveModelId = c.modelId;
-                        e.liveType = c.type;
-                        e.pos = actualPos;
-                        // A successful initial ground-snapped preview establishes
-                        // the true baseline for a later transform-cancel.
+                for (MapEntity& entity : g_state.entities) {
+                    if (entity.key == c.key) {
+                        entity.gameEntity = gameEnt;
+                        entity.liveModelId = c.modelId;
+                        entity.liveType = c.type;
+                        entity.pos = GetEntityPosition(gameEnt);
                         if (c.snapToGround && g_state.backup.valid &&
-                            g_state.backup.key == c.key) {
-                            g_state.backup.pos = actualPos;
-                        }
+                            g_state.backup.key == c.key)
+                            g_state.backup.pos = entity.pos;
                         break;
                     }
                 }
                 g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
-            } else if (c.type == EntityType::Object) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+            } else {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
                     g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Objek gagal dibuat atau RenderWare tidak tersedia.";
-            } else if (c.type == EntityType::Actor) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Aktor gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
-            } else if (c.type == EntityType::Vehicle) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
+                g_state.lastStatus = isObject
+                    ? "Objek gagal dibuat atau RenderWare tidak tersedia."
+                    : "Kendaraan gagal dimunculkan; periksa hook kendaraan.";
             }
         } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end() && it->second.ptr) {
+            if (it != g_liveEntities.end() && it->second.ptr)
                 ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
                                      c.axisScale, c.type == EntityType::Object);
-            }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end()) {
                 if (!DestroyGameEntity(it->second)) {
-                    WriteLog("WARN: safe entity destruction failed (S%d:#%llu).",
-                             c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
                     g_state.lastStatus = "Gagal menghapus entitas dengan aman.";
                     continue;
                 }
                 g_liveEntities.erase(it);
-                g_appliedActorAnimations.erase(packed);
-                g_reportedActorAnimationIssues.erase(packed);
-                g_appliedActorRotations.erase(packed);
-                WriteLog("Removed live entity (S%d:#%llu).",
-                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
             }
         }
     }
@@ -2105,6 +1329,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (entry.type != EntityType::Object && entry.type != EntityType::Vehicle) {
+            g_state.lastStatus = "Jenis model tidak didukung; hanya objek dan kendaraan.";
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
@@ -2167,8 +1395,7 @@ static void SetupCallbacks() {
         g_state.modelWorldSpawned = true; // preview spawn is queued below
         g_state.transformControlsVisible = false;
         g_state.selectedCatalogIndex = -1;
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
-                           ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
 
         WorldCommand preview { WorldCmdType::Spawn, ent.key, ent.type,
                                ent.modelId, ent.pos, ent.rot, ent.scale };
@@ -2221,8 +1448,6 @@ static void SetupCallbacks() {
         selected->modelId = entry.modelId;
         selected->label = entry.name;
         selected->source = entry.source;
-        selected->anim = AnimMetadata{};
-
         ++selected->worldSpawnGeneration;
         if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
         WorldCommand preview { WorldCmdType::Spawn, selected->key,
@@ -2274,7 +1499,6 @@ static void SetupCallbacks() {
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
             selected->source = chosen.source;
-            selected->anim = AnimMetadata{};
         }
 
         if (!g_state.modelWorldSpawned || modelChanged) {
@@ -2402,8 +1626,6 @@ static void SetupCallbacks() {
                 ent->rot = original.rot;
                 ent->scale = original.scale;
                 ent->axisScale = original.axisScale;
-                ent->anim = original.anim;
-
                 if (g_state.modelWorldSpawned) {
                     WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
@@ -2521,11 +1743,10 @@ static void UpdateSelectionMarker() {
                 [](const MapEntity& entity) { return entity.key == g_state.selectedKey; });
             if (selected != g_state.entities.end() && selected->gameEntity) {
                 markerPos = selected->pos;
-                float lift = 0.95f;
-                if (selected->type == EntityType::Actor) lift = 1.15f;
-                else if (selected->type == EntityType::Vehicle) lift = 1.55f;
-                else lift = std::clamp(0.70f + selected->axisScale.z * selected->scale * 0.35f,
-                                       0.75f, 4.0f);
+                const float lift = selected->type == EntityType::Vehicle
+                    ? 1.55f
+                    : std::clamp(0.70f + selected->axisScale.z * selected->scale * 0.35f,
+                                 0.75f, 4.0f);
                 markerPos.z += lift;
                 visible = true;
             }
@@ -2544,1192 +1765,9 @@ static void UpdateSelectionMarker() {
     }
 }
 
-static std::vector<void*> SnapshotActorAnimationAssociations(void* clump) {
-    std::vector<void*> associations;
-    if (!clump || !g_getFirstActorAnimation || !g_getNextActorAnimation) return associations;
 
-    void* association = g_getFirstActorAnimation(clump);
-    for (size_t count = 0; association && count < kMaxActorAnimationAssociations; ++count) {
-        associations.push_back(association);
-        association = g_getNextActorAnimation(association);
-    }
-    return associations;
-}
 
-// Read-only validation of the Android 2.10 ARM64 RpAnimBlend clump plugin.
-// CAnimManager::BlendAnimation assumes this plugin data has already been initialized.
-// The game export RpAnimBlendClumpIsInitialized is not available on this build, so
-// validate its published ClumpOffset slot and the known ARM64 data header instead.
-static bool IsReadableRange(const void* pointer, size_t size) {
-    if (!pointer || size == 0) return false;
-    const uintptr_t taggedAddress = reinterpret_cast<uintptr_t>(pointer);
-    const uintptr_t address = taggedAddress & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
-    if (!address || address > UINTPTR_MAX - size) return false;
-    const uintptr_t rangeEnd = address + size;
 
-    FILE* maps = fopen("/proc/self/maps", "r");
-    if (!maps) return false;
-
-    bool readable = false;
-    char line[512];
-    while (fgets(line, sizeof(line), maps)) {
-        unsigned long long start = 0, end = 0;
-        char permissions[5] = {};
-        if (sscanf(line, "%llx-%llx %4s", &start, &end, permissions) == 3 &&
-            permissions[0] == 'r' &&
-            address >= static_cast<uintptr_t>(start) &&
-            rangeEnd <= static_cast<uintptr_t>(end)) {
-            readable = true;
-            break;
-        }
-    }
-    fclose(maps);
-    return readable;
-}
-
-static bool SafeReadMemory(void* destination, const void* source, size_t size) {
-    if (!destination || !IsReadableRange(source, size)) return false;
-    memcpy(destination, source, size);
-    return true;
-}
-
-// Failure stages are logged numerically so a device log can distinguish an
-// unsupported RenderWare object from an uninitialized animation plugin:
-// 1=bad clump pointer, 2=not rpCLUMP, 3=ClumpOffset missing, 4=bad offset,
-// 5=animation plugin data missing, 6=frame count unreadable, 7=bad frame count,
-// 8=frame array missing/unreadable.
-static bool IsActorAnimationClumpReady(void* clump, int32_t* frameCountOut,
-                                       int* failureStageOut) {
-    if (frameCountOut) *frameCountOut = -1;
-    if (failureStageOut) *failureStageOut = 0;
-
-    uint8_t rwType = 0xFF;
-    if (!SafeReadMemory(&rwType, clump, sizeof(rwType))) {
-        if (failureStageOut) *failureStageOut = 1;
-        return false;
-    }
-    if (rwType != 2) {
-        if (failureStageOut) *failureStageOut = 2;
-        return false;
-    }
-
-    int32_t clumpOffset = -1;
-    if (!g_clumpOffsetSymbolAddress ||
-        !SafeReadMemory(&clumpOffset,
-                        reinterpret_cast<const void*>(g_clumpOffsetSymbolAddress),
-                        sizeof(clumpOffset))) {
-        if (failureStageOut) *failureStageOut = 3;
-        return false;
-    }
-    if (clumpOffset < 0 || clumpOffset > 0x100000) {
-        if (failureStageOut) *failureStageOut = 4;
-        return false;
-    }
-
-    const uintptr_t clumpAddress =
-        reinterpret_cast<uintptr_t>(clump) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
-    if (!clumpAddress || clumpAddress > UINTPTR_MAX -
-            static_cast<uintptr_t>(clumpOffset) - sizeof(void*)) {
-        if (failureStageOut) *failureStageOut = 4;
-        return false;
-    }
-
-    void* blendData = nullptr;
-    const void* pluginSlot =
-        reinterpret_cast<const void*>(clumpAddress + static_cast<uintptr_t>(clumpOffset));
-    if (!SafeReadMemory(&blendData, pluginSlot, sizeof(blendData)) || !blendData) {
-        if (failureStageOut) *failureStageOut = 5;
-        return false;
-    }
-
-    const uintptr_t dataAddress =
-        reinterpret_cast<uintptr_t>(blendData) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
-    if (!dataAddress || dataAddress > UINTPTR_MAX - 32u) {
-        if (failureStageOut) *failureStageOut = 6;
-        return false;
-    }
-
-    // CAnimBlendClumpData ARM64 header: 16-byte association list, int32 frame
-    // count at +16, padding, CVector* ped position at +24, and the actual
-    // AnimBlendFrameData* array at +32. Do not mistake ped position for frames.
-    int32_t frameCount = -1;
-    if (!SafeReadMemory(&frameCount,
-                        reinterpret_cast<const void*>(dataAddress + 16u),
-                        sizeof(frameCount))) {
-        if (failureStageOut) *failureStageOut = 6;
-        return false;
-    }
-    if (frameCount <= 0 || frameCount > 256) {
-        if (failureStageOut) *failureStageOut = 7;
-        return false;
-    }
-
-    void* frameArray = nullptr;
-    if (!SafeReadMemory(&frameArray,
-                        reinterpret_cast<const void*>(dataAddress + 32u),
-                        sizeof(frameArray)) ||
-        !frameArray) {
-        if (failureStageOut) *failureStageOut = 8;
-        return false;
-    }
-
-    const uintptr_t frameArrayAddress =
-        reinterpret_cast<uintptr_t>(frameArray) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
-    if (!frameArrayAddress ||
-        static_cast<size_t>(frameCount) >
-            std::numeric_limits<size_t>::max() / sizeof(ActorAnimationFrameDataLayout64)) {
-        if (failureStageOut) *failureStageOut = 8;
-        return false;
-    }
-    const size_t frameArrayBytes =
-        static_cast<size_t>(frameCount) * sizeof(ActorAnimationFrameDataLayout64);
-    if (!IsReadableRange(reinterpret_cast<const void*>(frameArrayAddress), frameArrayBytes)) {
-        if (failureStageOut) *failureStageOut = 8;
-        return false;
-    }
-
-    if (frameCountOut) *frameCountOut = frameCount;
-    return true;
-}
-
-static bool IsTrackedOwnedActorAnimation(void* actor, void* association) {
-    if (!actor || !association) return false;
-    const auto tracked = g_ownedActorAnimationAssociations.find(actor);
-    if (tracked == g_ownedActorAnimationAssociations.end()) return false;
-    const auto active = SnapshotActorAnimationAssociations(
-        static_cast<const EntityPrefixLayout*>(actor)->rwObject);
-    if (std::find(active.begin(), active.end(), association) == active.end())
-        return false;
-
-    const auto* current = static_cast<const ActorAnimationAssociationLayout64*>(association);
-    return std::find_if(tracked->second.begin(), tracked->second.end(),
-        [association, current](const OwnedActorAnimationAssociation& item) {
-            // Guard against allocator address reuse: the pointer must still
-            // describe the same animation group and global AnimationId.
-            return item.association == association &&
-                   item.groupId == static_cast<int32_t>(current->animGroup) &&
-                   item.animationId == static_cast<int32_t>(current->animationId);
-        }) != tracked->second.end();
-}
-
-static void RememberTrackedOwnedActorAnimation(const AppliedActorAnimation& applied) {
-    if (!applied.owned || !applied.entity || !applied.association) return;
-    auto& tracked = g_ownedActorAnimationAssociations[applied.entity];
-    const auto found = std::find_if(tracked.begin(), tracked.end(),
-        [&applied](const OwnedActorAnimationAssociation& item) {
-            return item.association == applied.association;
-        });
-    if (found == tracked.end()) {
-        tracked.push_back({applied.association, applied.groupId, applied.animationId});
-    } else {
-        found->groupId = applied.groupId;
-        found->animationId = applied.animationId;
-    }
-}
-
-static void PruneTrackedOwnedActorAnimations(void* actor, void* clump) {
-    if (!actor || !clump || !g_getFirstActorAnimation || !g_getNextActorAnimation)
-        return;
-    const auto tracked = g_ownedActorAnimationAssociations.find(actor);
-    if (tracked == g_ownedActorAnimationAssociations.end()) return;
-
-    const std::vector<void*> active = SnapshotActorAnimationAssociations(clump);
-    tracked->second.erase(
-        std::remove_if(tracked->second.begin(), tracked->second.end(),
-            [&active](const OwnedActorAnimationAssociation& item) {
-                const auto found = std::find(active.begin(), active.end(), item.association);
-                if (found == active.end()) return true;
-                const auto* current =
-                    static_cast<const ActorAnimationAssociationLayout64*>(item.association);
-                return item.groupId != static_cast<int32_t>(current->animGroup) ||
-                       item.animationId != static_cast<int32_t>(current->animationId);
-            }),
-        tracked->second.end());
-    if (tracked->second.empty()) g_ownedActorAnimationAssociations.erase(tracked);
-}
-
-static bool SetActorAnimationLoopFlag(void* association, bool loop) {
-    if (!association) return false;
-    auto* layout = static_cast<ActorAnimationAssociationLayout64*>(association);
-    uint16_t flags = layout->flags;
-    if (loop) {
-        flags = static_cast<uint16_t>((flags | kAnimationLoopedFlag) &
-                                      ~kAnimationFinishAutoRemoveFlag);
-    } else {
-        flags = static_cast<uint16_t>((flags & ~kAnimationLoopedFlag) |
-                                      kAnimationFinishAutoRemoveFlag);
-    }
-    layout->flags = flags;
-    return true;
-}
-
-static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& applied) {
-    if (!applied.owned || !applied.association) return false;
-    if (!g_getFirstActorAnimation || !g_getNextActorAnimation ||
-        !g_setActorAnimationBlend) {
-        static bool loggedMissingFadeApi = false;
-        if (!loggedMissingFadeApi) {
-            WriteLog("WARN: safe actor-animation fade unavailable "
-                     "(first=%p next=%p setBlend=%p); previous editor animation cannot be faded; "
-                     "native associations will not be removed.",
-                     reinterpret_cast<void*>(g_getFirstActorAnimation),
-                     reinterpret_cast<void*>(g_getNextActorAnimation),
-                     reinterpret_cast<void*>(g_setActorAnimationBlend));
-            loggedMissingFadeApi = true;
-        }
-        return false;
-    }
-
-    const std::vector<void*> associations = SnapshotActorAnimationAssociations(clump);
-    if (std::find(associations.begin(), associations.end(), applied.association) ==
-        associations.end()) {
-        // The engine may already have completed and deleted this association.
-        // Never dereference the saved pointer unless it is still linked to this clump.
-        return false;
-    }
-
-    // A manually faded editor-owned association must be marked for removal.
-    // 0x4 is BLEND_AUTO_REMOVE; 0x8 remains FINISH_AUTO_REMOVE for one-shots.
-    ActorAnimationAssociationLayout64 liveAssociation {};
-    if (!SafeReadMemory(&liveAssociation, applied.association, sizeof(liveAssociation)))
-        return false;
-    auto* associationLayout =
-        static_cast<ActorAnimationAssociationLayout64*>(applied.association);
-    associationLayout->flags = static_cast<uint16_t>(
-        liveAssociation.flags | kAnimationBlendAutoRemoveFlag);
-    g_setActorAnimationBlend(applied.association, 0.0f, -4.0f);
-    WriteLog("Faded previous DAMZ actor animation group=%d anim=%d association=%p.",
-             applied.groupId, applied.animationId, applied.association);
-    return true;
-}
-
-// Resolve the stock static association for an IFP animation when one exists.
-// The group-based CAnimManager::BlendAnimation overload consumes metadata that
-// the hierarchy overload cannot infer (partial, facial, and synchronized flags).
-// Keep the raw hierarchy path for streamed/custom blocks without a stock entry.
-static bool ResolveActorAnimationAssociationByName(
-    const char* animationBlockName, const char* animationName, void* expectedHierarchy,
-    int32_t* groupIdOut, int32_t* animationIdOut, uint16_t* associationFlagsOut) {
-    if (groupIdOut) *groupIdOut = -1;
-    if (animationIdOut) *animationIdOut = -1;
-    if (associationFlagsOut) *associationFlagsOut = 0;
-    if (!animationBlockName || !animationBlockName[0] ||
-        !animationName || !animationName[0] || !expectedHierarchy ||
-        !g_getAnimationBlockName || !g_getActorAnimationAssociationByName) {
-        return false;
-    }
-
-    for (int32_t candidateGroup = 0;
-         candidateGroup < kAnimationAssociationGroupCount; ++candidateGroup) {
-        const char* candidateBlockName = g_getAnimationBlockName(candidateGroup);
-        if (!candidateBlockName ||
-            std::strcmp(candidateBlockName, animationBlockName) != 0) {
-            continue;
-        }
-
-        void* staticAssociation =
-            g_getActorAnimationAssociationByName(candidateGroup, animationName);
-        ActorAnimationStaticAssociationLayout64 metadata {};
-        if (!staticAssociation ||
-            !SafeReadMemory(&metadata, staticAssociation, sizeof(metadata))) {
-            continue;
-        }
-
-        const int32_t metadataGroupId = static_cast<int32_t>(metadata.groupId);
-        const int32_t metadataAnimationId = static_cast<int32_t>(metadata.animationId);
-        if (metadataGroupId != candidateGroup ||
-            metadataAnimationId < 0 || metadataAnimationId >= 2500 ||
-            metadata.numBlendNodes == 0 || metadata.numBlendNodes > 256 ||
-            !metadata.blendSequences || metadata.hierarchy != expectedHierarchy) {
-            continue;
-        }
-
-        if (groupIdOut) *groupIdOut = metadataGroupId;
-        if (animationIdOut) *animationIdOut = metadataAnimationId;
-        if (associationFlagsOut) *associationFlagsOut = metadata.flags;
-        return true;
-    }
-    return false;
-}
-
-static void ApplyPendingActorAnimations() {
-    const uint64_t auditFrame = ++g_actorAnimationAuditFrame;
-    struct PendingAnimation {
-        EntityKey key {};
-        void* entity = nullptr;
-        uint64_t revision = 0;
-        std::string library;
-        std::string encoded;
-        bool loop = true;
-        bool removeRequested = false;
-        Vec3 mapPosition {};
-    };
-    std::vector<PendingAnimation> pending;
-    {
-        std::lock_guard<std::mutex> lock(g_stateMutex);
-        pending.reserve(g_state.entities.size());
-        for (const MapEntity& entity : g_state.entities) {
-            if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
-            const bool hasActorAnimation =
-                !entity.anim.dict.empty() && !entity.anim.name.empty();
-            if (!entity.anim.removeRequested && !hasActorAnimation) continue;
-            pending.push_back({entity.key, entity.gameEntity, entity.anim.revision,
-                               entity.anim.dict, entity.anim.name, entity.anim.loop,
-                               entity.anim.removeRequested, entity.pos});
-        }
-    }
-
-    for (const PendingAnimation& item : pending) {
-        const auto live = g_liveEntities.find(item.key);
-        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
-            live->second.type != EntityType::Actor) continue;
-
-        const auto* actorPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
-        if (actorPrefix->rwObject) {
-            // Keep ownership only while the exact association remains linked to
-            // this actor. Never dereference a historical pointer after it is gone.
-            PruneTrackedOwnedActorAnimations(item.entity, actorPrefix->rwObject);
-        }
-
-        if (item.removeRequested) {
-            const auto appliedForRemoval = g_appliedActorAnimations.find(item.key);
-            bool fadedOwnedAnimation = false;
-            if (appliedForRemoval != g_appliedActorAnimations.end() &&
-                appliedForRemoval->second.entity == item.entity) {
-                AppliedActorAnimation removalAnimation = appliedForRemoval->second;
-                removalAnimation.owned = removalAnimation.owned ||
-                    IsTrackedOwnedActorAnimation(item.entity, removalAnimation.association);
-                if (removalAnimation.owned && actorPrefix->rwObject) {
-                    fadedOwnedAnimation = FadeTrackedActorAnimation(
-                        actorPrefix->rwObject, removalAnimation);
-                    if (fadedOwnedAnimation) {
-                        RememberTrackedOwnedActorAnimation(removalAnimation);
-                    }
-                }
-            }
-            if (fadedOwnedAnimation) {
-                g_actorAnimationRemovalLocks[item.key] = {
-                    item.entity, item.mapPosition, NowMs() + 650
-                };
-            } else {
-                g_actorAnimationRemovalLocks.erase(item.key);
-            }
-            if (appliedForRemoval != g_appliedActorAnimations.end() &&
-                appliedForRemoval->second.entity == item.entity) {
-                g_appliedActorAnimations.erase(appliedForRemoval);
-            }
-            g_reportedActorAnimationIssues.erase(item.key);
-
-            {
-                std::lock_guard<std::mutex> lock(g_stateMutex);
-                for (MapEntity& entity : g_state.entities) {
-                    if (!(entity.key == item.key) || entity.gameEntity != item.entity ||
-                        !entity.anim.removeRequested ||
-                        entity.anim.revision != item.revision) continue;
-                    entity.anim.dict.clear();
-                    entity.anim.name.clear();
-                    entity.anim.removeRequested = false;
-                    ++entity.anim.revision;
-                    if (entity.anim.revision == 0) entity.anim.revision = 1;
-                    SetSlotFlag(g_state.dirtySlots, entity.key.ownerSlot, true);
-                    g_state.lastStatus = "Animasi dihapus. Rotasi aktor siap diatur.";
-                    break;
-                }
-            }
-            WriteLog("Actor animation removal processed faded=%d (S%d:#%llu).",
-                     fadedOwnedAnimation ? 1 : 0, item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-            continue;
-        }
-
-        const bool legacyStockKey = item.library == "stock";
-        if ((!legacyStockKey &&
-             (!g_getActorAnimationHierarchy || !g_blendActorAnimation ||
-              !g_getAnimationBlockName || !g_getActorAnimationAssociationByName)) ||
-            (legacyStockKey && !g_blendActorAnimation && !g_addActorAnimation)) {
-            static bool loggedMissingAnimationApi = false;
-            if (!loggedMissingAnimationApi) {
-                WriteLog("WARN: safe actor animation APIs unavailable (GetAnimation=%p BlendGroup=%p GetAssociationByName=%p AddAnimation=%p).",
-                         reinterpret_cast<void*>(g_getActorAnimationHierarchy),
-                         reinterpret_cast<void*>(g_blendActorAnimation),
-                         reinterpret_cast<void*>(g_getActorAnimationAssociationByName),
-                         reinterpret_cast<void*>(g_addActorAnimation));
-                loggedMissingAnimationApi = true;
-            }
-            continue;
-        }
-
-        g_actorAnimationRemovalLocks.erase(item.key);
-        const auto applied = g_appliedActorAnimations.find(item.key);
-        bool hasPreviousApplied = applied != g_appliedActorAnimations.end() &&
-                                  applied->second.entity == item.entity;
-        AppliedActorAnimation previousApplied =
-            hasPreviousApplied ? applied->second : AppliedActorAnimation{};
-        bool wasAlreadyApplied = hasPreviousApplied &&
-                                 previousApplied.revision == item.revision;
-        const auto reported = g_reportedActorAnimationIssues.find(item.key);
-        const bool issueAlreadyReported = reported != g_reportedActorAnimationIssues.end() &&
-                                            reported->second.entity == item.entity &&
-                                            reported->second.revision == item.revision;
-
-        // One-shots are never restarted. A looping clip is also left alone while
-        // its association remains linked; only restore it if GTA has removed it.
-        // Sample the live association first so runtime logs prove whether the
-        // clip is advancing, completing, fading, or remaining stuck.
-        if (wasAlreadyApplied) {
-            const auto* currentEntity = static_cast<const EntityPrefixLayout*>(item.entity);
-            bool associationStillLinked = false;
-            if (currentEntity->rwObject &&
-                g_getFirstActorAnimation && g_getNextActorAnimation) {
-                const std::vector<void*> activeAssociations =
-                    SnapshotActorAnimationAssociations(currentEntity->rwObject);
-                associationStillLinked = previousApplied.association &&
-                    std::find(activeAssociations.begin(), activeAssociations.end(),
-                              previousApplied.association) != activeAssociations.end();
-
-                if (associationStillLinked &&
-                    IsReadableRange(previousApplied.association,
-                                    sizeof(ActorAnimationAssociationLayout64))) {
-                    ActorAnimationAssociationLayout64 playback {};
-                    if (SafeReadMemory(&playback, previousApplied.association,
-                                       sizeof(playback))) {
-                        if (!previousApplied.playbackSampleInitialized) {
-                            previousApplied.playbackSampleInitialized = true;
-                            previousApplied.lastCurrentTime = playback.currentTime;
-                            previousApplied.lastProgressFrame = auditFrame;
-                            previousApplied.lastAuditFrame = auditFrame;
-                            WriteLog("ACTOR_ANIM_PLAYBACK started assoc=%p time=%.4f blend=%.4f "
-                                     "blendDelta=%.4f speed=%.4f flags=0x%x loop=%d (S%d:#%llu).",
-                                     previousApplied.association, playback.currentTime,
-                                     playback.blendAmount, playback.blendDelta, playback.speed,
-                                     static_cast<unsigned>(playback.flags), item.loop ? 1 : 0,
-                                     item.key.ownerSlot,
-                                     static_cast<unsigned long long>(item.key.uid));
-                        } else if (auditFrame - previousApplied.lastAuditFrame >= 15) {
-                            if (std::isfinite(playback.currentTime) &&
-                                std::fabs(playback.currentTime -
-                                          previousApplied.lastCurrentTime) > 0.0005f) {
-                                previousApplied.lastProgressFrame = auditFrame;
-                                previousApplied.playbackStallLogged = false;
-                            }
-                            previousApplied.lastCurrentTime = playback.currentTime;
-                            previousApplied.lastAuditFrame = auditFrame;
-
-                            float hierarchyTotalTime = -1.0f;
-                            ActorAnimationHierarchyLayout64 hierarchyLayout {};
-                            if (previousApplied.hierarchy &&
-                                IsReadableRange(previousApplied.hierarchy,
-                                                sizeof(ActorAnimationHierarchyLayout64)) &&
-                                SafeReadMemory(&hierarchyLayout, previousApplied.hierarchy,
-                                               sizeof(hierarchyLayout))) {
-                                hierarchyTotalTime = hierarchyLayout.totalTime;
-                            }
-
-                            if (!item.loop && hierarchyTotalTime > 0.0f &&
-                                playback.currentTime >= hierarchyTotalTime - 0.05f &&
-                                !previousApplied.playbackFinishedLogged) {
-                                previousApplied.playbackFinishedLogged = true;
-                                WriteLog("ACTOR_ANIM_PLAYBACK finished assoc=%p time=%.4f total=%.4f "
-                                         "blend=%.4f flags=0x%x (S%d:#%llu).",
-                                         previousApplied.association, playback.currentTime,
-                                         hierarchyTotalTime, playback.blendAmount,
-                                         static_cast<unsigned>(playback.flags), item.key.ownerSlot,
-                                         static_cast<unsigned long long>(item.key.uid));
-                            } else if (playback.blendAmount <= 0.001f &&
-                                       !previousApplied.playbackFadeLogged) {
-                                previousApplied.playbackFadeLogged = true;
-                                WriteLog("ACTOR_ANIM_PLAYBACK zero-blend assoc=%p time=%.4f "
-                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x "
-                                         "(S%d:#%llu).",
-                                         previousApplied.association, playback.currentTime,
-                                         playback.blendAmount, playback.blendDelta, playback.speed,
-                                         static_cast<unsigned>(playback.flags), item.key.ownerSlot,
-                                         static_cast<unsigned long long>(item.key.uid));
-                            } else if (item.loop &&
-                                       auditFrame - previousApplied.lastProgressFrame >= 90 &&
-                                       !previousApplied.playbackStallLogged) {
-                                previousApplied.playbackStallLogged = true;
-                                WriteLog("ACTOR_ANIM_PLAYBACK stalled assoc=%p time=%.4f "
-                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x "
-                                         "lastProgressFrame=%llu frame=%llu (S%d:#%llu).",
-                                         previousApplied.association, playback.currentTime,
-                                         playback.blendAmount, playback.blendDelta, playback.speed,
-                                         static_cast<unsigned>(playback.flags),
-                                         static_cast<unsigned long long>(previousApplied.lastProgressFrame),
-                                         static_cast<unsigned long long>(auditFrame),
-                                         item.key.ownerSlot,
-                                         static_cast<unsigned long long>(item.key.uid));
-                            } else if (auditFrame % 120 == 0) {
-                                WriteLog("ACTOR_ANIM_PLAYBACK tick assoc=%p time=%.4f total=%.4f "
-                                         "blend=%.4f blendDelta=%.4f speed=%.4f flags=0x%x loop=%d "
-                                         "(S%d:#%llu).",
-                                         previousApplied.association, playback.currentTime,
-                                         hierarchyTotalTime, playback.blendAmount,
-                                         playback.blendDelta, playback.speed,
-                                         static_cast<unsigned>(playback.flags), item.loop ? 1 : 0,
-                                         item.key.ownerSlot,
-                                         static_cast<unsigned long long>(item.key.uid));
-                            }
-                        }
-                    }
-                }
-            }
-            g_appliedActorAnimations[item.key] = previousApplied;
-
-            if (!item.loop) continue;
-            if (associationStillLinked) continue;
-            g_appliedActorAnimations.erase(item.key);
-            hasPreviousApplied = false;
-            wasAlreadyApplied = false;
-        }
-
-        int32_t groupId = -1;
-        int32_t animationId = -1;
-        std::string animationBlockStorage;
-        if (legacyStockKey) {
-            // This legacy preset previously made preview actors enter a skinned-frame
-            // crash path on the tested Android build. Keep reading other old keys,
-            // but refuse this known unstable clip even when it is present in a saved map.
-            if (item.encoded == "0:153") {
-                if (!issueAlreadyReported) {
-                    WriteLog("WARN: rejected legacy actor animation key 0:153 (known unstable clip) (S%d:#%llu).",
-                             item.key.ownerSlot,
-                             static_cast<unsigned long long>(item.key.uid));
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                }
-                continue;
-            }
-            if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
-                groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 2500) {
-                if (!issueAlreadyReported) {
-                    WriteLog("WARN: invalid legacy stock actor animation key '%s' for (S%d:#%llu).",
-                             item.encoded.c_str(), item.key.ownerSlot,
-                             static_cast<unsigned long long>(item.key.uid));
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                }
-                continue;
-            }
-        } else {
-            const auto isToken = [](const std::string& value, size_t maxLength) {
-                if (value.empty() || value.size() > maxLength) return false;
-                for (unsigned char ch : value) {
-                    const bool alpha = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
-                    const bool digit = ch >= '0' && ch <= '9';
-                    if (!alpha && !digit && ch != '_') return false;
-                }
-                return true;
-            };
-            if (!isToken(item.library, 15) || !isToken(item.encoded, 31)) {
-                if (!issueAlreadyReported) {
-                    WriteLog("WARN: invalid actor animation library/name pair library='%s' name='%s' (S%d:#%llu).",
-                             item.library.c_str(), item.encoded.c_str(), item.key.ownerSlot,
-                             static_cast<unsigned long long>(item.key.uid));
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                }
-                continue;
-            }
-            animationBlockStorage = item.library;
-        }
-
-        // Legacy maps store groupId:globalAnimationId. Curated presets resolve
-        // the hierarchy and matching native static association so GTA retains
-        // partial, facial, synchronized, and movement metadata.
-        if (!g_getAnimationBlockIndex || !g_getAnimationBlock ||
-            (legacyStockKey && !g_getAnimationBlockName) ||
-            (!legacyStockKey &&
-             (!g_getActorAnimationHierarchy || !g_blendActorAnimation ||
-              !g_getAnimationBlockName || !g_getActorAnimationAssociationByName))) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager safe animation APIs unavailable "
-                         "(GetAnimBlockIndex=%p GetAnimBlock=%p GetAnimation=%p BlendGroup=%p GetAssociationByName=%p).",
-                         reinterpret_cast<void*>(g_getAnimationBlockIndex),
-                         reinterpret_cast<void*>(g_getAnimationBlock),
-                         reinterpret_cast<void*>(g_blendActorAnimation),
-                         reinterpret_cast<void*>(g_getActorAnimationAssociationByName));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-        if (legacyStockKey) {
-            const char* resolvedBlockName = g_getAnimationBlockName(groupId);
-            if (!resolvedBlockName || !resolvedBlockName[0]) {
-                if (!issueAlreadyReported) {
-                    WriteLog("WARN: CAnimManager::GetAnimBlockName returned an empty name for legacy group=%d (S%d:#%llu).",
-                             groupId, item.key.ownerSlot,
-                             static_cast<unsigned long long>(item.key.uid));
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                }
-                continue;
-            }
-            animationBlockStorage = resolvedBlockName;
-        }
-        const char* animationBlockName = animationBlockStorage.c_str();
-        const int32_t animationBlockIndex = g_getAnimationBlockIndex(animationBlockName);
-        if (animationBlockIndex < 0 || animationBlockIndex >= kIfpModelBlockCount) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: invalid animation block index=%d for group=%d blockName=%s (S%d:#%llu).",
-                         animationBlockIndex, groupId, animationBlockName, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-        const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;
-        // ped.ifp is loaded directly by CAnimManager::LoadAnimFiles().
-        // For streamed IFPs, use GTA's own CAnimBlock::m_loaded and
-        // CStreaming::IsObjectInCdImage APIs. The latter is important on
-        // adjusted builds where ms_pArrayBase can differ from the static
-        // ms_aInfoForModel symbol; reading cdSize through the wrong mirror
-        // rejects every non-ped animation before the engine can stream it.
-        const bool isBuiltInPedBlock = std::strcmp(animationBlockName, "ped") == 0;
-        bool animationBlockLoaded = isBuiltInPedBlock;
-        bool animationBlockStateKnown = isBuiltInPedBlock;
-        ActorAnimationBlockLayout64 blockLayout {};
-        void* animationBlock = g_getAnimationBlock(animationBlockName);
-        if (animationBlock &&
-            IsReadableRange(animationBlock, sizeof(ActorAnimationBlockLayout64)) &&
-            SafeReadMemory(&blockLayout, animationBlock, sizeof(blockLayout))) {
-            if (!isBuiltInPedBlock) {
-                animationBlockLoaded = blockLayout.loaded != 0;
-                animationBlockStateKnown = true;
-            }
-        }
-
-        const StreamingInfoLayout* rawAnimationInfo = nullptr;
-        if (!isBuiltInPedBlock && !g_streamingInfoArray) RefreshStreamingInfoPointer();
-        if (!isBuiltInPedBlock && g_streamingInfoArray) {
-            const StreamingInfoLayout* candidate = &g_streamingInfoArray[animationModelId];
-            if (IsReadableRange(candidate, sizeof(StreamingInfoLayout)))
-                rawAnimationInfo = candidate;
-        }
-
-        if (!animationBlock) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager::GetAnimationBlock returned null for library=%s index=%d (S%d:#%llu).",
-                         animationBlockName, animationBlockIndex, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-
-        if (isBuiltInPedBlock) {
-            static bool loggedBuiltInPedBlock = false;
-            if (!loggedBuiltInPedBlock) {
-                WriteLog("ACTOR_ANIM_BLOCK built-in blockName=ped block=%d; using CAnimManager-loaded base ped.ifp.",
-                         animationBlockIndex);
-                loggedBuiltInPedBlock = true;
-            }
-        } else if (!animationBlockLoaded) {
-            // Mirror CAnimManager::StreamAnimBlock: request the IFP model even
-            // when IsObjectInCdImage/raw CStreamingInfo report no archive entry.
-            // Those metadata mirrors are diagnostic only on this Android build;
-            // using them as a hard gate leaves non-ped blocks permanently unloaded.
-            const bool archiveReported = g_isObjectInCdImage
-                ? g_isObjectInCdImage(animationModelId)
-                : (rawAnimationInfo && rawAnimationInfo->cdSize != 0);
-            if (g_requestModel) {
-                const auto requestLog = g_requestedActorAnimationBlocks.find(animationBlockIndex);
-                const bool firstRequest = requestLog == g_requestedActorAnimationBlocks.end();
-                const bool reportRequest = firstRequest ||
-                    auditFrame - requestLog->second >= 120;
-                g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
-                if (reportRequest) {
-                    g_requestedActorAnimationBlocks[animationBlockIndex] = auditFrame;
-                    WriteLog("ACTOR_ANIM_BLOCK request-submitted group=%d blockName=%s block=%d model=%d "
-                             "loaded=%d stateKnown=%d archiveReported=%d rawStatus=%d rawCdSize=%u "
-                             "flags=0x%x frame=%llu.",
-                             groupId, animationBlockName, animationBlockIndex, animationModelId,
-                             static_cast<int>(animationBlockLoaded),
-                             static_cast<int>(animationBlockStateKnown),
-                             static_cast<int>(archiveReported),
-                             rawAnimationInfo ? static_cast<int>(rawAnimationInfo->status) : -1,
-                             rawAnimationInfo ? rawAnimationInfo->cdSize : 0u,
-                             kAnimationStreamingRequestFlags,
-                             static_cast<unsigned long long>(auditFrame));
-                }
-            } else if (!issueAlreadyReported) {
-                WriteLog("WARN: actor animation streaming API unavailable; cannot request IFP "
-                         "group=%d blockName=%s block=%d model=%d (S%d:#%llu).",
-                         groupId, animationBlockName, animationBlockIndex, animationModelId,
-                         item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            // CGame::Process runs streaming work on the next tick. Wait until
-            // CAnimBlock::loaded is set before resolving a hierarchy by name.
-            continue;
-        } else if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
-            WriteLog("ACTOR_ANIM_BLOCK ready group=%d blockName=%s block=%d model=%d loaded=%d refs=%d.",
-                     groupId, animationBlockName, animationBlockIndex, animationModelId,
-                     static_cast<int>(blockLayout.loaded), static_cast<int>(blockLayout.numRefs));
-        }
-
-        if (!HoldActorAnimationBlock(item.entity, animationBlockIndex)) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: could not retain IFP block=%d for actor=%p; animation not applied (S%d:#%llu).",
-                         animationBlockIndex, item.entity, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-
-        const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
-        if (!entityPrefix->rwObject) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: actor animation skipped; RpClump is null (entity=%p S%d:#%llu).",
-                         item.entity, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-
-        int32_t clumpFrameCount = -1;
-        int clumpFailureStage = 0;
-        if (!IsActorAnimationClumpReady(entityPrefix->rwObject,
-                                         &clumpFrameCount, &clumpFailureStage)) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: actor animation blocked; RpAnimBlend clump is not ready "
-                         "(clump=%p stage=%d group=%d anim=%d S%d:#%llu).",
-                         entityPrefix->rwObject, clumpFailureStage, groupId, animationId,
-                         item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
-
-        void* animationHierarchy = nullptr;
-        if (!legacyStockKey) {
-            WriteLog("ACTOR_ANIM_HIERARCHY before-name-query library=%s block=%p blockIndex=%d name=%s actor=%p clump=%p (S%d:#%llu).",
-                     animationBlockName, animationBlock, animationBlockIndex,
-                     item.encoded.c_str(), item.entity, entityPrefix->rwObject,
-                     item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-            animationHierarchy =
-                g_getActorAnimationHierarchy(item.encoded.c_str(), animationBlock);
-            WriteLog("ACTOR_ANIM_HIERARCHY after-name-query library=%s name=%s hierarchy=%p.",
-                     animationBlockName, item.encoded.c_str(), animationHierarchy);
-
-            ActorAnimationHierarchyLayout64 hierarchyLayout {};
-            if (!animationHierarchy ||
-                !IsReadableRange(animationHierarchy, sizeof(ActorAnimationHierarchyLayout64)) ||
-                !SafeReadMemory(&hierarchyLayout, animationHierarchy, sizeof(hierarchyLayout)) ||
-                !hierarchyLayout.sequences ||
-                hierarchyLayout.sequenceCount == 0 ||
-                hierarchyLayout.sequenceCount > 256 ||
-                hierarchyLayout.animationBlockId != animationBlockIndex) {
-                if (!issueAlreadyReported) {
-                    WriteLog("WARN: animation name not found or hierarchy invalid library=%s name=%s hierarchy=%p sequences=%u blockId=%d expectedBlock=%d (S%d:#%llu).",
-                             animationBlockName, item.encoded.c_str(), animationHierarchy,
-                             static_cast<unsigned>(hierarchyLayout.sequenceCount),
-                             hierarchyLayout.animationBlockId, animationBlockIndex,
-                             item.key.ownerSlot,
-                             static_cast<unsigned long long>(item.key.uid));
-                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-                }
-                continue;
-            }
-        }
-
-        bool hasStaticAssociationMetadata = false;
-        uint16_t staticAssociationFlags = 0;
-        if (!legacyStockKey) {
-            hasStaticAssociationMetadata = ResolveActorAnimationAssociationByName(
-                animationBlockName, item.encoded.c_str(), animationHierarchy,
-                &groupId, &animationId, &staticAssociationFlags);
-            if (hasStaticAssociationMetadata) {
-                WriteLog("ACTOR_ANIM_METADATA matched block=%s name=%s group=%d anim=%d "
-                         "staticFlags=0x%x; using native GTA blend.",
-                         animationBlockName, item.encoded.c_str(), groupId, animationId,
-                         static_cast<unsigned>(staticAssociationFlags));
-            } else if (!issueAlreadyReported) {
-                WriteLog("WARN: actor animation rejected safely: no valid native static association "
-                         "for library=%s name=%s hierarchy=%p; raw hierarchy playback is disabled "
-                         "(S%d:#%llu).",
-                         animationBlockName, item.encoded.c_str(), animationHierarchy,
-                         item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            if (!hasStaticAssociationMetadata) continue;
-        }
-
-        // Let GTA's group-based BlendAnimation own transitions between clips.
-        // It understands the native partial, facial, synchronized, and movement flags.
-
-        const std::vector<void*> associationsBefore =
-            SnapshotActorAnimationAssociations(entityPrefix->rwObject);
-        void* association = nullptr;
-        const char* animationApi = "none";
-        if (!legacyStockKey) {
-            WriteLog("ACTOR_ANIM_APPLY before-native-group-blend library=%s name=%s group=%d anim=%d "
-                     "staticFlags=0x%x clump=%p (S%d:#%llu).",
-                     animationBlockName, item.encoded.c_str(), groupId, animationId,
-                     static_cast<unsigned>(staticAssociationFlags), entityPrefix->rwObject,
-                     item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
-            association = g_blendActorAnimation(
-                entityPrefix->rwObject, groupId, animationId, 4.0f);
-            WriteLog("ACTOR_ANIM_APPLY after-native-group-blend library=%s name=%s association=%p.",
-                     animationBlockName, item.encoded.c_str(), association);
-            animationApi = "BlendAnimation(group metadata)";
-        } else if (legacyStockKey && g_blendActorAnimation) {
-            WriteLog("ACTOR_ANIM_APPLY before-group-blend group=%d anim=%d clump=%p loop=%d (S%d:#%llu).",
-                     groupId, animationId, entityPrefix->rwObject, item.loop ? 1 : 0,
-                     item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
-            association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
-            WriteLog("ACTOR_ANIM_APPLY after-group-blend group=%d anim=%d association=%p.",
-                     groupId, animationId, association);
-            animationApi = "BlendAnimation(group)";
-        } else if (legacyStockKey && !wasAlreadyApplied && g_addActorAnimation) {
-            association = g_addActorAnimation(entityPrefix->rwObject, groupId, animationId);
-            animationApi = "AddAnimation fallback";
-        }
-
-        if (association) {
-            const bool loopFlagSet = SetActorAnimationLoopFlag(association, item.loop);
-            if (!loopFlagSet) {
-                WriteLog("WARN: could not set actor animation loop flag group=%d anim=%d (S%d:#%llu).",
-                         groupId, animationId, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-            }
-            const bool associationExistedBefore =
-                std::find(associationsBefore.begin(), associationsBefore.end(), association) !=
-                associationsBefore.end();
-            const bool wasPreviouslyOwned =
-                (hasPreviousApplied && previousApplied.association == association &&
-                 previousApplied.owned) ||
-                IsTrackedOwnedActorAnimation(item.entity, association);
-            const bool usedBlendAnimation = g_blendActorAnimation != nullptr;
-            const bool owned = (usedBlendAnimation && !associationExistedBefore) ||
-                               wasPreviouslyOwned ||
-                               (!usedBlendAnimation && legacyStockKey && g_addActorAnimation);
-            const AppliedActorAnimation appliedAnimation {
-                item.entity, item.revision, association, groupId, animationId,
-                animationHierarchy, owned
-            };
-            g_appliedActorAnimations[item.key] = appliedAnimation;
-            if (owned) RememberTrackedOwnedActorAnimation(appliedAnimation);
-            g_reportedActorAnimationIssues.erase(item.key);
-            if (!wasAlreadyApplied) {
-                WriteLog("Applied actor animation via %s group=%d anim=%d loop=%d loopFlag=%d owned=%d "
-                         "(S%d:#%llu association=%p).",
-                         animationApi, groupId, animationId, item.loop ? 1 : 0,
-                         loopFlagSet ? 1 : 0, owned ? 1 : 0,
-                         item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid),
-                         association);
-            }
-        } else if (!issueAlreadyReported && !(wasAlreadyApplied && !g_blendActorAnimation)) {
-            WriteLog("WARN: actor animation unavailable via %s library=%s name=%s group=%d anim=%d loop=%d (S%d:#%llu).",
-                     animationApi, animationBlockName, item.encoded.c_str(), groupId, animationId,
-                     item.loop ? 1 : 0, item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-            g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-        }
-    }
-}
-
-static void ApplyPendingActorRotations() {
-    if (!g_setPlaceableOrientation && !g_matrixSetRotate) {
-        static bool loggedMissingOrientationApi = false;
-        if (!loggedMissingOrientationApi) {
-            WriteLog("WARN: actor orientation APIs unavailable (SetOrientation=%p SetRotate=%p).",
-                     reinterpret_cast<void*>(g_setPlaceableOrientation),
-                     reinterpret_cast<void*>(g_matrixSetRotate));
-            loggedMissingOrientationApi = true;
-        }
-        return;
-    }
-
-    struct PendingRotation {
-        EntityKey key {};
-        void* entity = nullptr;
-        Vec3 rotation {};
-        Vec3 placement {};
-        bool keepAtMapPlacement = false;
-    };
-    std::vector<PendingRotation> pending;
-    {
-        std::lock_guard<std::mutex> lock(g_stateMutex);
-        pending.reserve(g_state.entities.size());
-        for (const MapEntity& entity : g_state.entities) {
-            if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
-            const bool hasRotation = std::fabs(entity.rot.x) >= 0.001f ||
-                                     std::fabs(entity.rot.y) >= 0.001f ||
-                                     std::fabs(entity.rot.z) >= 0.001f;
-            const auto applied = g_appliedActorRotations.find(entity.key);
-            const bool wasControlled = applied != g_appliedActorRotations.end() &&
-                                       applied->second.entity == entity.gameEntity;
-            if (!hasRotation && !wasControlled) continue;
-            pending.push_back({entity.key, entity.gameEntity, entity.rot,
-                               entity.pos, false});
-        }
-    }
-
-    for (const PendingRotation& item : pending) {
-        const auto live = g_liveEntities.find(item.key);
-        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
-            live->second.type != EntityType::Actor) continue;
-
-        // Static actors only need their orientation changed on demand. While an
-        // editor animation is selected, however, restore the saved map placement
-        // after GTA processes the animation so root motion cannot move the preview.
-        const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);
-        const bool unchangedRotation =
-            lastAppliedRotation != g_appliedActorRotations.end() &&
-            lastAppliedRotation->second.entity == item.entity &&
-            std::fabs(lastAppliedRotation->second.rotation.x - item.rotation.x) < 0.001f &&
-            std::fabs(lastAppliedRotation->second.rotation.y - item.rotation.y) < 0.001f &&
-            std::fabs(lastAppliedRotation->second.rotation.z - item.rotation.z) < 0.001f;
-        auto* placeable = static_cast<PlaceableLayout*>(item.entity);
-        if (unchangedRotation) {
-            // GTA can change the ped root transform while an animation is active.
-            // Keep the mapping position fixed for animated previews/removal fades,
-            // but always reassert the editor-owned orientation after CGame::Process.
-            // Static actors continue to follow the live RenderWare frame position.
-            const float rx = item.rotation.x * kDegToRad;
-            const float ry = item.rotation.y * kDegToRad;
-            const float rz = item.rotation.z * kDegToRad;
-            Vec3 reassertFramePosition {};
-            const bool hasReassertFramePosition =
-                TryGetEntityRwFramePosition(item.entity, &reassertFramePosition);
-            const Vec3 reassertPosition = item.keepAtMapPlacement
-                ? item.placement
-                : (hasReassertFramePosition
-                    ? reassertFramePosition : GetEntityPosition(item.entity));
-
-            const bool yawOnlyReassertion = !placeable->matrix &&
-                std::fabs(item.rotation.x) < 0.001f &&
-                std::fabs(item.rotation.y) < 0.001f;
-            if (yawOnlyReassertion) {
-                placeable->transform.heading = item.rotation.z * kDegToRad;
-            } else if (g_setPlaceableOrientation != nullptr) {
-                g_setPlaceableOrientation(item.entity, rx, ry, rz);
-            } else if (placeable->matrix && g_matrixSetRotate) {
-                // CMatrix::SetRotate resets translation, so restore it below.
-                g_matrixSetRotate(placeable->matrix, rx, ry, rz);
-            } else {
-                placeable->transform.heading = item.rotation.z * kDegToRad;
-            }
-
-            placeable = static_cast<PlaceableLayout*>(item.entity);
-            if (placeable->matrix) {
-                placeable->matrix->tx = reassertPosition.x;
-                placeable->matrix->ty = reassertPosition.y;
-                placeable->matrix->tz = reassertPosition.z;
-            } else {
-                placeable->transform.x = reassertPosition.x;
-                placeable->transform.y = reassertPosition.y;
-                placeable->transform.z = reassertPosition.z;
-            }
-            SyncEntityRwMatrix(item.entity);
-            if (g_updateRwFrame) g_updateRwFrame(item.entity);
-            continue;
-        }
-        const bool hadFullMatrix = placeable->matrix != nullptr;
-        // Left/right rotation changes yaw only. Keep the ped on its existing
-        // CSimpleTransform path instead of allocating a new CMatrix on the first
-        // click; matrix promotion is reserved for pitch/roll edits.
-        const bool yawOnlySimpleTransform = !placeable->matrix &&
-            std::fabs(item.rotation.x) < 0.001f &&
-            std::fabs(item.rotation.y) < 0.001f;
-        // Pitch/roll needs a full matrix. Animated actors use their saved mapping
-        // position; static actors preserve their current world placement.
-        if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix) {
-            const Vec3 simplePosition {
-                placeable->transform.x, placeable->transform.y, placeable->transform.z
-            };
-            Vec3 framePosition {};
-            const bool hasFramePosition =
-                TryGetEntityRwFramePosition(item.entity, &framePosition);
-            const Vec3 placementPosition = item.keepAtMapPlacement
-                ? item.placement
-                : (hasFramePosition ? framePosition : simplePosition);
-            g_allocatePlaceableMatrix(item.entity);
-            placeable = static_cast<PlaceableLayout*>(item.entity);
-            if (placeable->matrix) {
-                placeable->matrix->tx = placementPosition.x;
-                placeable->matrix->ty = placementPosition.y;
-                placeable->matrix->tz = placementPosition.z;
-                WriteLog("ACTOR_ROTATION matrix allocated; placement source=%s simple=(%.2f,%.2f,%.2f) frame=(%.2f,%.2f,%.2f) applied=(%.2f,%.2f,%.2f) (S%d:#%llu).",
-                         item.keepAtMapPlacement ? "map placement"
-                             : (hasFramePosition ? "RenderWare frame" : "simple transform"),
-                         simplePosition.x, simplePosition.y, simplePosition.z,
-                         framePosition.x, framePosition.y, framePosition.z,
-                         placementPosition.x, placementPosition.y, placementPosition.z,
-                         item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-            } else {
-                WriteLog("WARN: actor AllocateMatrix left matrix null (S%d:#%llu).",
-                         item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-            }
-        }
-
-        // Animated previews are anchored to MapEntity::pos by design. For actors
-        // without an editor animation, retain the previous live-frame position path.
-        Vec3 liveFramePosition {};
-        const bool hasLiveFramePosition =
-            TryGetEntityRwFramePosition(item.entity, &liveFramePosition);
-        const Vec3 positionBeforeOrientation = item.keepAtMapPlacement
-            ? item.placement
-            : (hasLiveFramePosition ? liveFramePosition : GetEntityPosition(item.entity));
-        const char* positionSource = item.keepAtMapPlacement
-            ? "map placement"
-            : (hasLiveFramePosition ? "RenderWare root frame" : "CPlaceable fallback");
-        const float rx = item.rotation.x * kDegToRad;
-        const float ry = item.rotation.y * kDegToRad;
-        const float rz = item.rotation.z * kDegToRad;
-        const char* orientationApi = yawOnlySimpleTransform
-            ? "CSimpleTransform::heading"
-            : (g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate");
-        if (yawOnlySimpleTransform) {
-            // This is the normal Putar Kiri/Kanan path. Updating heading directly
-            // avoids the one-time AllocateMatrix transition that displaced the ped.
-            placeable->transform.heading = rz;
-        } else if (g_setPlaceableOrientation) {
-            g_setPlaceableOrientation(item.entity, rx, ry, rz);
-        } else if (placeable->matrix && g_matrixSetRotate) {
-            // CMatrix::SetRotate resets its translation to (0,0,0).
-            g_matrixSetRotate(placeable->matrix, rx, ry, rz);
-        } else {
-            // Heading-only fallback is valid only while CPlaceable has no full matrix.
-            // Once a matrix exists, keep its orientation as the sole source of truth.
-            placeable->transform.heading = rz;
-        }
-
-        const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);
-        const Vec3 positionCorrection {
-            positionBeforeOrientation.x - positionAfterOrientation.x,
-            positionBeforeOrientation.y - positionAfterOrientation.y,
-            positionBeforeOrientation.z - positionAfterOrientation.z
-        };
-        if (placeable->matrix) {
-            placeable->matrix->tx = positionBeforeOrientation.x;
-            placeable->matrix->ty = positionBeforeOrientation.y;
-            placeable->matrix->tz = positionBeforeOrientation.z;
-        } else {
-            placeable->transform.x = positionBeforeOrientation.x;
-            placeable->transform.y = positionBeforeOrientation.y;
-            placeable->transform.z = positionBeforeOrientation.z;
-        }
-        if (std::fabs(positionCorrection.x) >= 0.001f ||
-            std::fabs(positionCorrection.y) >= 0.001f ||
-            std::fabs(positionCorrection.z) >= 0.001f) {
-            WriteLog("ACTOR_ROTATION restored position after orientation API delta=(%.3f,%.3f,%.3f) (S%d:#%llu).",
-                     positionCorrection.x, positionCorrection.y, positionCorrection.z,
-                     item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-        }
-        // CEntity::UpdateRwMatrix is inline on Android 2.10. Copy CMatrix into
-        // the clump parent frame explicitly before updating attached frame objects.
-        const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);
-        if (g_updateRwFrame) g_updateRwFrame(item.entity);
-
-        const auto previous = g_appliedActorRotations.find(item.key);
-        const bool changed = previous == g_appliedActorRotations.end() ||
-            previous->second.entity != item.entity ||
-            std::fabs(previous->second.rotation.x - item.rotation.x) >= 0.001f ||
-            std::fabs(previous->second.rotation.y - item.rotation.y) >= 0.001f ||
-            std::fabs(previous->second.rotation.z - item.rotation.z) >= 0.001f;
-        const bool hasRotation = std::fabs(item.rotation.x) >= 0.001f ||
-                                 std::fabs(item.rotation.y) >= 0.001f ||
-                                 std::fabs(item.rotation.z) >= 0.001f;
-        if (hasRotation) {
-            g_appliedActorRotations[item.key] = {item.entity, item.rotation};
-        } else {
-            // A one-time zero orientation is enough; then let ped AI resume its
-            // normal heading instead of pinning the actor at zero forever.
-            g_appliedActorRotations.erase(item.key);
-        }
-        if (changed) {
-            const Vec3 appliedPosition = GetEntityPosition(item.entity);
-            const MatrixLayout* appliedMatrix = placeable->matrix;
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d yawOnlySimple=%d api=%s posSource=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
-                     item.rotation.x, item.rotation.y, item.rotation.z,
-                     static_cast<void*>(placeable->matrix),
-                     (!hadFullMatrix && placeable->matrix) ? 1 : 0,
-                     yawOnlySimpleTransform ? 1 : 0,
-                     orientationApi,
-                     positionSource,
-                     rwMatrixSync ? 1 : 0,
-                     positionCorrection.x, positionCorrection.y, positionCorrection.z,
-                     appliedMatrix ? appliedMatrix->xy : 0.0f,
-                     appliedMatrix ? appliedMatrix->yy : 1.0f,
-                     appliedMatrix ? appliedMatrix->zy : 0.0f,
-                     appliedPosition.x, appliedPosition.y, appliedPosition.z,
-                     item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
-        }
-    }
-}
-
-static void HookedPedRender(void* ped) {
-    const auto trace = g_actorRenderTrace.find(ped);
-    if (trace != g_actorRenderTrace.end() && (trace->second & 0x01u) == 0) {
-        trace->second |= 0x01u;
-        const auto* prefix = static_cast<const EntityPrefixLayout*>(ped);
-        const Vec3 pos = GetEntityPosition(ped);
-        WriteLog("ACTOR_RENDER CPed::Render entered ptr=%p model=%d visible=%d rwObject=%p pos=(%.2f,%.2f,%.2f).",
-                 ped, static_cast<int>(prefix->modelIndex),
-                 (prefix->flags & kEntityVisibleMask) ? 1 : 0,
-                 prefix->rwObject, pos.x, pos.y, pos.z);
-    }
-    if (g_origPedRender) reinterpret_cast<RenderEntityFn>(g_origPedRender)(ped);
-}
-
-static void HookedEntityRender(void* entity) {
-    const auto trace = g_actorRenderTrace.find(entity);
-    if (trace != g_actorRenderTrace.end() && (trace->second & 0x02u) == 0) {
-        trace->second |= 0x02u;
-        const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
-        const int rwType = prefix->rwObject
-            ? static_cast<int>(*static_cast<const uint8_t*>(prefix->rwObject)) : -1;
-        const Vec3 pos = GetEntityPosition(entity);
-        WriteLog("ACTOR_RENDER CEntity::Render reached ptr=%p model=%d rwObject=%p rwType=%d flags=0x%llx pos=(%.2f,%.2f,%.2f).",
-                 entity, static_cast<int>(prefix->modelIndex), prefix->rwObject,
-                 rwType, static_cast<unsigned long long>(prefix->flags),
-                 pos.x, pos.y, pos.z);
-    }
-    if (g_origEntityRender) reinterpret_cast<RenderEntityFn>(g_origEntityRender)(entity);
-}
-
-static void AuditLiveActors() {
-    const uint64_t frame = ++g_actorAuditFrame;
-    if (frame != 1 && frame != 60 && frame != 180 && frame != 600) return;
-
-    for (const auto& [ped, renderTrace] : g_actorRenderTrace) {
-        if (!ped) continue;
-        const int poolValid = g_isPedPointerValid
-            ? (g_isPedPointerValid(ped) ? 1 : 0) : -1;
-        if (poolValid != 1) {
-            WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=%d renderTrace=0x%x; dereference skipped.",
-                     static_cast<unsigned long long>(frame), ped, poolValid,
-                     static_cast<unsigned>(renderTrace));
-            // Only release when the pool validator positively confirms the ped
-            // is gone. An unavailable validator (-1) is not proof of deletion.
-            if (poolValid == 0) {
-                ForgetActorAnimationTracking(ped);
-                ReleaseActorAnimationBlockRefs(ped);
-            }
-            continue;
-        }
-
-        const auto* prefix = static_cast<const EntityPrefixLayout*>(ped);
-        const Vec3 pos = GetEntityPosition(ped);
-        const int onScreen = g_getEntityOnScreen
-            ? (g_getEntityOnScreen(ped) ? 1 : 0) : -1;
-        const int rwType = prefix->rwObject
-            ? static_cast<int>(*static_cast<const uint8_t*>(prefix->rwObject)) : -1;
-        WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=%d model=%d seed=%u visible=%d rwObject=%p rwType=%d onScreen=%d renderTrace=0x%x pos=(%.2f,%.2f,%.2f).",
-                 static_cast<unsigned long long>(frame), ped, poolValid,
-                 static_cast<int>(prefix->modelIndex),
-                 static_cast<unsigned>(prefix->randomSeed),
-                 (prefix->flags & kEntityVisibleMask) ? 1 : 0,
-                 prefix->rwObject, rwType, onScreen,
-                 static_cast<unsigned>(renderTrace), pos.x, pos.y, pos.z);
-    }
-}
 
 static void HookedGameProcess() {
     if (g_origGameProcess) {
@@ -3753,9 +1791,7 @@ static void HookedGameProcess() {
 
     if (hasPlayer) {
         FlushWorldCommands();
-        ApplyPendingActorRotations();
         UpdateSelectionMarker();
-        AuditLiveActors();
     }
 }
 
@@ -4073,24 +2109,13 @@ ON_MOD_LOAD() {
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
-        g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
-        g_requestSpecialChar  = reinterpret_cast<RequestSpecialCharFn>(
-            aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
-        g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
-        g_setPedCreatedBy     = reinterpret_cast<SetPedCreatedByFn>(aml->GetSym(gameLib, "_ZN4CPed16SetCharCreatedByEh"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
-        g_isPedPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z28IsPedPointerValid_NotInWorldP4CPed"));
-        g_objectPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools14ms_pObjectPoolE"));
-        g_vehiclePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools15ms_pVehiclePoolE"));
-        g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
-        g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
-        g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
         // The stock 2.10 export is the static table. Also resolve the runtime
         // base pointer used by CStreamingInfo's linked-list helpers; it can
         // identify a relocated table when a limit-adjuster build redirects it.
@@ -4098,7 +2123,6 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CStreaming16ms_aInfoForModelE");
         g_streamingInfoArrayBaseSymbolAddress =
             aml->GetSym(gameLib, "_ZN14CStreamingInfo13ms_pArrayBaseE");
-        g_clumpOffsetSymbolAddress = aml->GetSym(gameLib, "ClumpOffset");
         RefreshStreamingInfoPointer();
         WriteLog("Streaming info initial check (tableSymbol=%p baseSymbol=%p array=%p); retrying after game initialization.",
                  reinterpret_cast<const void*>(g_streamingInfoSymbolAddress),
@@ -4112,102 +2136,26 @@ ON_MOD_LOAD() {
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
-        g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"));
-        g_getFirstActorAnimation = reinterpret_cast<FirstActorAnimationAssociationFn>(
-            aml->GetSym(gameLib, "_Z35RpAnimBlendClumpGetFirstAssociationP7RpClump"));
-        g_getNextActorAnimation = reinterpret_cast<NextActorAnimationAssociationFn>(
-            aml->GetSym(gameLib, "_Z29RpAnimBlendGetNextAssociationP21CAnimBlendAssociation"));
-        g_setActorAnimationBlend = reinterpret_cast<SetActorAnimationBlendFn>(
-            aml->GetSym(gameLib, "_ZN21CAnimBlendAssociation8SetBlendEff"));
-        g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"));
-        g_getAnimationBlockName = reinterpret_cast<GetAnimationBlockNameFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"));
-        g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
-        g_getAnimationBlock = reinterpret_cast<GetAnimationBlockFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager17GetAnimationBlockEPKc"));
-        g_getActorAnimationHierarchy = reinterpret_cast<GetActorAnimationHierarchyFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager12GetAnimationEPKcPK10CAnimBlock"));
-        g_isObjectInCdImage = reinterpret_cast<IsObjectInCdImageFn>(
-            aml->GetSym(gameLib, "_ZN10CStreaming17IsObjectInCdImageEi"));
-        g_getActorAnimationAssociationByName =
-            reinterpret_cast<GetActorAnimationAssociationByNameFn>(
-                aml->GetSym(gameLib, "_ZN12CAnimManager18GetAnimAssociationE12AssocGroupIdPKc"));
-        g_addAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager15AddAnimBlockRefEi"));
-        g_removeAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
-            aml->GetSym(gameLib, "_ZN12CAnimManager18RemoveAnimBlockRefEi"));
-        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimBlockName=%p GetAnimationBlockIndex=%p AddAnimBlockRef=%p RemoveAnimBlockRef=%p).",
-                 reinterpret_cast<void*>(g_blendActorAnimation),
-                 reinterpret_cast<void*>(g_addActorAnimation),
-                 reinterpret_cast<void*>(g_getAnimationBlockName),
-                 reinterpret_cast<void*>(g_getAnimationBlockIndex),
-                 reinterpret_cast<void*>(g_addAnimBlockRef),
-                 reinterpret_cast<void*>(g_removeAnimBlockRef));
-        WriteLog("Actor animation IFP APIs (GetAnimationBlock=%p GetAnimationByName=%p IsObjectInCdImage=%p).",
-                 reinterpret_cast<void*>(g_getAnimationBlock),
-                 reinterpret_cast<void*>(g_getActorAnimationHierarchy),
-                 reinterpret_cast<void*>(g_isObjectInCdImage));
-        WriteLog("Actor animation name resolver (GetAnimAssociationByName=%p).",
-                 reinterpret_cast<void*>(g_getActorAnimationAssociationByName));
-        WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p).",
-                 reinterpret_cast<void*>(g_getFirstActorAnimation),
-                 reinterpret_cast<void*>(g_getNextActorAnimation),
-                 reinterpret_cast<void*>(g_setActorAnimationBlend));
-
-        g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
-            aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));
-
-        const uintptr_t entityRenderAddr = aml->GetSym(gameLib, "_ZN7CEntity6RenderEv");
-        const uintptr_t pedRenderAddr = aml->GetSym(gameLib, "_ZN4CPed6RenderEv");
-        if (entityRenderAddr) {
-            aml->Hook(reinterpret_cast<void*>(entityRenderAddr),
-                      reinterpret_cast<void*>(&HookedEntityRender), &g_origEntityRender);
-        }
-        if (pedRenderAddr) {
-            aml->Hook(reinterpret_cast<void*>(pedRenderAddr),
-                      reinterpret_cast<void*>(&HookedPedRender), &g_origPedRender);
-        }
-        WriteLog("Actor render diagnostics hooks (CPed::Render=%p CEntity::Render=%p GetIsOnScreen=%p).",
-                 reinterpret_cast<void*>(pedRenderAddr),
-                 reinterpret_cast<void*>(entityRenderAddr),
-                 reinterpret_cast<void*>(g_getEntityOnScreen));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p getAnimBlockIndex=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p requestModel=%p object=%p vehicle=%p worldAdd=%p worldRemove=%p removeRefs=%p objectValid=%p vehicleValid=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
-                 reinterpret_cast<void*>(g_requestSpecialChar),
-                 reinterpret_cast<void*>(g_loadAllModels),
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
-                 reinterpret_cast<void*>(g_populationAddPed),
-                 reinterpret_cast<void*>(g_setPedCreatedBy),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
                  reinterpret_cast<void*>(g_worldRemoveRefs),
                  reinterpret_cast<void*>(g_isObjectPointerValid),
                  reinterpret_cast<void*>(g_isVehiclePointerValid),
-                 reinterpret_cast<void*>(g_isPedPointerValid),
-                 reinterpret_cast<void*>(g_objectPoolGlobal),
-                 reinterpret_cast<void*>(g_vehiclePoolGlobal),
-                 reinterpret_cast<void*>(g_pedPoolGlobal),
-                 reinterpret_cast<void*>(g_pedIntelligencePoolGlobal),
-                 reinterpret_cast<void*>(g_taskPoolGlobal),
                  reinterpret_cast<const void*>(g_streamingInfoArray),
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_setPlaceableOrientation),
                  reinterpret_cast<void*>(g_allocatePlaceableMatrix),
-                 
-                 reinterpret_cast<void*>(g_updateRwFrame),
-                 reinterpret_cast<void*>(g_blendActorAnimation),
-                 reinterpret_cast<void*>(g_addActorAnimation),
-                 reinterpret_cast<void*>(g_getAnimationBlockIndex));
+                 reinterpret_cast<void*>(g_updateRwFrame));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
