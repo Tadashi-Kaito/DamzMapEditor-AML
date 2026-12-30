@@ -263,6 +263,7 @@ static Vec3 g_worldSelectedPosition {};
 static std::atomic<bool> g_worldPickRequested{false};
 static std::atomic<int32_t> g_worldRequestedModelId{-1};
 static std::atomic<bool> g_worldAddTargetRequested{false};
+static std::atomic<bool> g_worldClearGroupRequested{false};
 static std::atomic<bool> g_worldDeleteRequested{false};
 static std::atomic<bool> g_worldUndoRequested{false};
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
@@ -1963,6 +1964,9 @@ static void SetupCallbacks() {
     g_callbacks.onWorldAddTargetToGroup = []() {
         g_worldAddTargetRequested.store(true, std::memory_order_release);
     };
+    g_callbacks.onWorldClearGroup = []() {
+        g_worldClearGroupRequested.store(true, std::memory_order_release);
+    };
     g_callbacks.onWorldDeleteTarget = []() {
         g_worldDeleteRequested.store(true, std::memory_order_release);
     };
@@ -2062,6 +2066,23 @@ static void UpdateSelectionMarker() {
 
 
 static void ProcessWorldEditorCommands() {
+    if (g_worldClearGroupRequested.exchange(false, std::memory_order_acq_rel)) {
+        const size_t cleared = g_worldSelectedGroup.size();
+        g_worldSelectedGroup.clear();
+        g_worldPreviewCandidate = {};
+        g_worldPreviewCandidateValid = false;
+        g_worldSelectedBuilding = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false;
+            g_state.worldTargetModelId = -1;
+            g_state.worldTargetGroupCount = 0;
+            g_state.lastStatus = "Grup pilihan dikosongkan (" +
+                std::to_string(cleared) + " instance).";
+        }
+        WriteLog("World Editor staged group cleared: %zu exact instances.", cleared);
+    }
+
     if (g_worldPickRequested.exchange(false, std::memory_order_acq_rel)) {
         const int32_t requestedModelId =
             g_worldRequestedModelId.exchange(-1, std::memory_order_acq_rel);
