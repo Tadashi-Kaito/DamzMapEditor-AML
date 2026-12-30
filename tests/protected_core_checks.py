@@ -182,6 +182,11 @@ def main() -> int:
         "g_appliedActorRotations",
         "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
+        "const bool yawOnlySimpleTransform",
+        "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
+        "if (yawOnlySimpleTransform)",
+        "placeable->transform.heading = rz;",
+        "CSimpleTransform::heading",
         "const Vec3 simplePosition {",
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
         "placeable->matrix->tx = placementPosition.x;",
@@ -189,7 +194,15 @@ def main() -> int:
         "placeable->matrix->tx = positionBeforeOrientation.x;",
         "CMatrix::SetRotate resets its translation",
     ))
+    require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
+        "const bool yawOnlySimpleTransform",
+        "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
+        "if (yawOnlySimpleTransform)",
+        "placeable->transform.heading = rz;",
+        "} else if (g_setPlaceableOrientation)",
+    ))
     require_order(rotations, "actor rotation must preserve world position", (
+        "const bool yawOnlySimpleTransform",
         "const Vec3 simplePosition {",
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
         "g_allocatePlaceableMatrix(item.entity);",

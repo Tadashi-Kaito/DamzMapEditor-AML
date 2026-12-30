@@ -2389,10 +2389,15 @@ static void ApplyPendingActorRotations() {
 
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
         const bool hadFullMatrix = placeable->matrix != nullptr;
-        // AllocateMatrix only attaches an identity matrix. During the one-time
-        // simple-to-full transform promotion, preserve the root frame's current
-        // rendered position rather than a possibly stale CSimpleTransform copy.
-        if (!placeable->matrix && g_allocatePlaceableMatrix) {
+        // Left/right rotation changes yaw only. Keep the ped on its existing
+        // CSimpleTransform path instead of allocating a new CMatrix on the first
+        // click; matrix promotion is reserved for pitch/roll edits.
+        const bool yawOnlySimpleTransform = !placeable->matrix &&
+            std::fabs(item.rotation.x) < 0.001f &&
+            std::fabs(item.rotation.y) < 0.001f;
+        // Pitch/roll needs a full matrix. When promoting, preserve the root frame's
+        // currently rendered position instead of a possibly stale simple transform.
+        if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix) {
             const Vec3 simplePosition {
                 placeable->transform.x, placeable->transform.y, placeable->transform.z
             };
@@ -2427,7 +2432,14 @@ static void ApplyPendingActorRotations() {
         const float rx = item.rotation.x * kDegToRad;
         const float ry = item.rotation.y * kDegToRad;
         const float rz = item.rotation.z * kDegToRad;
-        if (g_setPlaceableOrientation) {
+        const char* orientationApi = yawOnlySimpleTransform
+            ? "CSimpleTransform::heading"
+            : (g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate");
+        if (yawOnlySimpleTransform) {
+            // This is the normal Putar Kiri/Kanan path. Updating heading directly
+            // avoids the one-time AllocateMatrix transition that displaced the ped.
+            placeable->transform.heading = rz;
+        } else if (g_setPlaceableOrientation) {
             g_setPlaceableOrientation(item.entity, rx, ry, rz);
         } else if (placeable->matrix && g_matrixSetRotate) {
             // CMatrix::SetRotate resets its translation to (0,0,0).
@@ -2485,11 +2497,12 @@ static void ApplyPendingActorRotations() {
         if (changed) {
             const Vec3 appliedPosition = GetEntityPosition(item.entity);
             const MatrixLayout* appliedMatrix = placeable->matrix;
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d api=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d yawOnlySimple=%d api=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
                      (!hadFullMatrix && placeable->matrix) ? 1 : 0,
-                     g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
+                     yawOnlySimpleTransform ? 1 : 0,
+                     orientationApi,
                      rwMatrixSync ? 1 : 0,
                      positionCorrection.x, positionCorrection.y, positionCorrection.z,
                      appliedMatrix ? appliedMatrix->xy : 0.0f,
