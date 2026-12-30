@@ -302,7 +302,8 @@ static bool IsSpecialActorModelId(int32_t modelId) {
     }
     for (const CatalogEntry& item : g_catalog.All()) {
         if (item.type == EntityType::Actor && item.modelId == modelId &&
-            item.source == "sa_stock" && IsSpecialActorModelName(item.modelName)) {
+            (item.source == "sa_stock" || item.source == "sa_special") &&
+            IsSpecialActorModelName(item.modelName)) {
             return true;
         }
     }
@@ -998,7 +999,7 @@ static void FlushWorldCommands() {
             if (c.type == EntityType::Actor) {
                 for (const CatalogEntry& item : g_catalog.All()) {
                     if (item.type != EntityType::Actor || item.modelId != c.modelId ||
-                        item.source != "sa_stock") continue;
+                        (item.source != "sa_stock" && item.source != "sa_special")) continue;
                     if (IsSpecialActorModelName(item.modelName)) {
                         specialActor = true;
                         specialActorName = item.modelName;
