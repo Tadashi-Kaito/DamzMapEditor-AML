@@ -670,7 +670,7 @@ def main() -> int:
     fade_animation = extract_braced_block(source, "static bool FadeTrackedActorAnimation(")
     require_order(fade_animation, "explicit animation removal uses blend-auto-remove", (
         "SnapshotActorAnimationAssociations(clump)",
-        "IsReadableRange(applied.association",
+        "SafeReadMemory(&liveAssociation, applied.association",
         "kAnimationBlendAutoRemoveFlag",
         "g_setActorAnimationBlend(applied.association, 0.0f, -4.0f)",
     ))
