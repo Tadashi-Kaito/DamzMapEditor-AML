@@ -135,4 +135,39 @@ absent(MAIN, "runtime", (
     "HookedPedRender", "AuditLiveActors",
 ))
 expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
+
+# World Editor must stay isolated from the protected Object/Vehicle mapping lifecycle.
+pick = extract(MAIN, "static bool PickWorldBuilding(")
+expect(pick, "World Editor raycast", (
+    "g_find3rdPersonCamTargetVector", "g_processLineOfSight",
+    "g_isBuildingPointerValid", "true, false, false, false",
+    "GetEntityPosition(hitEntity)",
+))
+absent(pick, "World Editor raycast", ("g_isObjectPointerValid", "g_isVehiclePointerValid",
+                                      "EntityType::Object", "EntityType::Vehicle"))
+world_add = extract(MAIN, "static void HookedWorldAdd(")
+expect(world_add, "persistent world building filter", (
+    "g_isBuildingPointerValid", "MatchesDeletedWorldBuilding",
+    "g_origWorldAdd", "return; // Keep this IPL building out",
+))
+world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
+expect(world_tick, "World Editor game-thread lifecycle", (
+    "g_worldPickRequested.exchange", "g_worldDeleteRequested.exchange",
+    "g_worldUndoRequested.exchange", "SaveWorldRemovalRecords",
+    "g_worldRemove(entity)", "g_worldAdd(g_worldUndoBuilding)",
+    "g_isBuildingPointerValid", "g_state.worldRemovedCount",
+))
+expect(MAIN, "persistent removal storage", (
+    "world_removals.csv", "fsync", "::rename", "LoadWorldRemovalRecords",
+    "kMaxWorldRemovalRecords = 4096",
+))
+expect(callbacks, "World Editor UI callbacks", (
+    "onWorldPickTarget", "onWorldDeleteTarget", "onWorldUndo",
+))
+expect(UI, "World Editor UI tab", (
+    'DrawSegTab("Dunia"', "DrawWorldTab(state, callbacks, s)",
+    "PILIH OBJEK YANG DITATAP", "HAPUS OBJEK",
+    "URUNGKAN HAPUS TERAKHIR",
+))
+
 print("protected_core_checks: PASS")
