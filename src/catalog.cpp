@@ -33,6 +33,20 @@ VehicleClass ParseVehicleClass(const std::string& value) {
     return VehicleClass::Land;
 }
 
+bool IsSafeAssetBasename(const std::string& name, const char* extension) {
+    if (name.empty()) return false;
+    if (name.find('/') != std::string::npos ||
+        name.find('\\') != std::string::npos ||
+        name.find("..") != std::string::npos) return false;
+    for (unsigned char ch : name) {
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    const std::string lower = ToLower(name);
+    const std::string suffix(extension);
+    return lower.size() > suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) return false;
     if (typeFilter == 1) return entry.type == EntityType::Object;
@@ -85,7 +99,8 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
 
         std::istringstream row(line);
-        std::string typeText, idText, name, category, source, classText, modelName, aliases;
+        std::string typeText, idText, name, category, source, classText;
+        std::string modelName, aliases, baseIdText, dffFile, txdFile;
         if (!std::getline(row, typeText, ',') ||
             !std::getline(row, idText, ',') ||
             !std::getline(row, name, ',')) {
@@ -96,14 +111,36 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         std::getline(row, classText, ',');
         std::getline(row, modelName, ',');
         std::getline(row, aliases, ',');
+        std::getline(row, baseIdText, ',');
+        std::getline(row, dffFile, ',');
+        std::getline(row, txdFile, ',');
 
         typeText = ToLower(typeText);
+        source = source.empty() ? "sa_stock" : ToLower(source);
         if (typeText != "object" && typeText != "vehicle") continue;
 
         char* end = nullptr;
         const long modelId = std::strtol(idText.c_str(), &end, 10);
-        if (end == idText.c_str() || *end != '\0' || modelId < 0 || modelId > 100000 || name.empty()) {
+        const bool sampVirtualObject =
+            source == "samp_local" && typeText == "object" &&
+            modelId <= -1000 && modelId >= -30000;
+        if (end == idText.c_str() || *end != '\0' ||
+            (modelId < 0 && !sampVirtualObject) ||
+            modelId > 100000 || name.empty()) {
             continue;
+        }
+
+        int32_t baseModelId = -1;
+        if (sampVirtualObject) {
+            char* baseEnd = nullptr;
+            const long parsedBase = std::strtol(baseIdText.c_str(), &baseEnd, 10);
+            if (baseEnd == baseIdText.c_str() || *baseEnd != '\0' ||
+                parsedBase < 0 || parsedBase >= 20000 ||
+                !IsSafeAssetBasename(dffFile, ".dff") ||
+                !IsSafeAssetBasename(txdFile, ".txd")) {
+                continue;
+            }
+            baseModelId = static_cast<int32_t>(parsedBase);
         }
 
         const EntityType type = EntityTypeFromString(typeText);
@@ -115,10 +152,13 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         entry.modelId = static_cast<int32_t>(modelId);
         entry.name = name;
         entry.category = category.empty() ? "Uncategorized" : category;
-        entry.source = source.empty() ? "sa_stock" : source;
+        entry.source = source;
         entry.vehicleClass = vehicleClass;
         entry.modelName = modelName.empty() ? name : modelName;
         entry.aliases = aliases;
+        entry.baseModelId = baseModelId;
+        entry.dffFile = dffFile;
+        entry.txdFile = txdFile;
         const auto existing = std::find_if(entries_.begin(), entries_.end(),
             [&](const CatalogEntry& current) {
                 return current.type == entry.type &&
