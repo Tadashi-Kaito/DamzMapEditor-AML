@@ -2351,10 +2351,12 @@ static void ApplyPendingActorRotations() {
             g_appliedActorRotations.erase(item.key);
         }
         if (changed) {
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s (S%d:#%llu).",
+            const Vec3 appliedPosition = GetEntityPosition(item.entity);
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
                      g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
+                     appliedPosition.x, appliedPosition.y, appliedPosition.z,
                      item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
         }
