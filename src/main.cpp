@@ -253,6 +253,7 @@ static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
+static UpdateEntityFn        g_updateRwMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
@@ -873,6 +874,9 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
                                   kCObjectScaleOffset) = scale;
     }
+    // UpdateRwMatrix copies CPlaceable/CMatrix into the RenderWare parent matrix;
+    // UpdateRwFrame alone only propagates frame-object updates to children.
+    if (g_updateRwMatrix) g_updateRwMatrix(gameEnt);
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
 }
 
@@ -2332,6 +2336,9 @@ static void ApplyPendingActorRotations() {
             // a matrix, but yaw remains editable and is kept in CSimpleTransform.
             placeable->transform.heading = rz;
         }
+        // Push the edited CMatrix into the RenderWare frame before updating its
+        // child objects. UpdateRwFrame by itself does not copy the entity matrix.
+        if (g_updateRwMatrix) g_updateRwMatrix(item.entity);
         if (g_updateRwFrame) g_updateRwFrame(item.entity);
 
         const auto previous = g_appliedActorRotations.find(item.key);
@@ -2352,10 +2359,15 @@ static void ApplyPendingActorRotations() {
         }
         if (changed) {
             const Vec3 appliedPosition = GetEntityPosition(item.entity);
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+            const MatrixLayout* appliedMatrix = placeable->matrix;
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s rwMatrixSync=%d forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
                      g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
+                     g_updateRwMatrix ? 1 : 0,
+                     appliedMatrix ? appliedMatrix->xy : 0.0f,
+                     appliedMatrix ? appliedMatrix->yy : 1.0f,
+                     appliedMatrix ? appliedMatrix->zy : 0.0f,
                      appliedPosition.x, appliedPosition.y, appliedPosition.z,
                      item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
@@ -2802,6 +2814,7 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
         g_allocatePlaceableMatrix = reinterpret_cast<AllocatePlaceableMatrixFn>(
             aml->GetSym(gameLib, "_ZN10CPlaceable14AllocateMatrixEv"));
+        g_updateRwMatrix      = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity14UpdateRwMatrixEv"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
@@ -2829,7 +2842,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -2855,6 +2868,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_setPlaceableOrientation),
                  reinterpret_cast<void*>(g_allocatePlaceableMatrix),
+                 reinterpret_cast<void*>(g_updateRwMatrix),
                  reinterpret_cast<void*>(g_updateRwFrame),
                  reinterpret_cast<void*>(g_blendActorAnimation),
                  reinterpret_cast<void*>(g_addActorAnimation));

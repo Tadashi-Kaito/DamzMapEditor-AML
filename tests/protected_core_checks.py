@@ -196,6 +196,11 @@ def main() -> int:
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "placeable->matrix->tx = tx;",
     ))
+    require_order(rotations, "actor rotation must synchronize the RenderWare matrix", (
+        "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
+        "if (g_updateRwMatrix) g_updateRwMatrix(item.entity);",
+        "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
+    ))
 
     special_actor = extract_braced_block(source, "static bool IsSpecialActorModelId(")
     require_tokens(special_actor, "special actor streaming classification", (
@@ -297,13 +302,22 @@ def main() -> int:
         "SetSlotFlag(g_state.dirtySlots",
     ))
 
-    require_tokens(extract_braced_block(source, "static void ApplyEntityTransform("),
+    entity_transform = extract_braced_block(source, "static void ApplyEntityTransform(")
+    require_tokens(entity_transform,
                    "base entity transform remains available", (
                        "g_matrixSetRotate",
                        "matrix->tx = tx",
                        "matrix->ty = ty",
                        "matrix->tz = tz",
                    ))
+    require_order(entity_transform, "entity transform must synchronize RenderWare matrix", (
+        "if (g_updateRwMatrix) g_updateRwMatrix(gameEnt);",
+        "if (g_updateRwFrame) g_updateRwFrame(gameEnt);",
+    ))
+    require_tokens(source, "Android 2.10 RenderWare matrix sync symbol", (
+        '"_ZN7CEntity14UpdateRwMatrixEv"',
+        "g_updateRwMatrix = reinterpret_cast<UpdateEntityFn>",
+    ))
 
     print("protected_core_checks: PASS")
     return 0
