@@ -75,6 +75,7 @@ Aturan ini mengurangi risiko regresi dan membantu pemulihan; tidak ada proses ya
 - Penanda pilihan dirender melalui marker dunia GTA dengan satu identifier stabil. Marker hanya diperbarui pada game thread dan disembunyikan ketika tidak ada entitas terpilih yang hidup.
 - Jangan membuat marker dengan identifier baru setiap frame; marker harus memakai identifier yang sama agar tidak memenuhi pool marker.
 - `CEntity::UpdateRwMatrix()` bersifat inline pada build Android 2.10, bukan simbol ekspor untuk `GetSym`. Setelah mengubah rotasi aktor, salin basis dan posisi `CMatrix` ke `RwFrame::modelling`, invalidasi flag identitas/orthonormal RenderWare, lalu panggil `CEntity::UpdateRwFrame()`.
+- Saat rotasi pertama mengubah aktor dari simple transform ke full matrix, pertahankan posisi dari root `RwFrame::modelling` yang sedang dirender (gunakan simple transform hanya sebagai fallback). Setelah API orientasi dipanggil, pulihkan koordinat posisi sebelum sinkronisasi RenderWare; rotasi tidak boleh menggeser aktor, termasuk sumbu Z.
 - Animasi aktor disimpan sebagai metadata pada entitas mapping. UI hanya mengubah pilihan; penerapan animasi dilakukan pada game thread setelah actor memiliki RenderWare clump yang valid.
 - Daftar animasi menggunakan pasangan animation group dan animation ID stock yang sudah diverifikasi dari definisi GTA SA Android. Jangan memasukkan ID animasi tebakan.
 - Jika menambah animasi atau kategori, pastikan group/ID cocok dan periksa perilaku pada beberapa model aktor. Tidak semua animasi cocok untuk semua rig.

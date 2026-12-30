@@ -314,6 +314,30 @@ def main() -> int:
         "SyncEntityRwMatrix(gameEnt)",
         "if (g_updateRwFrame) g_updateRwFrame(gameEnt);",
     ))
+    rw_frame_position = extract_braced_block(source, "static bool TryGetEntityRwFramePosition(")
+    require_tokens(rw_frame_position, "first actor matrix promotion position source", (
+        "rwObject->parent",
+        "frame->modelling.pos.x",
+        "frame->modelling.pos.y",
+        "frame->modelling.pos.z",
+    ))
+    require_tokens(rotations, "first actor rotation preserves current RenderWare placement", (
+        "TryGetEntityRwFramePosition(item.entity, &framePosition)",
+        "const Vec3 placementPosition = hasFramePosition ? framePosition : simplePosition;",
+        "placeable->matrix->tx = placementPosition.x;",
+        "placeable->matrix->ty = placementPosition.y;",
+        "placeable->matrix->tz = placementPosition.z;",
+    ))
+    require_order(rotations, "actor orientation must not change world placement", (
+        "const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);",
+        "if (g_setPlaceableOrientation)",
+        "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
+        "placeable->matrix->tx = positionBeforeOrientation.x;",
+        "placeable->matrix->ty = positionBeforeOrientation.y;",
+        "placeable->matrix->tz = positionBeforeOrientation.z;",
+        "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
+    ))
+
     rw_sync = extract_braced_block(source, "static bool SyncEntityRwMatrix(")
     require_tokens(rw_sync, "inline CEntity::UpdateRwMatrix compatibility", (
         "rwObject->parent",

@@ -860,6 +860,23 @@ static Vec3 GetEntityPosition(void* gameEnt) {
     return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
 }
 
+// Before the first full-matrix rotation, use the position currently displayed by
+// the entity's root RenderWare frame. A ped can have a simple transform and a
+// frame that has already been advanced by game processing; promoting the stale
+// simple-transform coordinates would make the first rotation visibly move it.
+static bool TryGetEntityRwFramePosition(void* gameEnt, Vec3* position) {
+    if (!gameEnt || !position) return false;
+    const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+    if (!entity->rwObject) return false;
+    const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+    if (!rwObject->parent) return false;
+    const auto* frame = static_cast<const RwFrameLayout*>(rwObject->parent);
+    position->x = frame->modelling.pos.x;
+    position->y = frame->modelling.pos.y;
+    position->z = frame->modelling.pos.z;
+    return true;
+}
+
 static bool SyncEntityRwMatrix(void* gameEnt) {
     if (!gameEnt) return false;
 
@@ -2371,22 +2388,30 @@ static void ApplyPendingActorRotations() {
             live->second.type != EntityType::Actor) continue;
 
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
-        // AllocateMatrix only attaches a matrix; unlike GetMatrix(), it does
-        // not copy the existing simple-transform position into that matrix.
-        // Preserve the placement before allocating so the first actor rotation
-        // cannot silently move the ped to world origin.
+        const bool hadFullMatrix = placeable->matrix != nullptr;
+        // AllocateMatrix only attaches an identity matrix. During the one-time
+        // simple-to-full transform promotion, preserve the root frame's current
+        // rendered position rather than a possibly stale CSimpleTransform copy.
         if (!placeable->matrix && g_allocatePlaceableMatrix) {
-            const float placementX = placeable->transform.x;
-            const float placementY = placeable->transform.y;
-            const float placementZ = placeable->transform.z;
+            const Vec3 simplePosition {
+                placeable->transform.x, placeable->transform.y, placeable->transform.z
+            };
+            Vec3 framePosition {};
+            const bool hasFramePosition =
+                TryGetEntityRwFramePosition(item.entity, &framePosition);
+            const Vec3 placementPosition = hasFramePosition ? framePosition : simplePosition;
             g_allocatePlaceableMatrix(item.entity);
             placeable = static_cast<PlaceableLayout*>(item.entity);
             if (placeable->matrix) {
-                placeable->matrix->tx = placementX;
-                placeable->matrix->ty = placementY;
-                placeable->matrix->tz = placementZ;
-                WriteLog("ACTOR_ROTATION matrix allocated; placement transferred from simple transform pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
-                         placementX, placementY, placementZ, item.key.ownerSlot,
+                placeable->matrix->tx = placementPosition.x;
+                placeable->matrix->ty = placementPosition.y;
+                placeable->matrix->tz = placementPosition.z;
+                WriteLog("ACTOR_ROTATION matrix allocated; placement source=%s simple=(%.2f,%.2f,%.2f) frame=(%.2f,%.2f,%.2f) applied=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+                         hasFramePosition ? "RenderWare frame" : "simple transform",
+                         simplePosition.x, simplePosition.y, simplePosition.z,
+                         framePosition.x, framePosition.y, framePosition.z,
+                         placementPosition.x, placementPosition.y, placementPosition.z,
+                         item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
             } else {
                 WriteLog("WARN: actor AllocateMatrix left matrix null (S%d:#%llu).",
@@ -2395,26 +2420,46 @@ static void ApplyPendingActorRotations() {
             }
         }
 
+        // Keep the entity's current placement invariant across either orientation
+        // API. This is especially important on the first click when its matrix is
+        // allocated; an orientation setter must never be able to move the actor.
+        const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);
         const float rx = item.rotation.x * kDegToRad;
         const float ry = item.rotation.y * kDegToRad;
         const float rz = item.rotation.z * kDegToRad;
         if (g_setPlaceableOrientation) {
-            // CPlaceable::SetOrientation preserves matrix translation internally.
             g_setPlaceableOrientation(item.entity, rx, ry, rz);
         } else if (placeable->matrix && g_matrixSetRotate) {
-            // CMatrix::SetRotate resets its translation to (0,0,0). Mirror
-            // CPlaceable::SetOrientation by restoring the position afterwards.
-            const float tx = placeable->matrix->tx;
-            const float ty = placeable->matrix->ty;
-            const float tz = placeable->matrix->tz;
+            // CMatrix::SetRotate resets its translation to (0,0,0).
             g_matrixSetRotate(placeable->matrix, rx, ry, rz);
-            placeable->matrix->tx = tx;
-            placeable->matrix->ty = ty;
-            placeable->matrix->tz = tz;
         } else {
             // Heading-only fallback is valid only while CPlaceable has no full matrix.
             // Once a matrix exists, keep its orientation as the sole source of truth.
             placeable->transform.heading = rz;
+        }
+
+        const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);
+        const Vec3 positionCorrection {
+            positionBeforeOrientation.x - positionAfterOrientation.x,
+            positionBeforeOrientation.y - positionAfterOrientation.y,
+            positionBeforeOrientation.z - positionAfterOrientation.z
+        };
+        if (placeable->matrix) {
+            placeable->matrix->tx = positionBeforeOrientation.x;
+            placeable->matrix->ty = positionBeforeOrientation.y;
+            placeable->matrix->tz = positionBeforeOrientation.z;
+        } else {
+            placeable->transform.x = positionBeforeOrientation.x;
+            placeable->transform.y = positionBeforeOrientation.y;
+            placeable->transform.z = positionBeforeOrientation.z;
+        }
+        if (std::fabs(positionCorrection.x) >= 0.001f ||
+            std::fabs(positionCorrection.y) >= 0.001f ||
+            std::fabs(positionCorrection.z) >= 0.001f) {
+            WriteLog("ACTOR_ROTATION restored position after orientation API delta=(%.3f,%.3f,%.3f) (S%d:#%llu).",
+                     positionCorrection.x, positionCorrection.y, positionCorrection.z,
+                     item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
         }
         // CEntity::UpdateRwMatrix is inline on Android 2.10. Copy CMatrix into
         // the clump parent frame explicitly before updating attached frame objects.
@@ -2440,11 +2485,13 @@ static void ApplyPendingActorRotations() {
         if (changed) {
             const Vec3 appliedPosition = GetEntityPosition(item.entity);
             const MatrixLayout* appliedMatrix = placeable->matrix;
-            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s rwMatrixSync=%d forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p promoted=%d api=%s rwMatrixSync=%d positionCorrection=(%.3f,%.3f,%.3f) forward=(%.3f,%.3f,%.3f) pos=(%.2f,%.2f,%.2f) (S%d:#%llu).",
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
+                     (!hadFullMatrix && placeable->matrix) ? 1 : 0,
                      g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
                      rwMatrixSync ? 1 : 0,
+                     positionCorrection.x, positionCorrection.y, positionCorrection.z,
                      appliedMatrix ? appliedMatrix->xy : 0.0f,
                      appliedMatrix ? appliedMatrix->yy : 1.0f,
                      appliedMatrix ? appliedMatrix->zy : 0.0f,
