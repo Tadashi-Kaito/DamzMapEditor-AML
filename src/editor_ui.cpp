@@ -57,15 +57,16 @@ struct ActorAnimationPreset {
 
 static const char* ActorAnimationCategoryName(int category) {
     static const char* names[] = {
-        "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Tarian", "Aktivitas"
+        "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Tarian", "Aktivitas",
+        "Kontekstual"
     };
-    return (category >= 0 && category < 7) ? names[category] : names[0];
+    return (category >= 0 && category < 8) ? names[category] : names[0];
 }
 
 // Curated from the open.mp animation resource. The source index is deliberately
 // not stored here: GTA resolves the native association from library + name.
-// Only general actor clips are exposed; object-only and context-specific clips
-// are kept out of this pedestrian preview browser.
+// General actor clips and scene-dependent clips are separated by category.
+// Object-only, incomplete, paired, and vehicle-specific clips are excluded.
 static const ActorAnimationPreset kActorAnimationPresets[] = {
     // Duduk
     {0, "Mulai duduk di lantai", "Attractors", "Stepsit_in", false},
@@ -75,11 +76,46 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {0, "Duduk santai di pantai (pria)", "BEACH", "ParkSit_M_loop", true},
     {0, "Duduk santai di pantai (wanita)", "BEACH", "ParkSit_W_loop", true},
     {0, "Duduk menunggu", "BEACH", "SitnWait_loop_W", true},
-    {0, "Berjemur", "BEACH", "bather", false},
+    {0, "Berjemur (wanita)", "BEACH", "bather", true},
 
     // Mengobrol
     {1, "Mengobrol santai", "MISC", "Idle_Chat_02", true},
     {1, "Berbicara sambil menggerakkan tangan", "ped", "IDLE_chat", true},
+
+    // Santai
+    {3, "Mulai melihat sekitar", "ON_LOOKERS", "lkaround_in", false},
+    {3, "Melihat sekitar", "ON_LOOKERS", "lkaround_loop", true},
+    {3, "Selesai melihat sekitar", "ON_LOOKERS", "lkaround_out", false},
+    {3, "Mulai melihat ke atas", "ON_LOOKERS", "lkup_in", false},
+    {3, "Melihat ke atas", "ON_LOOKERS", "lkup_loop", true},
+    {3, "Selesai melihat ke atas", "ON_LOOKERS", "lkup_out", false},
+    {3, "Bersandar santai", "MISC", "Plyrlean_loop", true},
+
+    // Gestur
+    {4, "Mulai menyilangkan tangan", "COP_AMBIENT", "Coplook_in", false},
+    {4, "Berdiri menyilangkan tangan", "COP_AMBIENT", "Coplook_loop", true},
+    {4, "Mengangguk dengan tangan terlipat", "COP_AMBIENT", "Coplook_nod", true},
+    {4, "Akhiri pose tangan terlipat", "COP_AMBIENT", "Coplook_out", false},
+    {4, "Menggeleng saat menunggu", "COP_AMBIENT", "Coplook_shake", true},
+    {4, "Berpikir sambil berdiri", "COP_AMBIENT", "Coplook_think", true},
+    {4, "Melihat jam tangan", "COP_AMBIENT", "Coplook_watch", true},
+    {4, "Melihat ke atas sambil menunjuk", "ON_LOOKERS", "lkup_point", false},
+    {4, "Mulai menunjuk ke atas", "ON_LOOKERS", "Pointup_in", false},
+    {4, "Menunjuk ke atas", "ON_LOOKERS", "Pointup_loop", true},
+    {4, "Selesai menunjuk ke atas", "ON_LOOKERS", "Pointup_out", false},
+    {4, "Berseru sambil melihat ke atas", "ON_LOOKERS", "Pointup_shout", true},
+    {4, "Mulai menunjuk ke depan", "ON_LOOKERS", "point_in", false},
+    {4, "Menunjuk ke depan", "ON_LOOKERS", "point_loop", true},
+    {4, "Selesai menunjuk ke depan", "ON_LOOKERS", "point_out", false},
+    {4, "Bersorak A", "ON_LOOKERS", "shout_01", true},
+    {4, "Bersorak B", "ON_LOOKERS", "shout_02", true},
+    {4, "Mulai bersorak", "ON_LOOKERS", "shout_in", false},
+    {4, "Bersorak berulang", "ON_LOOKERS", "shout_loop", true},
+    {4, "Selesai bersorak", "ON_LOOKERS", "shout_out", false},
+    {4, "Mulai melambaikan tangan", "ON_LOOKERS", "wave_in", false},
+    {4, "Melambaikan tangan", "ON_LOOKERS", "wave_loop", true},
+    {4, "Selesai melambaikan tangan", "ON_LOOKERS", "wave_out", false},
+    {4, "Facepalm", "MISC", "plyr_shkhead", false},
 
     // Gerakan
     {2, "Bangun dari posisi jatuh", "ped", "getup", false},
@@ -92,36 +128,36 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {3, "Berdiri kelelahan", "ped", "IDLE_tired", true},
 
     // Gestur
-    {4, "Menggunakan ATM", "ped", "ATM", false},
-    {4, "Mengunyah permen karet", "ped", "gum_eat", false},
-    {4, "Memanggil taksi", "ped", "IDLE_taxi", false},
-    {4, "Meminta tumpangan dari kiri", "MISC", "Hiker_Pose_L", false},
-    {4, "Meminta tumpangan dari kanan", "MISC", "Hiker_Pose", false},
+    {7, "Menggunakan ATM (butuh mesin ATM)", "ped", "ATM", true},
+    {4, "Mengunyah permen karet", "ped", "gum_eat", true},
+    {4, "Memanggil taksi", "ped", "IDLE_taxi", true},
+    {4, "Memberi isyarat taksi dari kiri", "MISC", "Hiker_Pose_L", true},
+    {4, "Memberi isyarat taksi dari kanan", "MISC", "Hiker_Pose", true},
 
     // Tarian
-    {5, "Tepuk tangan A", "DANCING", "bd_clap", false},
+    {5, "Tepuk tangan A", "DANCING", "bd_clap", true},
     {5, "Tepuk tangan B", "DANCING", "bd_clap1", false},
     {5, "Menari berulang", "DANCING", "dance_loop", true},
-    {5, "Gerakan tari bawah", "DANCING", "DAN_Down_A", false},
-    {5, "Gerakan tari kiri", "DANCING", "DAN_Left_A", false},
+    {5, "Gerakan tari bawah", "DANCING", "DAN_Down_A", true},
+    {5, "Gerakan tari kiri", "DANCING", "DAN_Left_A", true},
     {5, "Gerakan tari utama", "DANCING", "DAN_Loop_A", true},
-    {5, "Gerakan tari kanan", "DANCING", "DAN_Right_A", false},
-    {5, "Gerakan tari atas", "DANCING", "DAN_Up_A", false},
-    {5, "Tari gaya pria A", "DANCING", "dnce_M_a", false},
-    {5, "Tari gaya pria B", "DANCING", "dnce_M_b", false},
-    {5, "Tari gaya pria C", "DANCING", "dnce_M_c", false},
-    {5, "Tari gaya pria D", "DANCING", "dnce_M_d", false},
-    {5, "Tari gaya pria E", "DANCING", "dnce_M_e", false},
-    {5, "Gerakan DJ A", "SCRATCHING", "scdldlp", false},
-    {5, "Gerakan DJ B", "SCRATCHING", "scdlulp", false},
-    {5, "Gerakan DJ C", "SCRATCHING", "scdrdlp", false},
-    {5, "Gerakan DJ D", "SCRATCHING", "scdrulp", false},
-    {5, "Gerakan DJ kiri A", "SCRATCHING", "sclng_l", false},
-    {5, "Gerakan DJ kanan A", "SCRATCHING", "sclng_r", false},
-    {5, "Gerakan DJ kiri B", "SCRATCHING", "scmid_l", false},
-    {5, "Gerakan DJ kanan B", "SCRATCHING", "scmid_r", false},
-    {5, "Gerakan DJ pendek kiri", "SCRATCHING", "scshrtl", false},
-    {5, "Gerakan DJ pendek kanan", "SCRATCHING", "scshrtr", false},
+    {5, "Gerakan tari kanan", "DANCING", "DAN_Right_A", true},
+    {5, "Gerakan tari atas", "DANCING", "DAN_Up_A", true},
+    {5, "Tari gaya pria A", "DANCING", "dnce_M_a", true},
+    {5, "Tari gaya pria B", "DANCING", "dnce_M_b", true},
+    {5, "Tari gaya pria C", "DANCING", "dnce_M_c", true},
+    {5, "Tari gaya pria D", "DANCING", "dnce_M_d", true},
+    {5, "Tari gaya pria E", "DANCING", "dnce_M_e", true},
+    {5, "Gerakan DJ A", "SCRATCHING", "scdldlp", true},
+    {5, "Gerakan DJ B", "SCRATCHING", "scdlulp", true},
+    {5, "Gerakan DJ C", "SCRATCHING", "scdrdlp", true},
+    {5, "Gerakan DJ D", "SCRATCHING", "scdrulp", true},
+    {5, "Gerakan DJ kiri A", "SCRATCHING", "sclng_l", true},
+    {5, "Gerakan DJ kanan A", "SCRATCHING", "sclng_r", true},
+    {5, "Gerakan DJ kiri B", "SCRATCHING", "scmid_l", true},
+    {5, "Gerakan DJ kanan B", "SCRATCHING", "scmid_r", true},
+    {5, "Gerakan DJ pendek kiri", "SCRATCHING", "scshrtl", true},
+    {5, "Gerakan DJ pendek kanan", "SCRATCHING", "scshrtr", true},
     {5, "Gerakan DJ putar kiri", "SCRATCHING", "sc_ltor", false},
     {5, "Gerakan DJ putar kanan", "SCRATCHING", "sc_rtol", false},
 
@@ -129,19 +165,19 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {6, "Mulai gerakan tai chi", "PARK", "Tai_Chi_in", false},
     {6, "Tai chi berulang", "PARK", "Tai_Chi_Loop", true},
     {6, "Akhiri gerakan tai chi", "PARK", "Tai_Chi_Out", false},
-    {6, "Mulai membersihkan jendela", "POOR", "WINWASH_Start", false},
-    {6, "Membersihkan jendela", "POOR", "WINWASH_Wash2Beg", false},
-    {6, "Mulai melayani pelanggan", "SHOP", "SHP_Serve_Start", false},
-    {6, "Menunggu pelanggan", "SHOP", "SHP_Serve_Idle", true},
-    {6, "Melayani pelanggan", "SHOP", "SHP_Serve_Loop", true},
-    {6, "Selesai melayani pelanggan", "SHOP", "SHP_Serve_End", false},
-    {6, "Mulai latihan bench press", "benchpress", "gym_bp_geton", false},
-    {6, "Turunkan beban bench press", "benchpress", "gym_bp_down", false},
-    {6, "Angkat beban bench press A", "benchpress", "gym_bp_up_A", false},
-    {6, "Angkat beban bench press B", "benchpress", "gym_bp_up_B", false},
-    {6, "Angkat beban bench press halus", "benchpress", "gym_bp_up_smooth", false},
-    {6, "Selesai latihan bench press", "benchpress", "gym_bp_getoff", false},
-    {6, "Selebrasi setelah latihan", "benchpress", "gym_bp_celebrate", false},
+    {7, "Mulai membersihkan jendela (butuh jendela)", "POOR", "WINWASH_Start", false},
+    {7, "Membersihkan jendela (butuh jendela)", "POOR", "WINWASH_Wash2Beg", false},
+    {7, "Mulai melayani pelanggan (butuh meja kasir)", "SHOP", "SHP_Serve_Start", false},
+    {7, "Menunggu pelanggan (di meja kasir)", "SHOP", "SHP_Serve_Idle", true},
+    {7, "Menghitung uang kasir (di meja kasir)", "SHOP", "SHP_Serve_Loop", true},
+    {7, "Selesai melayani pelanggan (di meja kasir)", "SHOP", "SHP_Serve_End", true},
+    {7, "Mulai latihan bench press (butuh alat)", "benchpress", "gym_bp_geton", false},
+    {7, "Turunkan beban bench press (butuh alat)", "benchpress", "gym_bp_down", false},
+    {7, "Angkat beban bench press A (butuh alat)", "benchpress", "gym_bp_up_A", false},
+    {7, "Angkat beban bench press B (butuh alat)", "benchpress", "gym_bp_up_B", false},
+    {7, "Angkat beban bench press halus (butuh alat)", "benchpress", "gym_bp_up_smooth", false},
+    {7, "Selesai latihan bench press (butuh alat)", "benchpress", "gym_bp_getoff", false},
+    {7, "Selebrasi setelah latihan bench press", "benchpress", "gym_bp_celebrate", true},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
@@ -1342,13 +1378,20 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
                 const float categoryWidth =
                     (ImGui::GetContentRegionAvail().x - categoryGap * 2.0f) / 3.0f;
-                for (int category = 0; category < 7; ++category) {
+                for (int category = 0; category < 8; ++category) {
                     if (category > 0 && (category % 3) != 0) ImGui::SameLine();
                     if (TouchSelectable(ActorAnimationCategoryName(category),
                                         state.actorAnimationCategory == category,
                                         0, ImVec2(categoryWidth, 34.0f * s))) {
                         state.actorAnimationCategory = category;
                     }
+                }
+
+                if (state.actorAnimationCategory == 7) {
+                    ImGui::TextWrapped(
+                        "Klip ini memerlukan konteks adegan seperti mesin ATM, jendela, meja kasir, "
+                        "atau alat bench press. DAMZ hanya memutar animasi; aktor tidak otomatis "
+                        "menyesuaikan posisi ke objek tersebut.");
                 }
 
                 std::string query = state.actorAnimationSearch;
