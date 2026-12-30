@@ -61,12 +61,12 @@ int main() {
 
     EntityCatalog custom;
     const std::string csv =
-        "object,1234,Test Object,Props,sa_stock,land,test_object,prop\\n"
-        "actor,280,Old Ped,Ped,sa_stock,land,cop,cop,6\\n"
-        "vehicle,411,Test Vehicle,Cars,sa_stock,land,infernus,car\\n"
-        "object,-2000,SA-MP Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\\n"
-        "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\\n"
-        "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\\n";
+        "object,1234,Test Object,Props,sa_stock,land,test_object,prop\n"
+        "actor,280,Old Ped,Ped,sa_stock,land,cop,cop,6\n"
+        "vehicle,411,Test Vehicle,Cars,sa_stock,land,infernus,car\n"
+        "object,-2000,SA-MP Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\n"
+        "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\n"
+        "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\n";
     Check(custom.LoadCatalogText(csv), "custom catalogue accepts supported rows");
     Check(custom.Filter(0, "").size() == 3 &&
           custom.Filter(1, "").size() == 2 &&
@@ -95,8 +95,8 @@ int main() {
         std::ofstream txd(texturesDir + "/wallzzz.txd", std::ios::binary);
         txd << "txd";
         std::ofstream manifest(sampRoot + "/objects.csv");
-        manifest << "object,-2000,Wall,SA-MP Custom,samp_local,land,wall,wall,19379,wallzzz.dff,wallzzz.txd\\n"
-                 << "object,-2001,Missing,SA-MP Custom,samp_local,land,missing,missing,19379,missing.dff,missing.txd\\n";
+        manifest << "object,-2000,Wall,SA-MP Custom,samp_local,land,wall,wall,19379,wallzzz.dff,wallzzz.txd\n"
+                 << "object,-2001,Missing,SA-MP Custom,samp_local,land,missing,missing,19379,missing.dff,missing.txd\n";
     }
     EntityCatalog sampManifest;
     Check(sampManifest.LoadSampObjectManifest(sampRoot + "/objects.csv",
