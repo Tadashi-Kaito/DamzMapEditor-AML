@@ -219,23 +219,30 @@ def main() -> int:
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
         "item.loop",
-        "if (wasAlreadyApplied && (!item.loop || !g_blendActorAnimation)) continue;",
+        "if (wasAlreadyApplied) {",
+        "if (!item.loop) continue;",
+        "activeAssociations",
+        "previousApplied.association",
+        "g_appliedActorAnimations.erase(item.key);",
+        "wasAlreadyApplied = false;",
         "SnapshotActorAnimationAssociations",
         "FadeTrackedActorAnimation",
         "AddAnimation fallback",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+        "SetActorAnimationLoopFlag(association, item.loop)",
+        "loopFlagSet",
     ))
     require_tokens(source, "safe animation association replacement", (
         "g_getFirstActorAnimation",
         "g_getNextActorAnimation",
         "g_setActorAnimationBlend",
-        "g_setActorAnimationFlag",
-        "if (g_setActorAnimationFlag)",
-        "kAnimationBlendAutoRemoveFlag",
+        "SetActorAnimationLoopFlag",
+        "ActorAnimationAssociationLayout64",
+        "kAnimationLoopedFlag",
         "previousApplied.association",
         "associationExistedBefore",
         "native associations will not be removed",
-        "SetBlend alone is sufficient to fade",
+        "Fade only the association owned by this editor",
     ))
     require_tokens(animations, "global GTA AnimationId semantics", (
         "AnimationId is a global GTA animation enum",
@@ -245,8 +252,14 @@ def main() -> int:
         raise AssertionError("global AnimationId values must not be treated as local indexes")
     if "RpAnimBlendClumpRemoveAllAssociations" in source:
         raise AssertionError("animation replacement must not remove all native GTA associations")
-    if "applied->second.revision == item.revision) continue;" in animations:
-        raise AssertionError("actor animation must be reasserted after ped AI processing")
+    require_tokens(source, "ARM64 animation association loop flag layout", (
+        "static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46",
+        "constexpr uint16_t kAnimationLoopedFlag = 0x2u;",
+        "layout->flags = static_cast<uint16_t>(layout->flags | kAnimationLoopedFlag);",
+        "layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);",
+    ))
+    if "kAnimationBlendAutoRemoveFlag" in source or "g_setActorAnimationFlag" in source:
+        raise AssertionError("animation freeze-last-frame flag must not be misused as auto-remove")
 
     rotations = extract_braced_block(source, "static void ApplyPendingActorRotations()")
     require_tokens(rotations, "ApplyPendingActorRotations", (
@@ -257,6 +270,8 @@ def main() -> int:
         "g_appliedActorRotations",
         "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
+        "const bool hasAnimation = entity.anim.dict == \"stock\" && !entity.anim.name.empty();",
+        "entity.pos, hasAnimation",
         "const bool yawOnlySimpleTransform",
         "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
         "if (yawOnlySimpleTransform)",
@@ -264,10 +279,12 @@ def main() -> int:
         "CSimpleTransform::heading",
         "const Vec3 simplePosition {",
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
+        "const Vec3 placementPosition = item.keepAtMapPlacement",
+        "item.placement",
         "placeable->matrix->tx = placementPosition.x;",
         "const bool hasLiveFramePosition =",
         "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
-        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
+        "const Vec3 positionBeforeOrientation = item.keepAtMapPlacement",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
         "CMatrix::SetRotate resets its translation",
     ))
@@ -275,19 +292,21 @@ def main() -> int:
         "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
         "const bool unchangedRotation =",
         "lastAppliedRotation->second.entity == item.entity",
-        "if (unchangedRotation) continue;",
+        "if (unchangedRotation && !item.keepAtMapPlacement) continue;",
     ))
-    require_order(rotations, "unchanged actor rotation is skipped before touching the actor matrix", (
+    require_order(rotations, "unchanged static rotation is skipped but animated placement is restored", (
         "if (live == g_liveEntities.end() || live->second.ptr != item.entity",
         "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
-        "if (unchangedRotation) continue;",
+        "if (unchangedRotation && !item.keepAtMapPlacement) continue;",
         "auto* placeable = static_cast<PlaceableLayout*>(item.entity);",
     ))
 
-    require_tokens(rotations, "animated actor rotation preserves the live RenderWare root position", (
-        "positionSource = hasLiveFramePosition",
-        '"RenderWare root frame"',
-        '"CPlaceable fallback"',
+    require_tokens(rotations, "animated actors are anchored to saved mapping coordinates", (
+        "positionSource = item.keepAtMapPlacement",
+        '"map placement"',
+        "item.placement",
+        "entity.anim.dict == \"stock\"",
+        "entity.anim.name.empty()",
     ))
     require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
         "const bool yawOnlySimpleTransform",
@@ -304,7 +323,7 @@ def main() -> int:
         "placeable->matrix->tx = placementPosition.x;",
         "const bool hasLiveFramePosition =",
         "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
-        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
+        "const Vec3 positionBeforeOrientation = item.keepAtMapPlacement",
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
@@ -507,7 +526,8 @@ def main() -> int:
     ))
     require_tokens(rotations, "first actor rotation preserves current RenderWare placement", (
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
-        "const Vec3 placementPosition = hasFramePosition ? framePosition : simplePosition;",
+        "const Vec3 placementPosition = item.keepAtMapPlacement",
+        "item.placement",
         "placeable->matrix->tx = placementPosition.x;",
         "placeable->matrix->ty = placementPosition.y;",
         "placeable->matrix->tz = placementPosition.z;",
@@ -515,7 +535,7 @@ def main() -> int:
     require_order(rotations, "actor orientation must not change world placement", (
         "const bool hasLiveFramePosition =",
         "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
-        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
+        "const Vec3 positionBeforeOrientation = item.keepAtMapPlacement",
         "if (g_setPlaceableOrientation)",
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
