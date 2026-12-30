@@ -170,7 +170,7 @@ int main() {
               "stock vehicle model IDs are unique");
     }
 
-    Check(actors.size() == 299, "all 299 defined stock ped IDE entries (IDs 0-299, excluding undefined ID 74) are present");
+    Check(actors.size() == 312, "299 stock ped IDE entries plus 13 named special actors are present");
     std::set<int32_t> uniqueActorIds;
     for (const CatalogEntry& entry : actors) {
         Check(entry.type == EntityType::Actor && !entry.modelName.empty() && entry.pedType >= 0 && entry.pedType <= 31,
