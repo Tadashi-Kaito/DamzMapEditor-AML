@@ -286,7 +286,7 @@ struct ActorAnimationAssociationLayout64 {
     void* linkNext;
     void* linkPrevious;
     uint16_t numBlendNodes;
-    uint16_t animGroup;
+    int16_t animGroup;
     void* nodeArray;
     void* hierarchy;
     float blendAmount;
@@ -3003,8 +3003,9 @@ static void ApplyPendingActorAnimations() {
         }
 
         // Legacy map files store groupId:globalAnimationId. New presets store
-        // the open.mp library + animation name and resolve them against GTA's
-        // native CAnimBlendStaticAssociation table after that IFP is streamed.
+        // an IFP library + animation name and resolve the CAnimBlendHierarchy
+        // directly from that loaded block. This avoids depending on the much
+        // smaller static association-group table.
         if (!g_getAnimationBlockIndex || !g_getAnimationBlock ||
             (legacyStockKey && !g_getAnimationBlockName) ||
             (!legacyStockKey &&
@@ -3279,7 +3280,7 @@ static void ApplyPendingActorAnimations() {
             if (owned) RememberTrackedOwnedActorAnimation(appliedAnimation);
             g_reportedActorAnimationIssues.erase(item.key);
             if (!wasAlreadyApplied) {
-                WriteLog("Applied stock actor animation via %s group=%d anim=%d loop=%d loopFlag=%d owned=%d "
+                WriteLog("Applied actor animation via %s group=%d anim=%d loop=%d loopFlag=%d owned=%d "
                          "(S%d:#%llu association=%p).",
                          animationApi, groupId, animationId, item.loop ? 1 : 0,
                          loopFlagSet ? 1 : 0, owned ? 1 : 0,
@@ -3287,8 +3288,9 @@ static void ApplyPendingActorAnimations() {
                          association);
             }
         } else if (!issueAlreadyReported && !(wasAlreadyApplied && !g_blendActorAnimation)) {
-            WriteLog("WARN: stock actor animation unavailable via %s group=%d anim=%d loop=%d (S%d:#%llu).",
-                     animationApi, groupId, animationId, item.loop ? 1 : 0, item.key.ownerSlot,
+            WriteLog("WARN: actor animation unavailable via %s library=%s name=%s group=%d anim=%d loop=%d (S%d:#%llu).",
+                     animationApi, animationBlockName, item.encoded.c_str(), groupId, animationId,
+                     item.loop ? 1 : 0, item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
             g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
         }
