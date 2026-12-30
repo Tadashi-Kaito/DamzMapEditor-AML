@@ -136,30 +136,36 @@ absent(MAIN, "runtime", (
 ))
 expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
 
-# World Editor uses a Model ID filter but deletes only exact raycast instances.
-pick = extract(MAIN, "static bool PickWorldBuilding(")
-expect(pick, "World Editor ID raycast", (
-    "expectedModelId < 0", "g_find3rdPersonCamTargetVector",
-    "g_processLineOfSight", "g_isBuildingPointerValid",
-    "actualModelId != expectedModelId", "outCandidate->record",
-    "prefix->randomSeed", "MatchesDeletedWorldBuilding",
+# World Editor searches the live static-building registry and selects one exact instance.
+search = extract(MAIN, "static bool FindWorldBuildingInstances(")
+expect(search, "World Editor Model ID instance search", (
+    "expectedModelId < 0", "g_worldTrackingReady",
+    "g_worldTrackedBuildings", "g_isBuildingPointerValid",
+    "actualModelId == expectedModelId", "kWorldInstanceMaxDistanceMeters",
+    "MatchesDeletedWorldBuilding", "result.target.entity = entity",
+    "result.target.randomSeed = prefix->randomSeed",
+    "std::sort(matches.begin()", "kMaxWorldInstanceResults",
 ))
-absent(pick, "World Editor ID raycast", (
-    "g_getBuildingPool", "BuildWorldBuildingGroup",
-    "g_isObjectPointerValid", "g_isVehiclePointerValid",
-    "EntityType::Object", "EntityType::Vehicle",
+absent(search, "World Editor Model ID search", (
+    "g_find3rdPersonCamTargetVector", "g_processLineOfSight",
+    "g_worldRemove(", "g_worldAdd(",
 ))
 world_add = extract(MAIN, "static void HookedWorldAdd(")
-expect(world_add, "persistent exact-instance filter", (
+expect(world_add, "persistent exact-instance filter and live registry", (
     "g_isBuildingPointerValid", "MatchesDeletedWorldBuilding",
-    "prefix->randomSeed", "g_origWorldAdd",
-    "return; // Keep this IPL building out",
+    "g_origWorldAdd", "g_worldTrackedBuildings[entity]",
+))
+world_remove = extract(MAIN, "static void HookedWorldRemove(")
+expect(world_remove, "streamed-out building tracking cleanup", (
+    "g_worldTrackedBuildings.erase(entity)", "g_origWorldRemove",
 ))
 world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
-expect(world_tick, "World Editor explicit instance staging", (
-    "g_worldRequestedModelId.exchange", "PickWorldBuilding(requestedModelId",
-    "g_worldAddTargetRequested.exchange", "g_worldClearGroupRequested.exchange",
-    "g_worldSelectedGroup.push_back(candidate)",
+expect(world_tick, "World Editor exact instance selection", (
+    "g_worldRequestedModelId.exchange", "FindWorldBuildingInstances",
+    "g_worldInstanceResults = std::move(found)",
+    "g_worldSelectInstanceRequested.exchange", "requestedToken",
+    "g_worldTrackedBuildings.find(found->target.entity)",
+    "g_worldAddTargetRequested.exchange", "g_worldSelectedGroup.push_back(candidate)",
     "g_worldDeleteRequested.exchange", "SaveWorldRemovalRecords",
     "g_worldRemove(item.entity)", "g_worldUndoStack.back().groupId",
     "g_worldUndoStack.pop_back()", "g_worldAdd(entity)",
@@ -171,13 +177,19 @@ expect(MAIN, "persistent exact instance storage", (
     "record.randomSeed", "SameWorldRemoval",
 ))
 expect(callbacks, "World Editor UI callbacks", (
-    "onWorldPickTarget", "onWorldAddTargetToGroup",
+    "onWorldPickTarget", "onWorldSelectInstance", "onWorldAddTargetToGroup",
     "onWorldClearGroup", "onWorldDeleteTarget", "onWorldUndo",
 ))
-expect(UI, "World Editor Model ID workflow", (
+expect(UI, "World Editor Model ID list workflow", (
     'DrawSegTab("Dunia"', "DrawWorldTab(state, callbacks, s)",
-    "worldModelIdInput", "TAMPILKAN OBJEK ID INI",
+    "worldModelIdInput", "CARI INSTANCE MODEL ID",
+    "worldInstances", "TouchSelectable(label, selected)",
+    "onWorldSelectInstance", "SATU INSTANCE DIPILIH",
     "TAMBAHKAN INSTANCE KE GRUP", "HAPUS GRUP (%zu INSTANCE)",
-    "URUNGKAN GRUP TERAKHIR", "ID hanya menyaring jenis model",
+    "URUNGKAN GRUP TERAKHIR", "Tidak ada penghapusan massal",
+))
+expect(STATE, "World Editor instance display state", (
+    "WorldInstanceInfo", "worldInstanceSearchReady", "worldInstancesModelId",
+    "worldInstanceTotal", "worldTargetToken",
 ))
 print("protected_core_checks: PASS")

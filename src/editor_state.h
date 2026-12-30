@@ -42,6 +42,13 @@ struct Vec3 {
     float z = 0.0f;
 };
 
+struct WorldInstanceInfo {
+    uint64_t token = 0;
+    int32_t modelId = -1;
+    Vec3 pos {};
+    float distance = 0.0f;
+};
+
 // Legacy map-file compatibility only. The mapping editor does not apply animations.
 ;
 
@@ -167,9 +174,14 @@ struct EditorState {
 
     // World Editor only targets stock static CBuilding map entities.
     bool worldTargetValid = false;
+    uint64_t worldTargetToken = 0;
     int32_t worldTargetModelId = -1;
     Vec3 worldTargetPos {};
     char worldModelIdInput[12] = {};
+    bool worldInstanceSearchReady = false;
+    int32_t worldInstancesModelId = -1;
+    size_t worldInstanceTotal = 0;
+    std::vector<WorldInstanceInfo> worldInstances;
     size_t worldRemovedCount = 0;
     size_t worldTargetGroupCount = 0; // number of currently staged exact world instances
     bool worldRemovalReady = false;

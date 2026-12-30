@@ -27,6 +27,7 @@ struct EditorUiCallbacks {
     std::function<void()> onTransformCancel;
     std::function<void()> onDeleteSelected;
     std::function<void(int32_t modelId)> onWorldPickTarget;
+    std::function<void(uint64_t token)> onWorldSelectInstance;
     std::function<void()> onWorldAddTargetToGroup;
     std::function<void()> onWorldClearGroup;
     std::function<void()> onWorldDeleteTarget;

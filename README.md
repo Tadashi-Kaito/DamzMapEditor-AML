@@ -50,36 +50,35 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
 
 
-## World Editor (Model ID + exact instance selection)
+## World Editor (Model ID + daftar instance)
 
-The **Dunia** tab accepts a stock GTA model ID and uses the active camera raycast
-to preview only the `CBuilding` instance currently under the crosshair. A Model ID
-identifies an asset type, not a unique placement: many trees, fences, lamps, or
-building pieces can share the same model ID. A requested ID must match the actual
-raycast hit before the marker is shown.
+Tab **Dunia** menerima Model ID GTA dan mencari instance bangunan statis
+(`CBuilding`) yang sedang tercatat berada di `CWorld` di sekitar pemain.
+Daftar menunjukkan ID, jarak, dan koordinat setiap instance. Hasil diurutkan
+dari yang terdekat; maksimal 256 instance ditampilkan per pencarian.
 
-- **Tampilkan Objek ID Ini** marks one exact instance, not every placement using
-  that ID. The selected identity includes model ID, world position, and the
-  entity's random seed.
-- **Tambahkan Instance ke Grup** stages the exact raycast instance. To remove a
-  multi-part structure, aim at each component, enter that component's model ID,
-  preview it, and explicitly add it to the same group. The UI shows the staged
-  instance count before deletion. Duplicate staging of the same instance is blocked.
-- **Hapus Grup** removes only the staged pointers after re-validating their model
-  IDs, positions, random seeds, and building-pool validity on the game thread.
-  It never expands a deletion to every world instance with the same model ID.
-- Removed placements are stored in `world_removals.csv` as a group transaction
-  (`group ID + model ID + random seed + world position`). New files use version 3;
-  version 1 and 2 files remain readable. The `CWorld::Add` filter checks the same
-  per-instance identity when placements are streamed back into the world.
-- **Kosongkan Grup** discards staged selections without deleting anything.
-  **Urungkan Grup Terakhir** clears the last saved group; after a restart the
-  affected entities return as the area streams again.
-- The World Editor targets stock static `CBuilding` entities. Dynamic `CObject`
-  instances, mission objects, vehicles, and editor mapping entities remain
-  outside this first implementation.
+- **Cari Instance Model ID** mengumpulkan daftar untuk satu jenis model.
+  Model ID bukan identitas unik penempatan, sehingga beberapa instance bisa
+  mempunyai ID yang sama.
+- Pilih satu baris pada daftar untuk menandai hanya satu instance. Identitas
+  dipertahankan sebagai pointer runtime plus validasi Model ID, posisi, random
+  seed, dan status keanggotaan pada `CWorld`.
+- **Tambahkan Instance ke Grup** menambahkan hanya instance yang sedang
+  ditandai. Untuk bangunan multi-bagian, cari ID komponen lain dan pilih
+  bagian-bagiannya secara eksplisit.
+- **Hapus Grup** tidak pernah menghapus massal hanya berdasarkan Model ID.
+  Sebelum menghapus, semua pointer dan identitas instance diperiksa ulang pada
+  game thread.
+- Daftar runtime dibangun dari hook `CWorld::Add/Remove`; hanya bangunan
+  statis yang sudah dimuat/tercatat yang dapat dicari. Maksimal 256 hasil
+  terdekat ditampilkan bila jumlah cocok lebih banyak.
+- Penghapusan disimpan ke `world_removals.csv` sebagai transaksi grup
+  (`group ID + model ID + random seed + world position`). Berkas v1/v2 tetap
+  dapat dibaca; filter `CWorld::Add` menerapkan identitas instance yang sama
+  saat area dimuat ulang.
+- **Kosongkan Grup** membatalkan pilihan tanpa menghapus objek.
+  **Urungkan Grup Terakhir** mengembalikan grup terakhir yang dihapus.
 
-This design intentionally avoids relying on the `GetBuildingPool` and
-`CEntity::GetColModel` exports because they are not resolved in the tested game
-environment. It also avoids treating the model ID as a unique instance identifier.
-Host tests and ARM64 CI do not replace validation inside GTA SA 2.10 on a device.
+World Editor ini menargetkan bangunan statis GTA (`CBuilding`), bukan objek
+dinamis `CObject`, objek misi, kendaraan, atau mapping buatan editor.
+Pencarian/hasil CI belum menggantikan pengujian langsung di GTA SA 2.10.
