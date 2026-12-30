@@ -226,6 +226,33 @@ def main() -> int:
         "g_setPedCreatedBy =",
         "PED_MISSION",
     ))
+
+    ped_render = extract_braced_block(source, "static void HookedPedRender(void* ped)")
+    require_tokens(ped_render, "actor render-entry diagnostic", (
+        "g_actorRenderTrace.find(ped)",
+        "CPed::Render entered",
+        "g_origPedRender",
+    ))
+    entity_render = extract_braced_block(source, "static void HookedEntityRender(void* entity)")
+    require_tokens(entity_render, "actor base-render diagnostic", (
+        "g_actorRenderTrace.find(entity)",
+        "CEntity::Render reached",
+        "g_origEntityRender",
+    ))
+    actor_audit = extract_braced_block(source, "static void AuditLiveActors()")
+    require_tokens(actor_audit, "actor runtime audit", (
+        "g_isPedPointerValid",
+        "g_getEntityOnScreen",
+        "ACTOR_AUDIT",
+        "renderTrace",
+        "kEntityVisibleMask",
+    ))
+    require_tokens(source, "actor render diagnostics registration", (
+        'GetSym(gameLib, "_ZN7CEntity6RenderEv")',
+        'GetSym(gameLib, "_ZN4CPed6RenderEv")',
+        'GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv")',
+        "g_actorRenderTrace[gameEnt] = 0",
+    ))
     special_preempt = extract_braced_block(source, "if (c.type == EntityType::Actor && specialActor)")
     require_tokens(special_preempt, "preview special slot preemption", (
         "canRecyclePrevious",
