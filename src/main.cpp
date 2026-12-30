@@ -808,6 +808,31 @@ static void InitDataDirectories() {
              (root + "/maps").c_str(), androidContext.packageName.c_str(),
              androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
 }
+static void EnsureSampManifestTemplate() {
+    const std::string path = g_state.dataRoot + "/SA-MP/objects.csv";
+    if (::access(path.c_str(), F_OK) == 0) return;
+    FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file) {
+        WriteLog("WARN: cannot create SA-MP manifest template: %s (errno=%d).",
+                 path.c_str(), errno);
+        return;
+    }
+    std::fputs(
+        "# DamzMapEditor SA-MP simple object manifest\n"
+        "# Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile\n"
+        "# modelId: SA-MP virtual object ID from -1000 to -30000\n"
+        "# baseModelId: stock GTA object used for collision and fallback\n"
+        "# Place DFF in SA-MP/models and TXD in SA-MP/textures.\n"
+        "# Example (uncomment after copying both files):\n"
+        "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\n",
+        file);
+    if (std::fclose(file) != 0) {
+        WriteLog("WARN: failed to finish SA-MP manifest template: %s.", path.c_str());
+    } else {
+        WriteLog("Created SA-MP manifest template: %s.", path.c_str());
+    }
+}
+
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
     if (cmd.cmd == WorldCmdType::Spawn) {
@@ -2885,10 +2910,15 @@ ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
     LoadWorldRemovalRecords();
+    EnsureSampManifestTemplate();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Stock catalog data is embedded into the plugin at build time. No catalog files are needed on the device.
-    const bool loadedCustom = false;
+    // Stock objects are embedded; SA-MP custom models are registered separately
+    // from a manifest whose DFF/TXD files are verified before entries are exposed.
+    const std::string sampModels = g_state.dataRoot + "/SA-MP/models";
+    const std::string sampTextures = g_state.dataRoot + "/SA-MP/textures";
+    const bool loadedCustom = g_catalog.LoadSampObjectManifest(
+        g_state.dataRoot + "/SA-MP/objects.csv", sampModels, sampTextures);
     SetupCallbacks();
     RefreshSlotList();
 
@@ -2947,6 +2977,58 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
         g_calcScreenCoors = reinterpret_cast<CalcScreenCoorsFn>(
             aml->GetSym(gameLib, "_ZN7CSprite15CalcScreenCoorsERK5RwV3dPS0_PfS4_bb"));
+
+        // SA-MP simple objects: one stock base model supplies collision while
+        // a local RenderWare DFF atomic and TXD provide the visible model.
+        g_txdAddSlot = reinterpret_cast<TxdAddSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore10AddTxdSlotEPKcS1_b"));
+        g_txdFindSlot = reinterpret_cast<TxdFindSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore11FindTxdSlotEPKc"));
+        g_txdLoad = reinterpret_cast<TxdLoadFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore7LoadTxdEiPKc"));
+        g_txdRemoveSlot = reinterpret_cast<TxdRemoveSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13RemoveTxdSlotEi"));
+        g_txdSetCurrent = reinterpret_cast<TxdSetCurrentFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13SetCurrentTxdEiPKc"));
+        g_txdPushCurrent = reinterpret_cast<TxdStackFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore14PushCurrentTxdEv"));
+        g_txdPopCurrent = reinterpret_cast<TxdStackFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13PopCurrentTxdEv"));
+        g_rwStreamOpen = reinterpret_cast<RwStreamOpenFn>(
+            aml->GetSym(gameLib, "_Z12RwStreamOpen12RwStreamType18RwStreamAccessTypePKv"));
+        g_rwStreamFindChunk = reinterpret_cast<RwStreamFindChunkFn>(
+            aml->GetSym(gameLib, "_Z17RwStreamFindChunkP8RwStreamjPjS1_"));
+        g_rwStreamClose = reinterpret_cast<RwStreamCloseFn>(
+            aml->GetSym(gameLib, "_Z13RwStreamCloseP8RwStreamPv"));
+        g_rpClumpStreamRead = reinterpret_cast<RpClumpStreamReadFn>(
+            aml->GetSym(gameLib, "_Z17RpClumpStreamReadP8RwStream"));
+        g_rpClumpDestroy = reinterpret_cast<RpClumpDestroyFn>(
+            aml->GetSym(gameLib, "_Z14RpClumpDestroyP7RpClump"));
+        g_getFirstAtomic = reinterpret_cast<RpGetFirstAtomicFn>(
+            aml->GetSym(gameLib, "_Z14GetFirstAtomicP7RpClump"));
+        g_rpAtomicClone = reinterpret_cast<RpAtomicCloneFn>(
+            aml->GetSym(gameLib, "_Z13RpAtomicCloneP8RpAtomic"));
+        g_rpAtomicDestroy = reinterpret_cast<RpAtomicDestroyFn>(
+            aml->GetSym(gameLib, "_Z15RpAtomicDestroyP8RpAtomic"));
+        g_rwFrameCreate = reinterpret_cast<RwFrameCreateFn>(
+            aml->GetSym(gameLib, "_Z13RwFrameCreatev"));
+        g_rwFrameDestroy = reinterpret_cast<RwFrameDestroyFn>(
+            aml->GetSym(gameLib, "_Z14RwFrameDestroyP7RwFrame"));
+        g_rpAtomicSetFrame = reinterpret_cast<RpAtomicSetFrameFn>(
+            aml->GetSym(gameLib, "_Z16RpAtomicSetFrameP8RpAtomicP7RwFrame"));
+        g_atomicDefaultRenderCallBack = reinterpret_cast<void*>(
+            aml->GetSym(gameLib, "_Z27AtomicDefaultRenderCallBackP8RpAtomic"));
+        WriteLog("SA-MP loader symbols: txdAdd=%p txdLoad=%p txdCurrent=%p streamOpen=%p clumpRead=%p atomicClone=%p atomicDestroy=%p frameCreate=%p setFrame=%p renderCB=%p.",
+                 reinterpret_cast<void*>(g_txdAddSlot),
+                 reinterpret_cast<void*>(g_txdLoad),
+                 reinterpret_cast<void*>(g_txdSetCurrent),
+                 reinterpret_cast<void*>(g_rwStreamOpen),
+                 reinterpret_cast<void*>(g_rpClumpStreamRead),
+                 reinterpret_cast<void*>(g_rpAtomicClone),
+                 reinterpret_cast<void*>(g_rpAtomicDestroy),
+                 reinterpret_cast<void*>(g_rwFrameCreate),
+                 reinterpret_cast<void*>(g_rpAtomicSetFrame),
+                 g_atomicDefaultRenderCallBack);
         WriteLog("Screen marker projection: CalcScreenCoors=%p.",
                  reinterpret_cast<void*>(g_calcScreenCoors));
         if (!g_calcScreenCoors) {
