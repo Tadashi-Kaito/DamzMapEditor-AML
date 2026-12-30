@@ -273,9 +273,15 @@ public:
 
     bool ReadAnim(AnimMetadata& anim) {
         if (!Consume('{')) return false;
+        bool hasLoopProperty = false;
         while (pos_ < s_.size()) {
             SkipWs();
-            if (Consume('}')) return true;
+            if (Consume('}')) {
+                if (!hasLoopProperty && anim.dict == "stock") {
+                    anim.loop = !IsOneShotStockActorAnimation(anim.name);
+                }
+                return true;
+            }
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
             if (k == "dict") {
@@ -284,6 +290,7 @@ public:
                 if (!ReadString(anim.name)) return false;
             } else if (k == "loop") {
                 if (!ReadBool(anim.loop)) return false;
+                hasLoopProperty = true;
             } else {
                 SkipValue();
             }
