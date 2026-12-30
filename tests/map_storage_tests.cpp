@@ -101,6 +101,26 @@ int main() {
 
     Check(SaveSlotAtomic(mapsDir, 2, source, &error), "atomic save slot 2");
 
+    MapEntity sampObject = MakeEntity(20, 200, EntityType::Object, -2000);
+    sampObject.label = "SA-MP Wall";
+    sampObject.source = "samp_local";
+    sampObject.baseModelId = 19379;
+    sampObject.dffFile = "wallzzz.dff";
+    sampObject.txdFile = "wallzzz.txd";
+    std::vector<MapEntity> sampEntities { sampObject };
+    Check(SaveSlotAtomic(mapsDir, 20, sampEntities, &error),
+          "save mapping with SA-MP virtual object metadata");
+    std::vector<MapEntity> sampLoaded;
+    Check(LoadSlotIntoWorld(mapsDir, 20, sampLoaded, nullptr, &error),
+          "load mapping with SA-MP virtual object metadata");
+    Check(sampLoaded.size() == 1 && sampLoaded[0].modelId == -2000 &&
+          sampLoaded[0].source == "samp_local" &&
+          sampLoaded[0].baseModelId == 19379 &&
+          sampLoaded[0].dffFile == "wallzzz.dff" &&
+          sampLoaded[0].txdFile == "wallzzz.txd",
+          "SA-MP virtual object and its files round-trip in map JSON");
+    UnloadSlotFromWorld(20, sampLoaded);
+
     std::vector<MapEntity> namedEntities;
     namedEntities.push_back(MakeEntity(3, 30, EntityType::Object, 1234));
     Check(SaveNamedSlotAtomic(mapsDir, 3, "Kota Bandung", namedEntities, &error),
