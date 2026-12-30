@@ -218,19 +218,22 @@ int main() {
           {"uid":3,"type":"actor","model_id":280,"pos":[2,0,0],"rot":[0,0,0],
            "anim":{"dict":"stock","name":"0:148","loop":true}},
           {"uid":4,"type":"actor","model_id":280,"pos":[3,0,0],"rot":[0,0,0],
-           "anim":{"dict":"stock","name":"0:150","loop":false}}
+           "anim":{"dict":"stock","name":"0:150","loop":false}},
+          {"uid":5,"type":"actor","model_id":280,"pos":[4,0,0],"rot":[0,0,0],
+           "anim":{"dict":"stock","name":"0:150","loop":true}}
         ]})json";
     }
     std::vector<MapEntity> legacyAnimationsLoaded;
     Check(LoadSlotIntoWorld(mapsDir, 15, legacyAnimationsLoaded, nullptr, &error),
           "legacy stock actor animations without loop metadata remain compatible");
-    Check(legacyAnimationsLoaded.size() == 4 &&
+    Check(legacyAnimationsLoaded.size() == 5 &&
           !legacyAnimationsLoaded[0].anim.loop &&
           legacyAnimationsLoaded[1].anim.loop,
           "legacy one-shot transitions infer non-looping while stock idles remain looping");
-    Check(legacyAnimationsLoaded[2].anim.loop &&
-          !legacyAnimationsLoaded[3].anim.loop,
-          "explicit saved loop policies override legacy animation inference");
+    Check(!legacyAnimationsLoaded[2].anim.loop &&
+          !legacyAnimationsLoaded[3].anim.loop &&
+          legacyAnimationsLoaded[4].anim.loop,
+          "known one-shots are normalized and explicit idle loop policies are preserved");
     UnloadSlotFromWorld(15, legacyAnimationsLoaded);
     std::remove(MakeSlotPath(mapsDir, 15).c_str());
     {
