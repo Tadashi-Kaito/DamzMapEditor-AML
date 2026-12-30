@@ -346,7 +346,7 @@ def main() -> int:
         "previousApplied.association",
         "associationExistedBefore",
         "native associations will not be removed",
-        "Fade only the association owned by this editor",
+        "A manually faded editor-owned association must be marked for removal",
     ))
     require_tokens(source, "persistent DAMZ actor animation association provenance", (
         "struct OwnedActorAnimationAssociation",
