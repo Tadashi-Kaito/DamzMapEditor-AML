@@ -63,6 +63,7 @@ constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORI
 constexpr uint16_t kAnimationLoopedFlag = 0x2u;
 constexpr uint16_t kAnimationFinishAutoRemoveFlag = 0x8u;
 constexpr size_t kMaxActorAnimationAssociations = 512;
+constexpr int kAnimationAssociationGroupCount = 118;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -2784,11 +2785,15 @@ static void PruneTrackedOwnedActorAnimations(void* actor, void* clump) {
 static bool SetActorAnimationLoopFlag(void* association, bool loop) {
     if (!association) return false;
     auto* layout = static_cast<ActorAnimationAssociationLayout64*>(association);
+    uint16_t flags = layout->flags;
     if (loop) {
-        layout->flags = static_cast<uint16_t>(layout->flags | kAnimationLoopedFlag);
+        flags = static_cast<uint16_t>((flags | kAnimationLoopedFlag) &
+                                      ~kAnimationFinishAutoRemoveFlag);
     } else {
-        layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);
+        flags = static_cast<uint16_t>((flags & ~kAnimationLoopedFlag) |
+                                      kAnimationFinishAutoRemoveFlag);
     }
+    layout->flags = flags;
     return true;
 }
 
@@ -2823,6 +2828,55 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
     WriteLog("Faded previous DAMZ actor animation group=%d anim=%d association=%p.",
              applied.groupId, applied.animationId, applied.association);
     return true;
+}
+
+// Resolve the stock static association for an IFP animation when one exists.
+// The group-based CAnimManager::BlendAnimation overload consumes metadata that
+// the hierarchy overload cannot infer (partial, facial, and synchronized flags).
+// Keep the raw hierarchy path for streamed/custom blocks without a stock entry.
+static bool ResolveActorAnimationAssociationByName(
+    const char* animationBlockName, const char* animationName, void* expectedHierarchy,
+    int32_t* groupIdOut, int32_t* animationIdOut, uint16_t* associationFlagsOut) {
+    if (groupIdOut) *groupIdOut = -1;
+    if (animationIdOut) *animationIdOut = -1;
+    if (associationFlagsOut) *associationFlagsOut = 0;
+    if (!animationBlockName || !animationBlockName[0] ||
+        !animationName || !animationName[0] || !expectedHierarchy ||
+        !g_getAnimationBlockName || !g_getActorAnimationAssociationByName) {
+        return false;
+    }
+
+    for (int32_t candidateGroup = 0;
+         candidateGroup < kAnimationAssociationGroupCount; ++candidateGroup) {
+        const char* candidateBlockName = g_getAnimationBlockName(candidateGroup);
+        if (!candidateBlockName ||
+            std::strcmp(candidateBlockName, animationBlockName) != 0) {
+            continue;
+        }
+
+        void* staticAssociation =
+            g_getActorAnimationAssociationByName(candidateGroup, animationName);
+        ActorAnimationStaticAssociationLayout64 metadata {};
+        if (!staticAssociation ||
+            !SafeReadMemory(&metadata, staticAssociation, sizeof(metadata))) {
+            continue;
+        }
+
+        const int32_t metadataGroupId = static_cast<int32_t>(metadata.groupId);
+        const int32_t metadataAnimationId = static_cast<int32_t>(metadata.animationId);
+        if (metadataGroupId != candidateGroup ||
+            metadataAnimationId < 0 || metadataAnimationId >= 2500 ||
+            metadata.numBlendNodes == 0 || metadata.numBlendNodes > 256 ||
+            !metadata.blendSequences || metadata.hierarchy != expectedHierarchy) {
+            continue;
+        }
+
+        if (groupIdOut) *groupIdOut = metadataGroupId;
+        if (animationIdOut) *animationIdOut = metadataAnimationId;
+        if (associationFlagsOut) *associationFlagsOut = metadata.flags;
+        return true;
+    }
+    return false;
 }
 
 static void ApplyPendingActorAnimations() {
@@ -3103,10 +3157,10 @@ static void ApplyPendingActorAnimations() {
             animationBlockStorage = item.library;
         }
 
-        // Legacy map files store groupId:globalAnimationId. New presets store
-        // an IFP library + animation name and resolve the CAnimBlendHierarchy
-        // directly from that loaded block. This avoids depending on the much
-        // smaller static association-group table.
+        // Legacy map files store groupId:globalAnimationId. New presets store an
+        // IFP library + animation name. Resolve the hierarchy from the loaded
+        // block, then prefer the stock static association when it exists so
+        // GTA can apply its per-animation body/facial/movement metadata.
         if (!g_getAnimationBlockIndex || !g_getAnimationBlock ||
             (legacyStockKey && !g_getAnimationBlockName) ||
             (!legacyStockKey &&
@@ -3305,6 +3359,22 @@ static void ApplyPendingActorAnimations() {
             }
         }
 
+        bool hasStaticAssociationMetadata = false;
+        uint16_t staticAssociationFlags = 0;
+        if (!legacyStockKey) {
+            hasStaticAssociationMetadata = ResolveActorAnimationAssociationByName(
+                animationBlockName, item.encoded.c_str(), animationHierarchy,
+                &groupId, &animationId, &staticAssociationFlags);
+            if (hasStaticAssociationMetadata) {
+                WriteLog("ACTOR_ANIM_METADATA matched block=%s name=%s group=%d anim=%d "
+                         "staticFlags=0x%x; using stock association semantics.",
+                         animationBlockName, item.encoded.c_str(), groupId, animationId,
+                         static_cast<unsigned>(staticAssociationFlags));
+            }
+        }
+        const bool useNativeGroupBlend =
+            hasStaticAssociationMetadata && g_blendActorAnimation;
+
         const bool samePreviousAnimation = hasPreviousApplied &&
             (animationHierarchy
                 ? previousApplied.hierarchy == animationHierarchy
@@ -3325,7 +3395,18 @@ static void ApplyPendingActorAnimations() {
             SnapshotActorAnimationAssociations(entityPrefix->rwObject);
         void* association = nullptr;
         const char* animationApi = "none";
-        if (animationHierarchy && g_blendActorAnimationHierarchy) {
+        if (animationHierarchy && useNativeGroupBlend) {
+            WriteLog("ACTOR_ANIM_APPLY before-stock-group-blend library=%s name=%s group=%d anim=%d "
+                     "staticFlags=0x%x clump=%p (S%d:#%llu).",
+                     animationBlockName, item.encoded.c_str(), groupId, animationId,
+                     static_cast<unsigned>(staticAssociationFlags), entityPrefix->rwObject,
+                     item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid));
+            association = g_blendActorAnimation(
+                entityPrefix->rwObject, groupId, animationId, 4.0f);
+            WriteLog("ACTOR_ANIM_APPLY after-stock-group-blend library=%s name=%s association=%p.",
+                     animationBlockName, item.encoded.c_str(), association);
+            animationApi = "BlendAnimation(group metadata)";
+        } else if (animationHierarchy && g_blendActorAnimationHierarchy) {
             const int32_t hierarchyFlags = item.loop
                 ? static_cast<int32_t>(kAnimationLoopedFlag)
                 : static_cast<int32_t>(kAnimationFinishAutoRemoveFlag);
@@ -3366,6 +3447,7 @@ static void ApplyPendingActorAnimations() {
                  previousApplied.owned) ||
                 IsTrackedOwnedActorAnimation(item.entity, association);
             const bool usedBlendAnimation =
+                (animationHierarchy && useNativeGroupBlend) ||
                 (animationHierarchy && g_blendActorAnimationHierarchy) ||
                 (!animationHierarchy && legacyStockKey && g_blendActorAnimation);
             const bool owned = (usedBlendAnimation && !associationExistedBefore) ||

@@ -291,8 +291,34 @@ def main() -> int:
     for required in required_hierarchy_path:
         if required not in main_source:
             fail(f"raw IFP hierarchy playback path is missing: {required}")
-    if "candidateGroup < 118" in main_source:
-        fail("catalog presets still depend on scanning static association groups")
+
+    # Prefer GTA's static association metadata whenever an IFP entry has one.
+    # That preserves the native body/facial/partial/synchronized blend rules.
+    required_stock_association_path = [
+        "static bool ResolveActorAnimationAssociationByName(",
+        "candidateGroup < kAnimationAssociationGroupCount",
+        "g_getAnimationBlockName(candidateGroup)",
+        "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
+        "metadata.hierarchy != expectedHierarchy",
+        "metadata.blendSequences",
+        "const bool useNativeGroupBlend",
+        "if (animationHierarchy && useNativeGroupBlend)",
+        "g_blendActorAnimation(",
+        '"BlendAnimation(group metadata)"',
+        "staticFlags=0x%x",
+    ]
+    for required in required_stock_association_path:
+        if required not in main_source:
+            fail(f"stock actor animation association path is missing: {required}")
+
+    required_loop_lifecycle = [
+        "flags = static_cast<uint16_t>((flags | kAnimationLoopedFlag) &",
+        "~kAnimationFinishAutoRemoveFlag",
+        "kAnimationFinishAutoRemoveFlag);",
+    ]
+    for required in required_loop_lifecycle:
+        if required not in main_source:
+            fail(f"actor animation loop/finish flag handling is missing: {required}")
 
     print(
         "actor_animation_catalog_tests: PASS "
