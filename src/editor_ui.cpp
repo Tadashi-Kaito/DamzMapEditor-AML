@@ -58,8 +58,8 @@ struct ActorAnimationPreset {
 };
 
 static const char* ActorAnimationCategoryName(int category) {
-    static const char* names[] = { "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Bertarung" };
-    return (category >= 0 && category < 6) ? names[category] : names[0];
+    static const char* names[] = { "Duduk", "Mengobrol", "Gerakan", "Santai", "Gestur", "Bertarung", "Reaksi" };
+    return (category >= 0 && category < 7) ? names[category] : names[0];
 }
 
 // GTA AnimationId values are global IDs that already include each association
@@ -102,8 +102,8 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     // Santai
     {3, "Berdiri santai", 0, 3, "stock", "0:3", true},
     {3, "Berdiri kelelahan", 0, 10, "stock", "0:10", true},
-    {3, "Idle tangan di belakang", 0, 8, "stock", "0:8", true},
-    {3, "Idle tangan di belakang (varian)", 0, 9, "stock", "0:9", true},
+    {3, "Idle tangan di belakang kepala A", 0, 8, "stock", "0:8", true},
+    {3, "Idle tangan di belakang kepala B", 0, 9, "stock", "0:9", true},
     {3, "Memanggil taksi", 0, 13, "stock", "0:13", false},
     {3, "Mengambang / tread air", 0, 14, "stock", "0:14", true},
     {3, "Idle berdiri gaya pemain", 54, 3, "stock", "54:3", true},
@@ -125,6 +125,13 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {4, "Akhiri obrolan C", 0, 168, "stock", "0:168", false},
     {4, "Membuka pintu engsel kiri", 1, 192, "stock", "1:192", false},
     {4, "Membuka pintu engsel kanan", 1, 193, "stock", "1:193", false},
+
+    // Reaksi tubuh dan gestur; semua ID berikut berasal dari default ped.ifp.
+    {6, "Meringkuk ketakutan", 0, 141, "stock", "0:141", false},
+    {6, "Mengangkat kedua tangan", 0, 142, "stock", "0:142", false},
+    {6, "Melindungi kepala", 0, 143, "stock", "0:143", false},
+    {6, "Mendorong ke depan", 0, 164, "stock", "0:164", false},
+    {6, "Menoleh waspada", 0, 165, "stock", "0:165", false},
 
     // Sikap bertarung statis.
     {5, "Pose bertarung", 33, 223, "stock", "33:223", true},
@@ -1328,7 +1335,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
                 const float categoryWidth =
                     (ImGui::GetContentRegionAvail().x - categoryGap * 2.0f) / 3.0f;
-                for (int category = 0; category < 6; ++category) {
+                for (int category = 0; category < 7; ++category) {
                     if (category > 0 && (category % 3) != 0) ImGui::SameLine();
                     if (TouchSelectable(ActorAnimationCategoryName(category),
                                         state.actorAnimationCategory == category,
