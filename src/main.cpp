@@ -255,8 +255,44 @@ struct ActorAnimationAssociationLayout64 {
     int16_t animationId;
     uint16_t flags;
 };
+
 static_assert(offsetof(ActorAnimationAssociationLayout64, flags) == 0x46,
               "Unexpected ARM64 CAnimBlendAssociation flags offset");
+
+// ARM64 GTA SA 2.10 CAnimBlendClumpData layout. The 16-byte association
+// list is followed by the frame count, an aligned ped-position pointer,
+// and then the actual AnimBlendFrameData array pointer.
+struct ActorAnimationClumpDataLayout64 {
+    void* associationListNext;
+    void* associationListPrevious;
+    uint32_t frameCount;
+    uint32_t padding;
+    void* pedPosition;
+    void* frameData;
+};
+static_assert(offsetof(ActorAnimationClumpDataLayout64, frameCount) == 0x10,
+              "Unexpected ARM64 CAnimBlendClumpData frame-count offset");
+static_assert(offsetof(ActorAnimationClumpDataLayout64, pedPosition) == 0x18,
+              "Unexpected ARM64 CAnimBlendClumpData ped-position offset");
+static_assert(offsetof(ActorAnimationClumpDataLayout64, frameData) == 0x20,
+              "Unexpected ARM64 CAnimBlendClumpData frame-array offset");
+
+// ARM64 AnimBlendFrameData: flags, vector offset, IFrame pointer, node ID.
+struct ActorAnimationFrameDataLayout64 {
+    uint32_t flags;
+    float offsetX;
+    float offsetY;
+    float offsetZ;
+    void* frame;
+    uint32_t nodeId;
+    uint32_t padding;
+};
+static_assert(offsetof(ActorAnimationFrameDataLayout64, frame) == 0x10,
+              "Unexpected ARM64 AnimBlendFrameData frame offset");
+static_assert(offsetof(ActorAnimationFrameDataLayout64, nodeId) == 0x18,
+              "Unexpected ARM64 AnimBlendFrameData node-id offset");
+static_assert(sizeof(ActorAnimationFrameDataLayout64) == 0x20,
+              "Unexpected ARM64 AnimBlendFrameData size");
 
 using RenderEntityFn         = void (*)(void*);
 using EntityGetOnScreenFn    = bool (*)(void*);
@@ -2568,8 +2604,9 @@ static bool IsActorAnimationClumpReady(void* clump, int32_t* frameCountOut,
         return false;
     }
 
-    // CAnimBlendClumpData ARM64 header: 16-byte RwLLLink, int32 frame count
-    // at +16, padding, then AnimBlendFrameData* at +24.
+    // CAnimBlendClumpData ARM64 header: 16-byte association list, int32 frame
+    // count at +16, padding, CVector* ped position at +24, and the actual
+    // AnimBlendFrameData* array at +32. Do not mistake ped position for frames.
     int32_t frameCount = -1;
     if (!SafeReadMemory(&frameCount,
                         reinterpret_cast<const void*>(dataAddress + 16u),
@@ -2584,9 +2621,24 @@ static bool IsActorAnimationClumpReady(void* clump, int32_t* frameCountOut,
 
     void* frameArray = nullptr;
     if (!SafeReadMemory(&frameArray,
-                        reinterpret_cast<const void*>(dataAddress + 24u),
+                        reinterpret_cast<const void*>(dataAddress + 32u),
                         sizeof(frameArray)) ||
-        !frameArray || !IsReadableRange(frameArray, sizeof(uintptr_t))) {
+        !frameArray) {
+        if (failureStageOut) *failureStageOut = 8;
+        return false;
+    }
+
+    const uintptr_t frameArrayAddress =
+        reinterpret_cast<uintptr_t>(frameArray) & static_cast<uintptr_t>(0x00FFFFFFFFFFFFFFULL);
+    if (!frameArrayAddress ||
+        static_cast<size_t>(frameCount) >
+            std::numeric_limits<size_t>::max() / sizeof(ActorAnimationFrameDataLayout64)) {
+        if (failureStageOut) *failureStageOut = 8;
+        return false;
+    }
+    const size_t frameArrayBytes =
+        static_cast<size_t>(frameCount) * sizeof(ActorAnimationFrameDataLayout64);
+    if (!IsReadableRange(reinterpret_cast<const void*>(frameArrayAddress), frameArrayBytes)) {
         if (failureStageOut) *failureStageOut = 8;
         return false;
     }
