@@ -412,6 +412,13 @@ def main() -> int:
     if '"51:' in preset_array or '"50:' in preset_array:
         raise AssertionError("actor animation catalog must not expose unverified animation groups")
     require_tokens(ui_source, "safe actor animation category labels", ('"Gerakan"', '"Bertarung"'))
+    require_tokens(preset_array, "one-shot transitions are not reasserted as loops", (
+        '"0:13", false}', '"0:153", false}', '"1:192", false}', '"1:193", false}',
+        '"54:4", false}', '"54:5", false}'
+    ))
+    require_tokens(preset_array, "idle and tread clips use looping playback", (
+        '"0:14", true}', '"54:0", true}', '"54:1", true}', '"54:2", true}', '"54:3", true}'
+    ))
     require_tokens(ui_source, "all added animations use the built-in ped animation blocks", (
         '54, 0', '54, 1', '54, 2', '54, 3', '54, 4', '54, 5',
         '1, 192', '1, 193', '0, 153', '0, 13', '0, 14'
