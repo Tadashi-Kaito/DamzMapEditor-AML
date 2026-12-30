@@ -2379,45 +2379,6 @@ static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& 
     return true;
 }
 
-static int32_t StockActorAnimationCountForGroup(int32_t groupId) {
-    // Verified per-group local animation counts for the stock GTA SA animation
-    // association groups used by the DAMZ actor preset catalog.
-    switch (groupId) {
-        case 0:  return 191; // ped
-        case 33: return 10;  // melee_1 (ped)
-        case 47: return 5;   // beach
-        case 48: return 16;  // sunbathe
-        case 49: return 4;   // playidles
-        case 52: return 29;  // gangs
-        case 53: return 3;   // attractors
-        default: return 0;
-    }
-}
-
-static bool RemapLegacyStockActorAnimationId(int32_t& groupId, int32_t& animationId) {
-    // Previous DAMZ builds stored global-looking IDs instead of the local index
-    // within each AssocGroupId. Translate only known safe presets so old maps keep
-    // their intended idle/pose animation after the catalog is corrected.
-    const int32_t oldGroup = groupId;
-    const int32_t oldAnimation = animationId;
-    if (groupId == 33 && animationId == 223) animationId = 9; // fighting idle pose
-    else if (groupId == 53 && animationId == 310) animationId = 2; // stepsit loop
-    else if (groupId == 47 && animationId == 239) animationId = 0; // male beach sit
-    else if (groupId == 47 && animationId == 241) animationId = 2; // female beach sit
-    else if (groupId == 48 && animationId == 254) animationId = 10; // sunbathe idle A
-    else if (groupId == 48 && animationId == 255) animationId = 11; // sunbathe idle B
-    else if (groupId == 49 && animationId == 261) animationId = 0; // stretch
-    else if (groupId == 49 && animationId == 262) animationId = 1; // check time
-    else if (groupId == 52 && animationId >= 279 && animationId <= 282)
-        animationId -= 279; // gang talk A-D
-    else
-        return false;
-
-    WriteLog("Remapped legacy stock actor animation %d:%d -> %d:%d.",
-             oldGroup, oldAnimation, groupId, animationId);
-    return true;
-}
-
 static void ApplyPendingActorAnimations() {
     if (!g_blendActorAnimation && !g_addActorAnimation) {
         static bool loggedMissingAnimationApi = false;
@@ -2483,19 +2444,8 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
-        RemapLegacyStockActorAnimationId(groupId, animationId);
-        const int32_t groupAnimationCount = StockActorAnimationCountForGroup(groupId);
-        if (groupAnimationCount <= 0 || animationId >= groupAnimationCount) {
-            if (!issueAlreadyReported) {
-                WriteLog("WARN: stock actor animation index out of range key='%s' group=%d "
-                         "index=%d validCount=%d (S%d:#%llu).",
-                         item.encoded.c_str(), groupId, animationId, groupAnimationCount,
-                         item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
-                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
-            }
-            continue;
-        }
+        // AnimationId is a global GTA animation enum that already includes the
+        // selected group's animation offset. Never remap it to a local 0..N index.
 
         // Assoc groups are backed by separately streamed IFP files. Do not call
         // BlendAnimation until the selected group's block has finished loading
