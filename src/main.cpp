@@ -1147,10 +1147,12 @@ static bool BuildWorldBuildingGroup(void* selected,
 
     std::vector<WorldBuildingCandidate> candidates;
     candidates.reserve(64);
+    const auto* storageBytes = static_cast<const uint8_t*>(storage);
     const float maxDistanceSq = kCandidateDistance * kCandidateDistance;
     for (size_t i = 0; i < capacity; ++i) {
         if ((slotStates[i] & 0x80u) != 0) continue; // CPool::SlotState::IsEmpty
-        void* entity = storage + i * sizeof(BuildingPoolEntityLayout);
+        void* entity = const_cast<uint8_t*>(
+            storageBytes + i * sizeof(BuildingPoolEntityLayout));
         if (!g_isBuildingPointerValid(entity)) continue;
 
         const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
