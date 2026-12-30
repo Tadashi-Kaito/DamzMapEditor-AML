@@ -159,6 +159,23 @@ def main() -> int:
     ))
 
     animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
+    require_tokens(animations, "streamed actor animation block loading", (
+        "g_getAnimationBlockIndex(groupId)",
+        "kIfpModelIdBase + animationBlockIndex",
+        "animationInfo.status != 1",
+        "animationInfo.cdSize == 0",
+        "g_requestModel(animationModelId, kAnimationStreamingRequestFlags)",
+        "ACTOR_ANIM_BLOCK requested",
+        "ACTOR_ANIM_BLOCK ready",
+    ))
+    require_order(animations, "load animation IFP before applying association", (
+        "g_getAnimationBlockIndex(groupId)",
+        "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
+        "if (animationInfo.status != 1)",
+        "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
+        "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
+        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+    ))
     require_tokens(animations, "ApplyPendingActorAnimations", (
         "g_blendActorAnimation",
         "g_addActorAnimation",

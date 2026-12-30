@@ -55,6 +55,11 @@ constexpr int kSpecialActorRequestFlags = 0x10; // PRIORITY_REQUEST; ped referen
 constexpr int kSpecialModelIdBase = 290;
 constexpr int kSpecialActorSlotCount = 10;
 constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
+// GTA SA Android 2.10 resource table: streamed IFP animation blocks begin at
+// model ID 25575 and occupy 180 entries. Keep + prioritize a selected block.
+constexpr int32_t kIfpModelIdBase = 25575;
+constexpr int32_t kIfpModelBlockCount = 180;
+constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORITY_REQUEST
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -221,6 +226,7 @@ using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
+using GetAnimationBlockIndexFn = int32_t (*)(int32_t);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 using RenderEntityFn         = void (*)(void*);
@@ -238,6 +244,8 @@ static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
 struct AppliedActorAnimation { void* entity = nullptr; uint64_t revision = 0; };
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
+// Avoid repeating the informational log while an IFP block streams in.
+static std::unordered_map<int32_t, bool> g_requestedActorAnimationBlocks;
 struct AppliedActorRotation { void* entity = nullptr; Vec3 rotation {}; };
 static std::unordered_map<EntityKey, AppliedActorRotation, EntityKeyHash> g_appliedActorRotations;
 static bool g_selectionMarkerVisible = false;
@@ -282,6 +290,7 @@ static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
+static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
 static void*                   g_origPedRender = nullptr;
 static void*                   g_origEntityRender = nullptr;
 static EntityGetOnScreenFn    g_getEntityOnScreen = nullptr;
@@ -2310,6 +2319,83 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
+        // Assoc groups are backed by separately streamed IFP files. Do not call
+        // BlendAnimation until the selected group's block has finished loading
+        // and CStreaming has created its animation associations.
+        if (!g_getAnimationBlockIndex) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: CAnimManager::GetAnimationBlockIndex unavailable; cannot resolve IFP group=%d (S%d:#%llu).",
+                         groupId, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+        const int32_t animationBlockIndex = g_getAnimationBlockIndex(groupId);
+        if (animationBlockIndex < 0 || animationBlockIndex >= kIfpModelBlockCount) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: invalid animation block index=%d for group=%d (S%d:#%llu).",
+                         animationBlockIndex, groupId, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+        const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;
+        if (!g_streamingInfoArray) RefreshStreamingInfoPointer();
+        if (g_streamingInfoArray) {
+            const StreamingInfoLayout& animationInfo = g_streamingInfoArray[animationModelId];
+            if (animationInfo.status != 1) {
+                if (animationInfo.cdSize == 0) {
+                    if (!issueAlreadyReported) {
+                        WriteLog("WARN: actor animation IFP has no CD data group=%d block=%d model=%d (S%d:#%llu).",
+                                 groupId, animationBlockIndex, animationModelId,
+                                 item.key.ownerSlot,
+                                 static_cast<unsigned long long>(item.key.uid));
+                        g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                    }
+                    continue;
+                }
+                if (g_requestModel) {
+                    const bool firstRequest =
+                        g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
+                        g_requestedActorAnimationBlocks.end();
+                    // RequestModel is safe to repeat while the streaming entry is
+                    // pending; the engine deduplicates the request and retains it.
+                    g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
+                    g_requestedActorAnimationBlocks[animationBlockIndex] = true;
+                    if (firstRequest) {
+                        WriteLog("ACTOR_ANIM_BLOCK requested group=%d block=%d model=%d status=%u flags=0x%x.",
+                                 groupId, animationBlockIndex, animationModelId,
+                                 static_cast<unsigned>(animationInfo.status),
+                                 kAnimationStreamingRequestFlags);
+                    }
+                } else if (!issueAlreadyReported) {
+                    WriteLog("WARN: RequestModel unavailable for actor animation IFP group=%d block=%d model=%d.",
+                             groupId, animationBlockIndex, animationModelId);
+                    g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+                }
+                continue;
+            }
+            if (g_requestedActorAnimationBlocks.erase(animationBlockIndex) != 0) {
+                WriteLog("ACTOR_ANIM_BLOCK ready group=%d block=%d model=%d.",
+                         groupId, animationBlockIndex, animationModelId);
+            }
+        } else {
+            if (g_requestModel) {
+                const bool firstRequest =
+                    g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
+                    g_requestedActorAnimationBlocks.end();
+                g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
+                g_requestedActorAnimationBlocks[animationBlockIndex] = true;
+                if (firstRequest) {
+                    WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d block=%d model=%d.",
+                             groupId, animationBlockIndex, animationModelId);
+                }
+            }
+            continue;
+        }
+
         const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
         if (!entityPrefix->rwObject) {
             if (!issueAlreadyReported) {
@@ -2961,6 +3047,8 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClumpii"));
+        g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEi"));
         g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
             aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));
 
@@ -2981,7 +3069,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p getAnimBlockIndex=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -3010,7 +3098,8 @@ ON_MOD_LOAD() {
                  
                  reinterpret_cast<void*>(g_updateRwFrame),
                  reinterpret_cast<void*>(g_blendActorAnimation),
-                 reinterpret_cast<void*>(g_addActorAnimation));
+                 reinterpret_cast<void*>(g_addActorAnimation),
+                 reinterpret_cast<void*>(g_getAnimationBlockIndex));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
