@@ -133,6 +133,31 @@ struct PlaceableLayout {
     SimpleTransformLayout transform;
     MatrixLayout* matrix;
 };
+struct RwObjectLayout {
+    uint8_t type, subType, flags, privateFlags;
+    void* parent;
+};
+struct RwLLLinkLayout { void* next; void* previous; };
+struct RwVec3Layout { float x, y, z; };
+struct RwMatrixStorageLayout {
+    RwVec3Layout right; uint32_t flags;
+    RwVec3Layout up; uint32_t pad1;
+    RwVec3Layout at; uint32_t pad2;
+    RwVec3Layout pos; uint32_t pad3;
+};
+struct RwFrameLayout {
+    RwObjectLayout object;
+    RwLLLinkLayout inDirtyListLink;
+    RwMatrixStorageLayout modelling;
+};
+static_assert(sizeof(RwObjectLayout) == 16, "Unexpected RenderWare object layout");
+static_assert(offsetof(RwObjectLayout, parent) == 8, "Unexpected RenderWare parent offset");
+static_assert(sizeof(RwLLLinkLayout) == 16, "Unexpected RenderWare link layout");
+static_assert(sizeof(RwMatrixStorageLayout) == 64, "Unexpected RenderWare matrix layout");
+static_assert(offsetof(RwFrameLayout, modelling) == 32, "Unexpected RenderWare frame matrix offset");
+constexpr uint32_t kRwMatrixInternalIdentity = 0x00020000u;
+constexpr uint32_t kRwMatrixTypeOrthonormal = 0x00000003u;
+
 struct PoolLayout {
     void* storage;
     uint8_t* flags;
@@ -253,7 +278,6 @@ static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
 static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
-static UpdateEntityFn        g_updateRwMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
@@ -284,7 +308,7 @@ static bool g_lastLoggedVisible = false;
 static bool g_loggedFirstDraw = false;
 
 static void WriteLog(const char* fmt, ...) {
-    char msg[512];
+    char msg[1024];
     va_list args;
     va_start(args, fmt);
     std::vsnprintf(msg, sizeof(msg), fmt, args);
@@ -836,6 +860,57 @@ static Vec3 GetEntityPosition(void* gameEnt) {
     return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
 }
 
+static bool SyncEntityRwMatrix(void* gameEnt) {
+    if (!gameEnt) return false;
+
+    const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+    if (!entity->rwObject) return false;
+
+    const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+    if (!rwObject->parent) return false;
+
+    auto* frame = static_cast<RwFrameLayout*>(rwObject->parent);
+    RwMatrixStorageLayout* destination = &frame->modelling;
+    const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
+
+    if (placeable->matrix) {
+        const MatrixLayout& matrix = *placeable->matrix;
+        destination->right.x = matrix.xx;
+        destination->right.y = matrix.yx;
+        destination->right.z = matrix.zx;
+        destination->up.x = matrix.xy;
+        destination->up.y = matrix.yy;
+        destination->up.z = matrix.zy;
+        destination->at.x = matrix.xz;
+        destination->at.y = matrix.yz;
+        destination->at.z = matrix.zz;
+        destination->pos.x = matrix.tx;
+        destination->pos.y = matrix.ty;
+        destination->pos.z = matrix.tz;
+    } else {
+        // Mirror CSimpleTransform::UpdateRwMatrix for an upright entity.
+        const float heading = placeable->transform.heading;
+        const float c = std::cos(heading);
+        const float s = std::sin(heading);
+        destination->right.x = c;
+        destination->right.y = s;
+        destination->right.z = 0.0f;
+        destination->up.x = -s;
+        destination->up.y = c;
+        destination->up.z = 0.0f;
+        destination->at.x = 0.0f;
+        destination->at.y = 0.0f;
+        destination->at.z = 1.0f;
+        destination->pos.x = placeable->transform.x;
+        destination->pos.y = placeable->transform.y;
+        destination->pos.z = placeable->transform.z;
+    }
+
+    // Exact flag invalidation performed by RenderWare's RwMatrixUpdate.
+    destination->flags &= ~(kRwMatrixInternalIdentity | kRwMatrixTypeOrthonormal);
+    return true;
+}
+
 static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
                                  float scale, const Vec3& axisScale, bool isObject) {
     if (!gameEnt) return;
@@ -874,10 +949,16 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
                                   kCObjectScaleOffset) = scale;
     }
-    // UpdateRwMatrix copies CPlaceable/CMatrix into the RenderWare parent matrix;
-    // UpdateRwFrame alone only propagates frame-object updates to children.
-    if (g_updateRwMatrix) g_updateRwMatrix(gameEnt);
+    // CEntity::UpdateRwMatrix is inline in this game build; mirror its
+    // RwFrame::modelling copy before propagating the frame to child objects.
+    const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+    if (!rwMatrixSync) {
+        const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+        const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+        WriteLog("WARN: RenderWare transform sync unavailable entity=%p rwObject=%p parent=%p.",
+                 gameEnt, entity->rwObject, rwObject ? rwObject->parent : nullptr);
+    }
 }
 
 static void RefreshStreamingInfoPointer() {
@@ -2330,15 +2411,14 @@ static void ApplyPendingActorRotations() {
             placeable->matrix->tx = tx;
             placeable->matrix->ty = ty;
             placeable->matrix->tz = tz;
-            placeable->transform.heading = rz;
         } else {
-            // Last-resort heading-only path. X/Y cannot be represented without
-            // a matrix, but yaw remains editable and is kept in CSimpleTransform.
+            // Heading-only fallback is valid only while CPlaceable has no full matrix.
+            // Once a matrix exists, keep its orientation as the sole source of truth.
             placeable->transform.heading = rz;
         }
-        // Push the edited CMatrix into the RenderWare frame before updating its
-        // child objects. UpdateRwFrame by itself does not copy the entity matrix.
-        if (g_updateRwMatrix) g_updateRwMatrix(item.entity);
+        // CEntity::UpdateRwMatrix is inline on Android 2.10. Copy CMatrix into
+        // the clump parent frame explicitly before updating attached frame objects.
+        const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);
         if (g_updateRwFrame) g_updateRwFrame(item.entity);
 
         const auto previous = g_appliedActorRotations.find(item.key);
@@ -2364,7 +2444,7 @@ static void ApplyPendingActorRotations() {
                      item.rotation.x, item.rotation.y, item.rotation.z,
                      static_cast<void*>(placeable->matrix),
                      g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
-                     g_updateRwMatrix ? 1 : 0,
+                     rwMatrixSync ? 1 : 0,
                      appliedMatrix ? appliedMatrix->xy : 0.0f,
                      appliedMatrix ? appliedMatrix->yy : 1.0f,
                      appliedMatrix ? appliedMatrix->zy : 0.0f,
@@ -2814,7 +2894,6 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
         g_allocatePlaceableMatrix = reinterpret_cast<AllocatePlaceableMatrixFn>(
             aml->GetSym(gameLib, "_ZN10CPlaceable14AllocateMatrixEv"));
-        g_updateRwMatrix      = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity14UpdateRwMatrixEv"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
@@ -2842,7 +2921,7 @@ ON_MOD_LOAD() {
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p setPedCreatedBy=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -2868,7 +2947,7 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_matrixSetRotate),
                  reinterpret_cast<void*>(g_setPlaceableOrientation),
                  reinterpret_cast<void*>(g_allocatePlaceableMatrix),
-                 reinterpret_cast<void*>(g_updateRwMatrix),
+                 
                  reinterpret_cast<void*>(g_updateRwFrame),
                  reinterpret_cast<void*>(g_blendActorAnimation),
                  reinterpret_cast<void*>(g_addActorAnimation));

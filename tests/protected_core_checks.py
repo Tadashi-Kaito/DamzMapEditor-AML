@@ -198,7 +198,7 @@ def main() -> int:
     ))
     require_order(rotations, "actor rotation must synchronize the RenderWare matrix", (
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
-        "if (g_updateRwMatrix) g_updateRwMatrix(item.entity);",
+        "const bool rwMatrixSync = SyncEntityRwMatrix(item.entity);",
         "if (g_updateRwFrame) g_updateRwFrame(item.entity);",
     ))
 
@@ -311,13 +311,26 @@ def main() -> int:
                        "matrix->tz = tz",
                    ))
     require_order(entity_transform, "entity transform must synchronize RenderWare matrix", (
-        "if (g_updateRwMatrix) g_updateRwMatrix(gameEnt);",
+        "SyncEntityRwMatrix(gameEnt)",
         "if (g_updateRwFrame) g_updateRwFrame(gameEnt);",
     ))
-    require_tokens(source, "Android 2.10 RenderWare matrix sync symbol", (
-        '"_ZN7CEntity14UpdateRwMatrixEv"',
-        "g_updateRwMatrix",
+    rw_sync = extract_braced_block(source, "static bool SyncEntityRwMatrix(")
+    require_tokens(rw_sync, "inline CEntity::UpdateRwMatrix compatibility", (
+        "rwObject->parent",
+        "frame->modelling",
+        "destination->right.x = matrix.xx",
+        "destination->up.x = matrix.xy",
+        "destination->at.x = matrix.xz",
+        "destination->pos.x = matrix.tx",
+        "kRwMatrixInternalIdentity",
+        "kRwMatrixTypeOrthonormal",
     ))
+    require_order(rw_sync, "RenderWare matrix fields are copied before cache flags are invalidated", (
+        "destination->pos.z = matrix.tz;",
+        "destination->flags &= ~(kRwMatrixInternalIdentity | kRwMatrixTypeOrthonormal);",
+    ))
+    if "g_updateRwMatrix" in source:
+        raise AssertionError("inline CEntity::UpdateRwMatrix must not be resolved as an exported symbol")
 
     print("protected_core_checks: PASS")
     return 0
