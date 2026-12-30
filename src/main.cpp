@@ -2903,7 +2903,7 @@ static void ApplyPendingActorRotations() {
                     std::fabs(item.rotation.y) < 0.001f;
                 if (yawOnlyReassertion) {
                     placeable->transform.heading = item.rotation.z * kDegToRad;
-                } else if (g_setPlaceableOrientation) {
+                } else if (g_setPlaceableOrientation != nullptr) {
                     g_setPlaceableOrientation(item.entity, rx, ry, rz);
                 } else if (placeable->matrix && g_matrixSetRotate) {
                     // CMatrix::SetRotate resets translation, so restore it below.
