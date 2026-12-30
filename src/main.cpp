@@ -1453,6 +1453,8 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     g_worldRemove(live.ptr);
     g_worldRemoveRefs(live.ptr);
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
+    if (live.ownedRwFrame && g_rwFrameDestroy)
+        g_rwFrameDestroy(live.ownedRwFrame);
     return true;
 }
 
@@ -1491,60 +1493,84 @@ static void FlushWorldCommands() {
         if (c.cmd == WorldCmdType::Spawn) {
             const bool isObject = c.type == EntityType::Object;
             const bool isVehicle = c.type == EntityType::Vehicle;
-            const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
+            const bool isSampObject = IsSampVirtualObject(c);
+            const int32_t engineModelId = GetEngineModelId(c);
+            const bool modelIdValid =
+                engineModelId >= 0 && engineModelId < 20000 &&
+                (isSampObject || (c.modelId >= 0 && c.modelId < 20000));
             const bool hooksReady =
                 (isObject && g_worldAdd && g_cobjectCreate) ||
                 (isVehicle && g_createCarForScript);
-            if ((!isObject && !isVehicle) || !modelIdValid || !hooksReady || !g_requestModel) {
+            if ((!isObject && !isVehicle) || !modelIdValid ||
+                !hooksReady || !g_requestModel) {
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
                     g_state.modelWorldSpawned = false;
                 g_state.lastStatus = "Spawn dibatalkan: jenis model atau hook tidak didukung.";
                 continue;
             }
+
+            // A SA-MP virtual ID is never passed to CStreaming or CObject.
+            // Its stock base ID is streamed for the engine entity/collision;
+            // the custom DFF/TXD atomic is attached after CObject::Create.
+            if (isSampObject && !EnsureSampModelTemplate(c)) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus =
+                    "Model SA-MP gagal dimuat. Periksa DFF, TXD, base ID dan log.";
+                continue;
+            }
+
             if (!g_streamingInfoArray) {
                 if (!c.modelRequestIssued) {
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    g_requestModel(engineModelId, kStreamingRequestFlags);
                     c.modelRequestIssued = true;
                 }
                 EnqueueWorldCommand(c);
                 continue;
             }
             if (!c.modelRequestIssued) {
-                const StreamingInfoLayout& info = g_streamingInfoArray[c.modelId];
+                const StreamingInfoLayout& info = g_streamingInfoArray[engineModelId];
                 if (info.status == 1) {
                     c.modelRequestIssued = true;
                 } else if (info.cdSize == 0) {
                     std::lock_guard<std::mutex> lock(g_stateMutex);
                     if (g_state.hasSelection && g_state.selectedKey == c.key)
                         g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "Data streaming model tidak tersedia (CD entry kosong).";
+                    g_state.lastStatus = "Data streaming model dasar tidak tersedia.";
                     continue;
                 } else {
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                    g_requestModel(engineModelId, kStreamingRequestFlags);
                     c.modelRequestIssued = true;
                 }
             }
-            if (!IsStreamingModelLoaded(c.modelId)) {
+            if (!IsStreamingModelLoaded(engineModelId)) {
                 if (++c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
                     std::lock_guard<std::mutex> lock(g_stateMutex);
                     if (g_state.hasSelection && g_state.selectedKey == c.key)
                         g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
+                    g_state.lastStatus = "Model dasar gagal dimuat oleh streaming GTA.";
                 } else {
                     EnqueueWorldCommand(c);
                 }
                 continue;
             }
+
             Vec3 spawnPos = c.pos;
             if (c.snapToGround && g_findGroundZ) {
                 const float groundZ = g_findGroundZ(spawnPos.x, spawnPos.y);
                 if (groundZ > -90.0f && std::fabs(spawnPos.z - groundZ) < 1.5f)
                     spawnPos.z = groundZ + 0.35f;
             }
+
             void* gameEnt = nullptr;
+            void* customAtomic = nullptr;
+            void* customFrame = nullptr;
+            bool customFrameTransferred = false;
+            bool spawnFailed = false;
             if (isObject) {
-                gameEnt = g_cobjectCreate(c.modelId, true);
+                gameEnt = g_cobjectCreate(engineModelId, true);
                 if (gameEnt) {
                     auto* prefix = static_cast<EntityPrefixLayout*>(gameEnt);
                     prefix->flags |= kEntityVisibleMask;
@@ -1554,26 +1580,73 @@ static void FlushWorldCommands() {
                             reinterpret_cast<CreateRwObjectFn>(vtable[8])(gameEnt);
                     }
                     if (!prefix->rwObject) {
+                        spawnFailed = true;
+                        WriteLog("WARN: CObject::CreateRwObject failed for engine model=%d.", engineModelId);
+                    } else if (isSampObject) {
+                        const auto* baseRwObject =
+                            static_cast<const RwObjectLayout*>(prefix->rwObject);
+                        if (baseRwObject->type != 1) { // rpATOMIC is required for a simple object base
+                            spawnFailed = true;
+                            WriteLog("WARN: SA-MP base model %d is not an atomic RenderWare object (type=%u).",
+                                     engineModelId, static_cast<unsigned>(baseRwObject->type));
+                        } else if (!CreateSampAtomicInstance(c.modelId, &customAtomic, &customFrame)) {
+                            spawnFailed = true;
+                            WriteLog("WARN: SA-MP atomic clone failed for virtual model=%d.", c.modelId);
+                        } else {
+                            void** vtable = *reinterpret_cast<void***>(gameEnt);
+                            if (!vtable || !vtable[9]) {
+                                spawnFailed = true;
+                                WriteLog("WARN: CEntity::DeleteRwObject unavailable for SA-MP base model=%d.",
+                                         engineModelId);
+                            } else {
+                                // Replace only the visible RenderWare atomic. The CObject,
+                                // its stock collision model, model index and pool identity
+                                // remain the GTA stock base entity.
+                                reinterpret_cast<EntityDeleteRwObjectFn>(vtable[9])(gameEnt);
+                                prefix->rwObject = customAtomic;
+                                customAtomic = nullptr; // ownership transferred to CObject
+                                customFrameTransferred = true;
+                                prefix->flags &= ~kEntityBackfaceCulledMask;
+                                ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale,
+                                                     c.axisScale, true);
+                                g_worldAdd(gameEnt);
+                            }
+                        }
+                    } else {
+                        prefix->flags &= ~kEntityBackfaceCulledMask;
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale,
+                                             c.axisScale, true);
+                        g_worldAdd(gameEnt);
+                    }
+
+                    if (spawnFailed) {
                         void** vtable = *reinterpret_cast<void***>(gameEnt);
                         if (vtable && vtable[1])
                             reinterpret_cast<DeleteEntityFn>(vtable[1])(gameEnt);
                         gameEnt = nullptr;
-                        WriteLog("WARN: CObject::CreateRwObject failed for model=%d.", c.modelId);
-                    } else {
-                        prefix->flags &= ~kEntityBackfaceCulledMask;
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale, c.axisScale, true);
-                        g_worldAdd(gameEnt);
+                        if (customAtomic) {
+                            DestroyLooseSampAtomic(customAtomic, customFrame);
+                            customAtomic = nullptr;
+                            customFrame = nullptr;
+                        } else if (customFrameTransferred && customFrame && g_rwFrameDestroy) {
+                            g_rwFrameDestroy(customFrame);
+                        }
+                        customFrameTransferred = false;
                     }
                 }
             } else {
-                gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
+                gameEnt = g_createCarForScript(engineModelId, spawnPos, 0);
                 if (gameEnt)
                     ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
                                          c.scale, c.axisScale, false);
             }
+
             if (gameEnt) {
                 const auto* prefix = static_cast<const EntityPrefixLayout*>(gameEnt);
-                const LiveEntity replacement { gameEnt, c.type, c.modelId, prefix->randomSeed };
+                const LiveEntity replacement {
+                    gameEnt, c.type, engineModelId, prefix->randomSeed,
+                    customFrameTransferred ? customFrame : nullptr
+                };
                 auto previous = g_liveEntities.find(packed);
                 if (previous != g_liveEntities.end()) {
                     if (!DestroyGameEntity(previous->second)) {
@@ -1591,25 +1664,32 @@ static void FlushWorldCommands() {
                 for (MapEntity& entity : g_state.entities) {
                     if (entity.key == c.key) {
                         entity.gameEntity = gameEnt;
-                        entity.liveModelId = c.modelId;
+                        entity.liveModelId = engineModelId;
                         entity.liveType = c.type;
                         entity.pos = GetEntityPosition(gameEnt);
+                        entity.baseModelId = c.baseModelId;
+                        entity.dffFile = c.dffFile;
+                        entity.txdFile = c.txdFile;
                         if (c.snapToGround && g_state.backup.valid &&
                             g_state.backup.key == c.key)
                             g_state.backup.pos = entity.pos;
                         break;
                     }
                 }
-                g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
+                g_state.lastStatus = isSampObject
+                    ? "Objek SA-MP berhasil dimunculkan: " + std::to_string(c.modelId)
+                    : "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
             } else {
+                if (customAtomic) DestroyLooseSampAtomic(customAtomic, customFrame);
                 std::lock_guard<std::mutex> lock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
                     g_state.modelWorldSpawned = false;
-                g_state.lastStatus = isObject
-                    ? "Objek gagal dibuat atau RenderWare tidak tersedia."
-                    : "Kendaraan gagal dimunculkan; periksa hook kendaraan.";
-            }
-        } else if (c.cmd == WorldCmdType::UpdateTransform) {
+                g_state.lastStatus = isSampObject
+                    ? "Objek SA-MP gagal dibuat dari model dasar."
+                    : (isObject
+                        ? "Objek gagal dibuat atau RenderWare tidak tersedia."
+                        : "Kendaraan gagal dimunculkan; periksa hook kendaraan.");
+            }        } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end() && it->second.ptr)
                 ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
