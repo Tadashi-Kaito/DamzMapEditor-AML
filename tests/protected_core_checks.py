@@ -446,7 +446,7 @@ def main() -> int:
         "positionSource = item.keepAtMapPlacement",
         '"map placement"',
         "item.placement",
-        "entity.anim.dict == \"stock\"",
+        "!entity.anim.dict.empty()",
         "entity.anim.name.empty()",
     ))
     require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
