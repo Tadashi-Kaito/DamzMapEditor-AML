@@ -169,8 +169,9 @@ struct EditorState {
     bool worldTargetValid = false;
     int32_t worldTargetModelId = -1;
     Vec3 worldTargetPos {};
+    char worldModelIdInput[12] = {};
     size_t worldRemovedCount = 0;
-    size_t worldTargetGroupCount = 0;
+    size_t worldTargetGroupCount = 0; // number of currently staged exact world instances
     bool worldRemovalReady = false;
 
     // Selection & transform focus mode
