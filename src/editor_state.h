@@ -169,6 +169,7 @@ struct EditorState {
     bool worldTargetValid = false;
     int32_t worldTargetModelId = -1;
     Vec3 worldTargetPos {};
+    Vec3 worldTargetMarkerPos {}; // exact camera ray hit point on the selected building surface
     size_t worldRemovedCount = 0;
     bool worldRemovalReady = false;
 
