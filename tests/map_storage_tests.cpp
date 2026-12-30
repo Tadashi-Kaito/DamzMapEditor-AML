@@ -120,6 +120,8 @@ int main() {
           sampLoaded[0].txdFile == "wallzzz.txd",
           "SA-MP virtual object and its files round-trip in map JSON");
     UnloadSlotFromWorld(20, sampLoaded);
+    Check(::unlink(MakeSlotPath(mapsDir, 20).c_str()) == 0,
+          "remove temporary SA-MP mapping before slot discovery tests");
 
     std::vector<MapEntity> namedEntities;
     namedEntities.push_back(MakeEntity(3, 30, EntityType::Object, 1234));
