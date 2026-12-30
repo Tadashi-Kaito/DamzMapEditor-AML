@@ -286,7 +286,7 @@ def main() -> int:
         "ResolveActorAnimationAssociationByName(",
         "g_getActorAnimationAssociationByName(candidateGroup, animationName)",
         "metadata.hierarchy != expectedHierarchy",
-        "if (!legacyStockKey && !hasStaticAssociationMetadata)",
+        "if (!hasStaticAssociationMetadata) continue;",
         "raw hierarchy playback is disabled",
         "g_blendActorAnimation(",
         '"BlendAnimation(group metadata)"',
