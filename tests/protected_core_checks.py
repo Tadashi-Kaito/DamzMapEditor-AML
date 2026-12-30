@@ -138,9 +138,11 @@ expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
 
 # World Editor must stay isolated from the protected Object/Vehicle mapping lifecycle.
 pick = extract(MAIN, "static bool PickWorldBuilding(")
-expect(pick, "World Editor raycast", (
+expect(pick, "World Editor raycast and exact surface marker point", (
     "g_find3rdPersonCamTargetVector", "g_processLineOfSight",
     "g_isBuildingPointerValid", "true, false, false, false",
+    "colPointStorage", "hitPosition", "hitNormal",
+    "*outMarkerPosition = markerPosition",
     "GetEntityPosition(hitEntity)",
 ))
 absent(pick, "World Editor raycast", ("g_isObjectPointerValid", "g_isVehiclePointerValid",
@@ -158,6 +160,15 @@ expect(world_tick, "World Editor game-thread lifecycle", (
     "g_worldUndoStack.pop_back()", "g_worldAdd(undo.entity)",
     "g_isBuildingPointerValid", "g_state.worldRemovedCount",
 ))
+marker = extract(MAIN, "static void UpdateSelectionMarker()")
+expect(marker, "World Editor surface marker", (
+    "g_state.worldTargetMarkerPos", "worldTargetMarker = true",
+    "g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.72f",
+    "255, 125, 24, 255",
+))
+absent(marker, "World Editor surface marker", ("markerPos.z += 1.2f",))
+expect(STATE, "world hit-point marker state", ("worldTargetMarkerPos",))
+
 expect(MAIN, "persistent removal storage", (
     "world_removals.csv", "fsync", "::rename", "LoadWorldRemovalRecords",
     "kMaxWorldRemovalRecords = 4096",
