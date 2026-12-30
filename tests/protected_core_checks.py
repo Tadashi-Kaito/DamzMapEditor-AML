@@ -215,10 +215,18 @@ def main() -> int:
         "g_addActorAnimation",
         "g_appliedActorAnimations",
         "g_reportedActorAnimationIssues",
-        "entity.anim.dict != \"stock\"",
+        "hasStockAnimation",
+        "entity.anim.dict == \"stock\"",
+        "item.removeRequested",
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
         "item.loop",
+        "if (item.removeRequested)",
+        "FadeTrackedActorAnimation",
+        "g_actorAnimationRemovalLocks[item.key]",
+        "entity.anim.dict.clear();",
+        "entity.anim.name.clear();",
+        "entity.anim.removeRequested = false;",
         "if (wasAlreadyApplied) {",
         "if (!item.loop) continue;",
         "activeAssociations",
@@ -258,6 +266,26 @@ def main() -> int:
         "layout->flags = static_cast<uint16_t>(layout->flags | kAnimationLoopedFlag);",
         "layout->flags = static_cast<uint16_t>(layout->flags & ~kAnimationLoopedFlag);",
     ))
+    removal = extract_braced_block(source, "g_callbacks.onRemoveActorAnimation =")
+    require_tokens(removal, "actor animation removal callback", (
+        "selected->type != EntityType::Actor",
+        "selected->anim.removeRequested = true;",
+        "++selected->anim.revision;",
+        "SetSlotFlag(g_state.dirtySlots",
+    ))
+    require_order(animations, "remove action fades the editor association before clearing selection metadata", (
+        "if (item.removeRequested)",
+        "FadeTrackedActorAnimation",
+        "g_actorAnimationRemovalLocks[item.key]",
+        "entity.anim.dict.clear();",
+        "entity.anim.name.clear();",
+        "entity.anim.removeRequested = false;",
+    ))
+    require_tokens(rotations, "animation removal retains placement briefly while fading", (
+        "g_actorAnimationRemovalLocks.find(entity.key)",
+        "NowMs() < removalLock->second.expiresAtMs",
+        "placementPosition = removalLock->second.position",
+    ))
     if "kAnimationBlendAutoRemoveFlag" in source or "g_setActorAnimationFlag" in source:
         raise AssertionError("animation freeze-last-frame flag must not be misused as auto-remove")
 
@@ -271,7 +299,9 @@ def main() -> int:
         "g_updateRwFrame",
         "g_liveEntities.find(item.key)",
         "const bool hasAnimation = entity.anim.dict == \"stock\" && !entity.anim.name.empty();",
-        "entity.pos, hasAnimation",
+        "placementPosition, keepAtMapPlacement",
+        "const auto removalLock = g_actorAnimationRemovalLocks.find(entity.key);",
+        "NowMs() < removalLock->second.expiresAtMs",
         "const bool yawOnlySimpleTransform",
         "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
         "if (yawOnlySimpleTransform)",
@@ -292,13 +322,18 @@ def main() -> int:
         "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
         "const bool unchangedRotation =",
         "lastAppliedRotation->second.entity == item.entity",
-        "if (unchangedRotation && !item.keepAtMapPlacement) continue;",
+        "if (unchangedRotation) {",
+        "placeable->matrix->tx = item.placement.x;",
+        "placeable->transform.x = item.placement.x;",
+        "SyncEntityRwMatrix(item.entity);",
     ))
-    require_order(rotations, "unchanged static rotation is skipped but animated placement is restored", (
+    require_order(rotations, "unchanged static rotation is skipped but fade placement is retained", (
         "if (live == g_liveEntities.end() || live->second.ptr != item.entity",
         "const auto lastAppliedRotation = g_appliedActorRotations.find(item.key);",
-        "if (unchangedRotation && !item.keepAtMapPlacement) continue;",
         "auto* placeable = static_cast<PlaceableLayout*>(item.entity);",
+        "if (unchangedRotation) {",
+        "if (!item.keepAtMapPlacement) continue;",
+        "SyncEntityRwMatrix(item.entity);",
     ))
 
     require_tokens(rotations, "animated actors are anchored to saved mapping coordinates", (
@@ -503,6 +538,30 @@ def main() -> int:
     ))
     require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
         "preset.name, preset.loop",
+    ))
+    require_tokens(ui_source, "actor editor has separate transform and animation tabs", (
+        'DrawSegTab("TRANSFORMASI"',
+        'DrawSegTab("ANIMASI"',
+        "state.actorEditorTab == 0",
+        "state.actorEditorTab == 1",
+    ))
+    require_tokens(ui_source, "actor animation browser has search and category filters", (
+        'TouchInputTextWithHint("##actor_animation_search"',
+        "state.actorAnimationSearch",
+        "ActorAnimationCategoryName(category)",
+        "resultCount",
+        "Tidak ada animasi yang cocok",
+    ))
+    require_tokens(ui_source, "actor active animation can be removed from its own tab", (
+        "ANIMASI AKTIF",
+        '"HAPUS ANIMASI"',
+        "cb.onRemoveActorAnimation(ent->key)",
+        "ent->anim.removeRequested",
+    ))
+    require_tokens(ui_source, "rotation reset is available after animation removal", (
+        '"RESET ROTASI"',
+        "ent->rot = {};",
+        "Hapus animasi terlebih dahulu untuk membuka kontrol rotasi.",
     ))
 
     entity_transform = extract_braced_block(source, "static void ApplyEntityTransform(")
