@@ -189,8 +189,10 @@ using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
+using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
+using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
 
@@ -205,6 +207,9 @@ static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
 struct AppliedActorAnimation { void* entity = nullptr; uint64_t revision = 0; };
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
+static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
+struct AppliedActorRotation { void* entity = nullptr; Vec3 rotation {}; };
+static std::unordered_map<EntityKey, AppliedActorRotation, EntityKeyHash> g_appliedActorRotations;
 static bool g_selectionMarkerVisible = false;
 static Vec3 g_lastSelectionMarkerPosition {};
 static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
@@ -240,10 +245,12 @@ static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
+static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
+static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -287,9 +294,13 @@ static void WriteLog(const char* fmt, ...) {
 }
 
 static bool IsSpecialActorModelId(int32_t modelId) {
-    // Truth and Maccer are PED_TYPE_SPC characters stored in the extra objects
-    // directory; they must be assigned to CStreaming's dedicated 290..299 slots.
-    return modelId == 1 || modelId == 2;
+    // Truth/Maccer use named special-character streaming. PEDS.IDE IDs
+    // 290..299 are also named cutscene/special characters (Rose..Claude),
+    // not ordinary RequestModel entries. All must be loaded through one of
+    // CStreaming's dedicated 290..299 slots using RequestSpecialChar.
+    return modelId == 1 || modelId == 2 ||
+           (modelId >= kSpecialModelIdBase &&
+            modelId < kSpecialModelIdBase + kSpecialActorSlotCount);
 }
 
 static int ReserveSpecialActorSlot(int32_t sourceModelId,
@@ -1323,6 +1334,8 @@ static void FlushWorldCommands() {
                 for (MapEntity& e : g_state.entities) {
                     if (e.key == c.key) {
                         e.gameEntity = gameEnt;
+                        e.liveModelId = c.modelId;
+                        e.liveType = c.type;
                         e.pos = actualPos;
                         // A successful initial ground-snapped preview establishes
                         // the true baseline for a later transform-cancel.
@@ -1710,6 +1723,16 @@ static void SetupCallbacks() {
 
         const CatalogEntry chosen =
             g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
+        if (!selected->gameEntity || selected->liveType != chosen.type ||
+            selected->liveModelId != chosen.modelId) {
+            g_state.lastStatus = "Preview model belum berhasil dimuat. Tunggu sampai aktor/model berubah, lalu tekan Pilih lagi.";
+            WriteLog("Picker confirm blocked: requested type=%d model=%d, live type=%d model=%d ptr=%p (S%d:#%llu).",
+                     static_cast<int>(chosen.type), chosen.modelId,
+                     static_cast<int>(selected->liveType), selected->liveModelId,
+                     selected->gameEntity, selected->key.ownerSlot,
+                     static_cast<unsigned long long>(selected->key.uid));
+            return;
+        }
         const bool modelChanged = selected->type != chosen.type ||
                                   selected->modelId != chosen.modelId ||
                                   selected->source != chosen.source;
@@ -2011,7 +2034,16 @@ static void UpdateSelectionMarker() {
 }
 
 static void ApplyPendingActorAnimations() {
-    if (!g_blendActorAnimation) return;
+    if (!g_blendActorAnimation && !g_addActorAnimation) {
+        static bool loggedMissingAnimationApi = false;
+        if (!loggedMissingAnimationApi) {
+            WriteLog("WARN: actor animation APIs unavailable (BlendAnimation=%p AddAnimation=%p).",
+                     reinterpret_cast<void*>(g_blendActorAnimation),
+                     reinterpret_cast<void*>(g_addActorAnimation));
+            loggedMissingAnimationApi = true;
+        }
+        return;
+    }
 
     struct PendingAnimation {
         EntityKey key {};
@@ -2035,10 +2067,15 @@ static void ApplyPendingActorAnimations() {
         const bool wasAlreadyApplied = applied != g_appliedActorAnimations.end() &&
                                        applied->second.entity == item.entity &&
                                        applied->second.revision == item.revision;
+        const auto reported = g_reportedActorAnimationIssues.find(item.key);
+        const bool issueAlreadyReported = reported != g_reportedActorAnimationIssues.end() &&
+                                           reported->second.entity == item.entity &&
+                                           reported->second.revision == item.revision;
 
         // The ped's default AI/task processing may replace an animation after
-        // the previous frame. Re-blend after CGame::Process so the chosen
-        // preview animation remains visible and can restart when it finishes.
+        // the previous frame. Re-blend after CGame::Process when that API is
+        // available. AddAnimation is only a one-shot fallback to avoid
+        // stacking duplicate associations on every game tick.
         const auto live = g_liveEntities.find(item.key);
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
@@ -2047,32 +2084,64 @@ static void ApplyPendingActorAnimations() {
         int32_t animationId = -1;
         if (std::sscanf(item.encoded.c_str(), "%d:%d", &groupId, &animationId) != 2 ||
             groupId < 0 || groupId >= 118 || animationId < 0 || animationId >= 400) {
-            WriteLog("WARN: invalid stock actor animation key '%s' for (S%d:#%llu).",
-                     item.encoded.c_str(), item.key.ownerSlot,
-                     static_cast<unsigned long long>(item.key.uid));
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: invalid stock actor animation key '%s' for (S%d:#%llu).",
+                         item.encoded.c_str(), item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
             continue;
         }
 
         const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
-        if (!entityPrefix->rwObject) continue;
-        void* association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
+        if (!entityPrefix->rwObject) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: actor animation skipped; RpClump is null (entity=%p S%d:#%llu).",
+                         item.entity, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+
+        void* association = nullptr;
+        const char* animationApi = "none";
+        if (g_blendActorAnimation) {
+            association = g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f);
+            animationApi = "BlendAnimation";
+        } else if (!wasAlreadyApplied && g_addActorAnimation) {
+            association = g_addActorAnimation(entityPrefix->rwObject, groupId, animationId);
+            animationApi = "AddAnimation fallback";
+        }
+
         if (association) {
             g_appliedActorAnimations[item.key] = {item.entity, item.revision};
+            g_reportedActorAnimationIssues.erase(item.key);
             if (!wasAlreadyApplied) {
-                WriteLog("Applied/reasserted stock actor animation group=%d anim=%d (S%d:#%llu).",
-                         groupId, animationId, item.key.ownerSlot,
+                WriteLog("Applied stock actor animation via %s group=%d anim=%d (S%d:#%llu).",
+                         animationApi, groupId, animationId, item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
             }
-        } else if (!wasAlreadyApplied) {
-            WriteLog("WARN: stock actor animation unavailable group=%d anim=%d (S%d:#%llu).",
-                     groupId, animationId, item.key.ownerSlot,
+        } else if (!issueAlreadyReported) {
+            WriteLog("WARN: stock actor animation unavailable via %s group=%d anim=%d (S%d:#%llu).",
+                     animationApi, groupId, animationId, item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
+            g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
         }
     }
 }
 
 static void ApplyPendingActorRotations() {
-    if (!g_matrixSetRotate) return;
+    if (!g_setPlaceableOrientation && !g_matrixSetRotate) {
+        static bool loggedMissingOrientationApi = false;
+        if (!loggedMissingOrientationApi) {
+            WriteLog("WARN: actor orientation APIs unavailable (SetOrientation=%p SetRotate=%p).",
+                     reinterpret_cast<void*>(g_setPlaceableOrientation),
+                     reinterpret_cast<void*>(g_matrixSetRotate));
+            loggedMissingOrientationApi = true;
+        }
+        return;
+    }
 
     struct PendingRotation {
         EntityKey key {};
@@ -2085,9 +2154,13 @@ static void ApplyPendingActorRotations() {
         pending.reserve(g_state.entities.size());
         for (const MapEntity& entity : g_state.entities) {
             if (entity.type != EntityType::Actor || !entity.gameEntity) continue;
-            if (std::fabs(entity.rot.x) < 0.001f &&
-                std::fabs(entity.rot.y) < 0.001f &&
-                std::fabs(entity.rot.z) < 0.001f) continue;
+            const bool hasRotation = std::fabs(entity.rot.x) >= 0.001f ||
+                                     std::fabs(entity.rot.y) >= 0.001f ||
+                                     std::fabs(entity.rot.z) >= 0.001f;
+            const auto applied = g_appliedActorRotations.find(entity.key);
+            const bool wasControlled = applied != g_appliedActorRotations.end() &&
+                                       applied->second.entity == entity.gameEntity;
+            if (!hasRotation && !wasControlled) continue;
             pending.push_back({entity.key, entity.gameEntity, entity.rot});
         }
     }
@@ -2098,27 +2171,49 @@ static void ApplyPendingActorRotations() {
             live->second.type != EntityType::Actor) continue;
 
         auto* placeable = static_cast<PlaceableLayout*>(item.entity);
-        // Peds can start with only CSimpleTransform (heading-only). Allocate
-        // a real CMatrix on the game thread so pitch, roll and yaw all work.
+        // Ask CPlaceable to apply the complete orientation rather than
+        // changing only the RenderWare matrix. The entity's matrix is
+        // allocated on the game thread if it has not been created yet.
         if (!placeable->matrix && g_allocatePlaceableMatrix) {
-            const Vec3 currentPosition = GetEntityPosition(item.entity);
             g_allocatePlaceableMatrix(item.entity);
             placeable = static_cast<PlaceableLayout*>(item.entity);
-            if (placeable->matrix) {
-                WriteLog("Allocated full transform matrix for actor (S%d:#%llu).",
+            if (!placeable->matrix) {
+                WriteLog("WARN: actor AllocateMatrix left matrix null (S%d:#%llu).",
                          item.key.ownerSlot,
                          static_cast<unsigned long long>(item.key.uid));
-                ApplyEntityTransform(item.entity, currentPosition, item.rotation,
-                                     1.0f, Vec3{1.0f, 1.0f, 1.0f}, false);
-                continue;
             }
         }
 
-        // Preserve the live position: actor AI may still move a ped while
-        // the editor owns only its orientation.
-        const Vec3 currentPosition = GetEntityPosition(item.entity);
-        ApplyEntityTransform(item.entity, currentPosition, item.rotation,
-                             1.0f, Vec3{1.0f, 1.0f, 1.0f}, false);
+        const float rx = item.rotation.x * kDegToRad;
+        const float ry = item.rotation.y * kDegToRad;
+        const float rz = item.rotation.z * kDegToRad;
+        if (g_setPlaceableOrientation) {
+            g_setPlaceableOrientation(item.entity, rx, ry, rz);
+        } else if (placeable->matrix && g_matrixSetRotate) {
+            g_matrixSetRotate(placeable->matrix, rx, ry, rz);
+            placeable->transform.heading = rz;
+        } else {
+            // Last-resort heading-only path. X/Y cannot be represented without
+            // a matrix, but yaw remains editable and is kept in CSimpleTransform.
+            placeable->transform.heading = rz;
+        }
+        if (g_updateRwFrame) g_updateRwFrame(item.entity);
+
+        const auto previous = g_appliedActorRotations.find(item.key);
+        const bool changed = previous == g_appliedActorRotations.end() ||
+            previous->second.entity != item.entity ||
+            std::fabs(previous->second.rotation.x - item.rotation.x) >= 0.001f ||
+            std::fabs(previous->second.rotation.y - item.rotation.y) >= 0.001f ||
+            std::fabs(previous->second.rotation.z - item.rotation.z) >= 0.001f;
+        g_appliedActorRotations[item.key] = {item.entity, item.rotation};
+        if (changed) {
+            WriteLog("Applied actor orientation deg=(%.2f,%.2f,%.2f) matrix=%p api=%s (S%d:#%llu).",
+                     item.rotation.x, item.rotation.y, item.rotation.z,
+                     static_cast<void*>(placeable->matrix),
+                     g_setPlaceableOrientation ? "CPlaceable::SetOrientation" : "CMatrix::SetRotate",
+                     item.key.ownerSlot,
+                     static_cast<unsigned long long>(item.key.uid));
+        }
     }
 }
 
@@ -2494,6 +2589,8 @@ ON_MOD_LOAD() {
                  reinterpret_cast<const void*>(g_streamingInfoArrayBaseSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
+        g_setPlaceableOrientation = reinterpret_cast<SetPlaceableOrientationFn>(
+            aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
         g_allocatePlaceableMatrix = reinterpret_cast<AllocatePlaceableMatrixFn>(
             aml->GetSym(gameLib, "_ZN10CPlaceable14AllocateMatrixEv"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
@@ -2501,10 +2598,12 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
         g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClumpiif"));
+        g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClumpii"));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p allocateMatrix=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p blendAnimation=%p addAnimation=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
@@ -2527,8 +2626,11 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_taskPoolGlobal),
                  reinterpret_cast<const void*>(g_streamingInfoArray),
                  reinterpret_cast<void*>(g_matrixSetRotate),
+                 reinterpret_cast<void*>(g_setPlaceableOrientation),
                  reinterpret_cast<void*>(g_allocatePlaceableMatrix),
-                 reinterpret_cast<void*>(g_updateRwFrame));
+                 reinterpret_cast<void*>(g_updateRwFrame),
+                 reinterpret_cast<void*>(g_blendActorAnimation),
+                 reinterpret_cast<void*>(g_addActorAnimation));
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {
