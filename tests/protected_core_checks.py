@@ -175,9 +175,11 @@ expect(MAIN, "3D marker update hook registration", (
     '"_ZN10C3dMarkers6UpdateEv"', "HookedC3dMarkersUpdate",
     "g_markerUpdateHooked", "placeCone=%p update=%p",
 ))
-absent(extract(MAIN, "static void HookedGameProcess()"),
-       "post-update marker placement",
-       ("UpdateSelectionMarker();",))
+game_hook = extract(MAIN, "static void HookedGameProcess()")
+expect(game_hook, "fallback marker placement before game tick", (
+    "if (!g_markerUpdateHooked", "UpdateSelectionMarker();",
+    "if (g_origGameProcess)",
+))
 expect(STATE, "world hit-point marker state", ("worldTargetMarkerPos",))
 
 expect(MAIN, "persistent removal storage", (
