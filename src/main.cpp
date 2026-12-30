@@ -894,8 +894,33 @@ static void LoadWorldRemovalRecords() {
                    g_worldRemovalRecords.size() < kMaxWorldRemovalRecords) {
                 int modelId = -1;
                 Vec3 pos {};
-                if (std::sscanf(line, "%d,%f,%f,%f",
-                                &modelId, &pos.x, &pos.y, &pos.z) != 4) continue;
+                unsigned groupId = 0;
+                unsigned seedValue = 0;
+
+                // Read the original v1 layout and the later v2/v3 layouts safely.
+                // The restored single-target editor stores only model + position,
+                // so the group/seed metadata is intentionally flattened here.
+                const int v3Fields = std::sscanf(
+                    line, "%u,%d,%u,%f,%f,%f",
+                    &groupId, &modelId, &seedValue,
+                    &pos.x, &pos.y, &pos.z);
+                if (v3Fields == 6) {
+                    if (groupId == 0 || seedValue > 65535) continue;
+                } else {
+                    groupId = 0;
+                    seedValue = 0;
+                    const int v2Fields = std::sscanf(
+                        line, "%u,%d,%f,%f,%f",
+                        &groupId, &modelId, &pos.x, &pos.y, &pos.z);
+                    if (v2Fields != 5) {
+                        if (std::sscanf(line, "%d,%f,%f,%f",
+                                        &modelId, &pos.x, &pos.y, &pos.z) != 4) {
+                            continue;
+                        }
+                    } else if (groupId == 0) {
+                        continue;
+                    }
+                }
                 if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) continue;
                 const bool duplicate = std::any_of(
                     g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
