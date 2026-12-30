@@ -8,6 +8,7 @@
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdarg>
@@ -217,7 +218,6 @@ struct RpAtomicCallbackPrefixLayout {
 };
 static_assert(offsetof(RpAtomicCallbackPrefixLayout, renderCallBack) == 112,
               "Unexpected ARM64 RenderWare RpAtomic callback offset");
-constexpr size_t kSampAtomicCallbackOffset = 112;
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
