@@ -54,6 +54,35 @@ void EntityCatalog::LoadBuiltInDefaults() {
     entries_.push_back({ EntityType::Actor, 105, "Grove Street", "Gang", "sa_stock", VehicleClass::Land, "grove", "" });
     entries_.push_back({ EntityType::Actor, 17, "Business Suit", "Civilian", "sa_stock", VehicleClass::Land, "business", "" });
 
+    // Thirteen documented SCM special-actor names are not represented as
+    // ordinary PEDS.IDE rows in the embedded 0..299 catalog. Give them
+    // editor-only IDs 300..312; the runtime always loads them into the
+    // game's real temporary special-character slots 290..299.
+    struct ExtraSpecialActor {
+        int32_t editorId;
+        const char* modelName;
+        const char* displayName;
+    };
+    static constexpr ExtraSpecialActor extraSpecialActors[] = {
+        {300, "COPGRL1", "Cop Girl 1"},
+        {301, "COPGRL2", "Cop Girl 2"},
+        {302, "CROGRL1", "Crooked Girl 1"},
+        {303, "CROGRL2", "Crooked Girl 2"},
+        {304, "GANGRL1", "Gang Girl 1"},
+        {305, "GANGRL2", "Gang Girl 2"},
+        {306, "GUNGRL1", "Gun Girl 1"},
+        {307, "GUNGRL2", "Gun Girl 2"},
+        {308, "MECGRL1", "Mechanic Girl 1"},
+        {309, "MECGRL2", "Mechanic Girl 2"},
+        {310, "NURGRL1", "Nurse Girl 1"},
+        {311, "NURGRL2", "Nurse Girl 2"},
+        {312, "RYDER1", "Ryder 1"}
+    };
+    for (const ExtraSpecialActor& item : extraSpecialActors) {
+        entries_.push_back({ EntityType::Actor, item.editorId, item.displayName,
+                             "Special", "sa_special", VehicleClass::Land,
+                             item.modelName, item.modelName, 23 });
+    }
 }
 
 bool EntityCatalog::LoadCustomCatalogFile(const std::string& path) {
