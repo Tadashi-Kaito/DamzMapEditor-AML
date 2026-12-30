@@ -224,7 +224,7 @@ def main() -> int:
         "const int32_t animationModelId = kIfpModelIdBase + animationBlockIndex;",
         "const bool isBuiltInPedBlock =",
         "void* animationBlock = g_getAnimationBlock(animationBlockName);",
-        "const bool hasArchiveEntry = g_isObjectInCdImage(animationModelId)",
+        "const bool hasArchiveEntry = g_isObjectInCdImage",
         "g_requestModel(animationModelId, kAnimationStreamingRequestFlags);",
         "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
         "const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);",
