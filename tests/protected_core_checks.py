@@ -243,6 +243,8 @@ def main() -> int:
     require_tokens(actor_audit, "actor runtime audit", (
         "g_isPedPointerValid",
         "g_getEntityOnScreen",
+        "if (poolValid != 1)",
+        "dereference skipped",
         "ACTOR_AUDIT",
         "renderTrace",
         "kEntityVisibleMask",
