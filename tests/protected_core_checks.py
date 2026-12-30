@@ -384,6 +384,43 @@ def main() -> int:
         "EntityType liveType = EntityType::Object;",
     ))
 
+    animation_block_hold = extract_braced_block(source, "static bool HoldActorAnimationBlock(")
+    require_tokens(animation_block_hold, "safe IFP block pinning", (
+        "blockIndex == 0",
+        "g_addAnimBlockRef",
+        "g_removeAnimBlockRef",
+        "std::find(heldBlocks.begin(), heldBlocks.end(), blockIndex)",
+        "g_addAnimBlockRef(blockIndex);",
+        "heldBlocks.push_back(blockIndex);",
+    ))
+    animation_block_release = extract_braced_block(source, "static void ReleaseActorAnimationBlockRefs(")
+    require_order(animation_block_release, "IFP references are released before tracking is erased", (
+        "g_removeAnimBlockRef(blockIndex);",
+        "g_actorAnimationBlockRefs.erase(held);",
+    ))
+    animation_apply = extract_braced_block(source, "static void ApplyPendingActorAnimations(")
+    require_order(animation_apply, "IFP block must be resident and pinned before blending", (
+        "if (animationInfo.status != 1)",
+        "if (!HoldActorAnimationBlock(item.entity, animationBlockIndex))",
+        "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
+    ))
+    if "g_loadAllModels" in animation_apply:
+        raise AssertionError("animation flow must not synchronously preload every IFP block")
+    require_tokens(source, "optional Android CAnimManager IFP reference APIs", (
+        '_ZN12CAnimManager15AddAnimBlockRefEi',
+        '_ZN12CAnimManager18RemoveAnimBlockRefEi',
+    ))
+    destroy_actor = extract_braced_block(source, "static bool DestroyGameEntity(")
+    destroy_tail = destroy_actor[destroy_actor.find("reinterpret_cast<DeleteEntityFn>"):]
+    require_order(destroy_tail, "release IFP refs only after actor destruction", (
+        "reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);",
+        "ReleaseActorAnimationBlockRefs(live.ptr);",
+    ))
+    actor_audit = extract_braced_block(source, "static void AuditLiveActors(")
+    require_tokens(actor_audit, "release IFP refs after externally removed ped is confirmed invalid", (
+        "if (poolValid == 0) ReleaseActorAnimationBlockRefs(ped);",
+    ))
+
     animation_callback = extract_braced_block(source, "g_callbacks.onApplyActorAnimation =")
     require_tokens(animation_callback, "onApplyActorAnimation", (
         "selected->type != EntityType::Actor",
