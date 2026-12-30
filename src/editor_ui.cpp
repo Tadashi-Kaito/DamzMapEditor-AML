@@ -89,12 +89,23 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {2, "Berputar 180 derajat", 0, 136, "stock", "0:136", false},
     {2, "Berbelok kiri", 0, 137, "stock", "0:137", false},
     {2, "Berbelok kanan", 0, 138, "stock", "0:138", false},
+    {2, "Jalan dengan pintu terbuka", 0, 153, "stock", "0:153", false},
+
+    // Variasi gerak grup player; semuanya memakai ped.ifp bawaan.
+    {2, "Berjalan gaya pemain", 54, 311, "stock", "54:311", true},
+    {2, "Berlari gaya pemain", 54, 312, "stock", "54:312", true},
+    {2, "Sprint gaya pemain", 54, 313, "stock", "54:313", true},
+    {2, "Menyeberang jalan gaya pemain", 54, 315, "stock", "54:315", false},
+    {2, "Mulai berjalan gaya pemain", 54, 316, "stock", "54:316", false},
 
     // Santai
     {3, "Berdiri santai", 0, 3, "stock", "0:3", true},
     {3, "Berdiri kelelahan", 0, 10, "stock", "0:10", true},
     {3, "Idle tangan di belakang", 0, 8, "stock", "0:8", true},
     {3, "Idle tangan di belakang (varian)", 0, 9, "stock", "0:9", true},
+    {3, "Menunggu taksi", 0, 13, "stock", "0:13", true},
+    {3, "Mengambang / tread air", 0, 14, "stock", "0:14", true},
+    {3, "Idle berdiri gaya pemain", 54, 314, "stock", "54:314", true},
 
     // Gestur dan ekspresi
     {4, "Menggunakan ATM", 0, 151, "stock", "0:151", false},
@@ -111,6 +122,8 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {4, "Akhiri obrolan A", 0, 166, "stock", "0:166", false},
     {4, "Akhiri obrolan B", 0, 167, "stock", "0:167", false},
     {4, "Akhiri obrolan C", 0, 168, "stock", "0:168", false},
+    {4, "Membuka pintu engsel kiri", 1, 191, "stock", "1:191", false},
+    {4, "Membuka pintu engsel kanan", 1, 192, "stock", "1:192", false},
 
     // Sikap bertarung statis.
     {5, "Pose bertarung", 33, 223, "stock", "33:223", true},
