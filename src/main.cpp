@@ -944,8 +944,10 @@ static void LoadWorldRemovalRecords() {
 }
 
 static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
-                              Vec3* outPosition, void** outEntity) {
-    if (!outModelId || !outRandomSeed || !outPosition || !outEntity ||
+                              Vec3* outPosition, Vec3* outMarkerPosition,
+                              void** outEntity) {
+    if (!outModelId || !outRandomSeed || !outPosition ||
+        !outMarkerPosition || !outEntity ||
         !g_findPlayerPed || !g_findPlayerCoors || !g_theCamera ||
         !g_find3rdPersonCamTargetVector || !g_processLineOfSight ||
         !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove ||
@@ -968,6 +970,28 @@ static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
     *g_ignoreEntity = previousIgnore;
     if (!hit || !hitEntity || !g_isBuildingPointerValid(hitEntity)) return false;
 
+    // CColPoint starts with the exact world-space surface hit at offset 0x00;
+    // its surface normal follows at offset 0x10. Use the hit point for the
+    // selection marker instead of floating the marker above the building origin.
+    const Vec3 hitPosition =
+        *reinterpret_cast<const Vec3*>(colPointStorage);
+    const Vec3 hitNormal =
+        *reinterpret_cast<const Vec3*>(colPointStorage + 0x10);
+    if (!IsFinitePosition(hitPosition)) return false;
+
+    Vec3 markerPosition = hitPosition;
+    const float normalLengthSq =
+        hitNormal.x * hitNormal.x + hitNormal.y * hitNormal.y +
+        hitNormal.z * hitNormal.z;
+    if (IsFinitePosition(hitNormal) && std::isfinite(normalLengthSq) &&
+        normalLengthSq > 0.25f && normalLengthSq < 4.0f) {
+        const float inverseLength = 1.0f / std::sqrt(normalLengthSq);
+        constexpr float kMarkerSurfaceOffset = 0.08f;
+        markerPosition.x += hitNormal.x * inverseLength * kMarkerSurfaceOffset;
+        markerPosition.y += hitNormal.y * inverseLength * kMarkerSurfaceOffset;
+        markerPosition.z += hitNormal.z * inverseLength * kMarkerSurfaceOffset;
+    }
+
     const auto* prefix = static_cast<const EntityPrefixLayout*>(hitEntity);
     const int32_t modelId = prefix->modelIndex;
     const Vec3 pos = GetEntityPosition(hitEntity);
@@ -976,6 +1000,7 @@ static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
     *outModelId = modelId;
     *outRandomSeed = prefix->randomSeed;
     *outPosition = pos;
+    *outMarkerPosition = markerPosition;
     *outEntity = hitEntity;
     return true;
 }
@@ -1950,11 +1975,12 @@ static void UpdateSelectionMarker() {
     constexpr uint64_t kSelectionMarkerId = 0x444D5A4DULL; // "DMZM", stable marker identity
     Vec3 markerPos {};
     bool visible = false;
+    bool worldTargetMarker = false;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         if (g_state.worldTargetValid) {
-            markerPos = g_state.worldTargetPos;
-            markerPos.z += 1.2f;
+            markerPos = g_state.worldTargetMarkerPos;
+            worldTargetMarker = true;
             visible = true;
         } else if (g_state.hasSelection) {
             const auto selected = std::find_if(g_state.entities.begin(), g_state.entities.end(),
@@ -1972,12 +1998,19 @@ static void UpdateSelectionMarker() {
     }
 
     if (visible) {
-        g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.48f,
-                          55, 220, 255, 235, 900, 0.35f, 0, 0);
+        if (worldTargetMarker) {
+            // Large warm marker sits on the exact collision point selected by
+            // the camera, so similarly named nearby buildings are not confused.
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.72f,
+                              255, 125, 24, 255, 700, 0.55f, 0, 0);
+        } else {
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 0.48f,
+                              55, 220, 255, 235, 900, 0.35f, 0, 0);
+        }
         g_lastSelectionMarkerPosition = markerPos;
         g_selectionMarkerVisible = true;
     } else if (g_selectionMarkerVisible) {
-        g_placeMarkerCone(kSelectionMarkerId, g_lastSelectionMarkerPosition, 0.48f,
+        g_placeMarkerCone(kSelectionMarkerId, g_lastSelectionMarkerPosition, 0.72f,
                           55, 220, 255, 0, 900, 0.35f, 0, 0);
         g_selectionMarkerVisible = false;
     }
@@ -1992,8 +2025,9 @@ static void ProcessWorldEditorCommands() {
         int32_t modelId = -1;
         uint16_t randomSeed = 0;
         Vec3 pos {};
+        Vec3 markerPos {};
         void* entity = nullptr;
-        if (PickWorldBuilding(&modelId, &randomSeed, &pos, &entity)) {
+        if (PickWorldBuilding(&modelId, &randomSeed, &pos, &markerPos, &entity)) {
             g_worldSelectedBuilding = entity;
             g_worldSelectedModelId = modelId;
             g_worldSelectedRandomSeed = randomSeed;
@@ -2002,7 +2036,8 @@ static void ProcessWorldEditorCommands() {
             g_state.worldTargetValid = true;
             g_state.worldTargetModelId = modelId;
             g_state.worldTargetPos = pos;
-            g_state.lastStatus = "Target map terpilih. Periksa marker lalu tekan Hapus Objek.";
+            g_state.worldTargetMarkerPos = markerPos;
+            g_state.lastStatus = "Objek ditandai langsung pada titik yang kamu bidik. Tekan Hapus Objek untuk menghapusnya.";
             WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f ptr=%p.",
                      modelId, randomSeed, pos.x, pos.y, pos.z, entity);
         } else {
