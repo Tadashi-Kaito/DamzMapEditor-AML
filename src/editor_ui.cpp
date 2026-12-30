@@ -61,62 +61,42 @@ static const char* ActorAnimationCategoryName(int category) {
     return (category >= 0 && category < 6) ? names[category] : names[0];
 }
 
-// AnimationId is a local index inside its AssocGroupId, not a global clip number.
-// Keep this catalog limited to verified, non-combat idle/social/gesture choices;
-// the actor animation runtime validates the per-group index before calling GTA.
+// GTA AnimationId values are global IDs that already include each association
+// group's offset. This list uses the built-in ped.ifp plus the verified static
+// fighting idle pose; it avoids IFP blocks that the supplied Android log shows
+// have no streaming/CD data registered.
 static const ActorAnimationPreset kActorAnimationPresets[] = {
-    // Duduk: built-in ped poses plus safe ambient sitting variants.
+    // Duduk
     {0, "Mulai duduk", 0, 148, "stock", "0:148", false},
     {0, "Duduk santai", 0, 150, "stock", "0:150", true},
     {0, "Bangun dari duduk", 0, 149, "stock", "0:149", false},
-    {0, "Duduk di undakan - mulai", 53, 0, "stock", "53:0", false},
-    {0, "Duduk di undakan - pose", 53, 2, "stock", "53:2", true},
-    {0, "Bangun dari undakan", 53, 1, "stock", "53:1", false},
-    {0, "Duduk di pantai (pria)", 47, 0, "stock", "47:0", true},
-    {0, "Duduk di pantai (wanita)", 47, 2, "stock", "47:2", true},
-    {0, "Duduk menunggu", 47, 4, "stock", "47:4", true},
-    {0, "Pose duduk pantai A", 48, 10, "stock", "48:10", true},
-    {0, "Pose duduk pantai B", 48, 11, "stock", "48:11", true},
-    {0, "Pose duduk pantai C", 48, 12, "stock", "48:12", true},
-    {0, "Pose duduk pantai wanita A", 48, 13, "stock", "48:13", true},
-    {0, "Pose duduk pantai wanita B", 48, 14, "stock", "48:14", true},
-    {0, "Pose duduk pantai wanita C", 48, 15, "stock", "48:15", true},
 
-    // Mengobrol: idle talk, phone transitions, and ambient conversation gestures.
-    {1, "Mengobrol santai", 0, 12, "stock", "0:12", true},
+    // Mengobrol
+    {1, "Mengobrol biasa", 0, 12, "stock", "0:12", true},
     {1, "Mulai menelepon", 0, 145, "stock", "0:145", false},
     {1, "Berbicara lewat telepon", 0, 147, "stock", "0:147", true},
     {1, "Selesai menelepon", 0, 146, "stock", "0:146", false},
-    {1, "Obrolan santai A", 52, 0, "stock", "52:0", true},
-    {1, "Obrolan santai B", 52, 1, "stock", "52:1", true},
-    {1, "Obrolan santai C", 52, 2, "stock", "52:2", true},
-    {1, "Obrolan santai D", 52, 3, "stock", "52:3", true},
-    {1, "Obrolan santai E", 52, 4, "stock", "52:4", true},
-    {1, "Obrolan santai F", 52, 5, "stock", "52:5", true},
-    {1, "Obrolan santai G", 52, 6, "stock", "52:6", true},
-    {1, "Obrolan santai H", 52, 7, "stock", "52:7", true},
 
-    // Gerakan: short built-in movements and relaxed stretch/idles.
+    // Gerakan ringan dari default ped.ifp
+    {2, "Berjalan di tempat", 0, 0, "stock", "0:0", true},
+    {2, "Berlari di tempat", 0, 1, "stock", "0:1", true},
+    {2, "Sprint di tempat", 0, 2, "stock", "0:2", true},
+    {2, "Menyeberang jalan", 0, 4, "stock", "0:4", false},
+    {2, "Mulai berjalan", 0, 5, "stock", "0:5", false},
+    {2, "Berhenti berlari", 0, 6, "stock", "0:6", false},
+    {2, "Berhenti berlari (varian)", 0, 7, "stock", "0:7", false},
     {2, "Menggaruk kepala", 0, 135, "stock", "0:135", false},
     {2, "Berputar 180 derajat", 0, 136, "stock", "0:136", false},
     {2, "Berbelok kiri", 0, 137, "stock", "0:137", false},
     {2, "Berbelok kanan", 0, 138, "stock", "0:138", false},
-    {2, "Peregangan badan", 49, 0, "stock", "49:0", true},
-    {2, "Melihat waktu", 49, 1, "stock", "49:1", true},
-    {2, "Gerakan bahu", 49, 2, "stock", "49:2", true},
-    {2, "Peregangan kaki", 49, 3, "stock", "49:3", true},
 
-    // Santai: stable standing, tired, lying, and leaning poses.
+    // Santai
     {3, "Berdiri santai", 0, 3, "stock", "0:3", true},
     {3, "Berdiri kelelahan", 0, 10, "stock", "0:10", true},
-    {3, "Berbaring santai", 47, 1, "stock", "47:1", true},
-    {3, "Mulai berbaring", 48, 1, "stock", "48:1", false},
-    {3, "Selesai berbaring", 48, 6, "stock", "48:6", false},
-    {3, "Mulai bersandar", 52, 24, "stock", "52:24", false},
-    {3, "Bersandar santai", 52, 25, "stock", "52:25", true},
-    {3, "Selesai bersandar", 52, 26, "stock", "52:26", false},
+    {3, "Idle tangan di belakang", 0, 8, "stock", "0:8", true},
+    {3, "Idle tangan di belakang (varian)", 0, 9, "stock", "0:9", true},
 
-    // Gestur and facial expressions. One-shot gestures are not reasserted each tick.
+    // Gestur dan ekspresi
     {4, "Menggunakan ATM", 0, 151, "stock", "0:151", false},
     {4, "Ekspresi terkejut A", 0, 154, "stock", "0:154", true},
     {4, "Ekspresi terkejut B", 0, 155, "stock", "0:155", true},
@@ -131,21 +111,9 @@ static const ActorAnimationPreset kActorAnimationPresets[] = {
     {4, "Akhiri obrolan A", 0, 166, "stock", "0:166", false},
     {4, "Akhiri obrolan B", 0, 167, "stock", "0:167", false},
     {4, "Akhiri obrolan C", 0, 168, "stock", "0:168", false},
-    {4, "Jabat tangan A", 52, 10, "stock", "52:10", false},
-    {4, "Jabat tangan B", 52, 11, "stock", "52:11", false},
-    {4, "Jabat tangan C", 52, 12, "stock", "52:12", false},
-    {4, "Jabat tangan D", 52, 13, "stock", "52:13", false},
-    {4, "Jabat tangan E", 52, 14, "stock", "52:14", false},
-    {4, "Jabat tangan F", 52, 15, "stock", "52:15", false},
-    {4, "Jabat tangan G", 52, 16, "stock", "52:16", false},
-    {4, "Salaman varian A", 52, 17, "stock", "52:17", false},
-    {4, "Salaman varian B", 52, 18, "stock", "52:18", false},
-    {4, "Salaman varian C", 52, 19, "stock", "52:19", false},
-    {4, "Undangan - setuju", 52, 27, "stock", "52:27", false},
-    {4, "Undangan - menolak", 52, 28, "stock", "52:28", false},
 
-    // Keep the requested fighting idle pose; do not mix it with a previous pose.
-    {5, "Pose bertarung", 33, 9, "stock", "33:9", true},
+    // Sikap bertarung statis.
+    {5, "Pose bertarung", 33, 223, "stock", "33:223", true},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
