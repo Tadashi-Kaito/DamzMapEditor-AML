@@ -53,6 +53,7 @@ struct ActorAnimationPreset {
     int animationId;
     const char* dict;
     const char* name;
+    bool loop; // Reassert after game processing; false means apply once and let it finish.
 };
 
 static const char* ActorAnimationCategoryName(int category) {
@@ -61,38 +62,38 @@ static const char* ActorAnimationCategoryName(int category) {
 }
 
 static const ActorAnimationPreset kActorAnimationPresets[] = {
-    {0, "Duduk - mulai duduk", 0, 148, "stock", "0:148"},
-    {0, "Duduk santai", 0, 150, "stock", "0:150"},
-    {0, "Bangun dari duduk", 0, 149, "stock", "0:149"},
-    {0, "Duduk di kursi (varian)", 53, 310, "stock", "53:310"},
-    {1, "Mengobrol biasa", 0, 12, "stock", "0:12"},
-    {1, "Berbicara lewat telepon", 0, 147, "stock", "0:147"},
-    {1, "Obrolan geng A", 52, 279, "stock", "52:279"},
-    {1, "Obrolan geng B", 52, 280, "stock", "52:280"},
-    {1, "Obrolan geng C", 52, 281, "stock", "52:281"},
-    {1, "Obrolan geng D", 52, 282, "stock", "52:282"},
-    {2, "Menari A", 51, 272, "stock", "51:272"},
-    {2, "Menari B", 51, 273, "stock", "51:273"},
-    {2, "Menari C", 51, 274, "stock", "51:274"},
-    {2, "Menari D", 51, 275, "stock", "51:275"},
-    {2, "Menari E", 51, 276, "stock", "51:276"},
-    {2, "Menari F", 51, 277, "stock", "51:277"},
-    {2, "Menari G", 51, 278, "stock", "51:278"},
-    {3, "Berbaring di pantai (pria)", 47, 239, "stock", "47:239"},
-    {3, "Berbaring di pantai (wanita)", 47, 241, "stock", "47:241"},
-    {3, "Berjemur santai A", 48, 254, "stock", "48:254"},
-    {3, "Berjemur santai B", 48, 255, "stock", "48:255"},
-    {3, "Gaya santai A", 49, 261, "stock", "49:261"},
-    {3, "Gaya santai B", 49, 262, "stock", "49:262"},
-    {4, "Bersulang / memberi salam", 52, 289, "stock", "52:289"},
-    {4, "Salam geng B", 52, 290, "stock", "52:290"},
-    {4, "Merokok", 52, 300, "stock", "52:300"},
-    {4, "Minum", 52, 299, "stock", "52:299"},
-    {4, "Sorakan massa", 50, 267, "stock", "50:267"},
-    {5, "Serangan tangan A", 33, 214, "stock", "33:214"},
-    {5, "Serangan tangan B", 33, 215, "stock", "33:215"},
-    {5, "Serangan tangan C", 33, 216, "stock", "33:216"},
-    {5, "Sikap bertarung", 33, 223, "stock", "33:223"},
+    {0, "Duduk - mulai duduk", 0, 148, "stock", "0:148", false},
+    {0, "Duduk santai", 0, 150, "stock", "0:150", true},
+    {0, "Bangun dari duduk", 0, 149, "stock", "0:149", false},
+    {0, "Duduk di kursi (varian)", 53, 310, "stock", "53:310", true},
+    {1, "Mengobrol biasa", 0, 12, "stock", "0:12", true},
+    {1, "Berbicara lewat telepon", 0, 147, "stock", "0:147", true},
+    {1, "Obrolan geng A", 52, 279, "stock", "52:279", true},
+    {1, "Obrolan geng B", 52, 280, "stock", "52:280", true},
+    {1, "Obrolan geng C", 52, 281, "stock", "52:281", true},
+    {1, "Obrolan geng D", 52, 282, "stock", "52:282", true},
+    {2, "Menari A", 51, 272, "stock", "51:272", true},
+    {2, "Menari B", 51, 273, "stock", "51:273", true},
+    {2, "Menari C", 51, 274, "stock", "51:274", true},
+    {2, "Menari D", 51, 275, "stock", "51:275", true},
+    {2, "Menari E", 51, 276, "stock", "51:276", true},
+    {2, "Menari F", 51, 277, "stock", "51:277", true},
+    {2, "Menari G", 51, 278, "stock", "51:278", true},
+    {3, "Berbaring di pantai (pria)", 47, 239, "stock", "47:239", true},
+    {3, "Berbaring di pantai (wanita)", 47, 241, "stock", "47:241", true},
+    {3, "Berjemur santai A", 48, 254, "stock", "48:254", true},
+    {3, "Berjemur santai B", 48, 255, "stock", "48:255", true},
+    {3, "Gaya santai A", 49, 261, "stock", "49:261", true},
+    {3, "Gaya santai B", 49, 262, "stock", "49:262", true},
+    {4, "Bersulang / memberi salam", 52, 289, "stock", "52:289", true},
+    {4, "Salam geng B", 52, 290, "stock", "52:290", true},
+    {4, "Merokok", 52, 300, "stock", "52:300", true},
+    {4, "Minum", 52, 299, "stock", "52:299", true},
+    {4, "Sorakan massa", 50, 267, "stock", "50:267", true},
+    {5, "Serangan tangan A", 33, 214, "stock", "33:214", false},
+    {5, "Serangan tangan B", 33, 215, "stock", "33:215", false},
+    {5, "Serangan tangan C", 33, 216, "stock", "33:216", false},
+    {5, "Sikap bertarung", 33, 223, "stock", "33:223", true},
 };
 
 static bool DrawSegTab(const char* label, bool selected, float opacity, float height, float width = 0.0f) {
@@ -1259,7 +1260,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         if (isActor) {
             ImGui::Separator();
             ImGui::TextColored(kAccent, "ANIMASI AKTOR");
-            ImGui::TextDisabled("Pilih kategori, lalu sentuh animasi untuk langsung menerapkannya.");
+            ImGui::TextDisabled("Gerakan sekali jalan tidak diputar ulang otomatis.");
 
             const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
             const float categoryWidth = (ImGui::GetContentRegionAvail().x - categoryGap) * 0.5f;
@@ -1283,7 +1284,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 if (TouchSelectable(preset.label, selectedPreset, 0,
                                     ImVec2(0.0f, 36.0f * s))) {
                     if (cb.onApplyActorAnimation) {
-                        cb.onApplyActorAnimation(ent->key, preset.dict, preset.name);
+                        cb.onApplyActorAnimation(ent->key, preset.dict, preset.name, preset.loop);
                     }
                 }
             }

@@ -60,6 +60,8 @@ constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
 constexpr int32_t kIfpModelIdBase = 25575;
 constexpr int32_t kIfpModelBlockCount = 180;
 constexpr int kAnimationStreamingRequestFlags = 0x18; // KEEP_IN_MEMORY | PRIORITY_REQUEST
+constexpr uint32_t kAnimationBlendAutoRemoveFlag = 0x4u;
+constexpr size_t kMaxActorAnimationAssociations = 512;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -230,6 +232,10 @@ using GetAnimationBlockNameFn = const char* (*)(int32_t);
 using GetAnimationBlockIndexFn = int32_t (*)(const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
 using BlendActorAnimationFn = void* (*)(void*, int32_t, int32_t, float);
+using FirstActorAnimationAssociationFn = void* (*)(void*);
+using NextActorAnimationAssociationFn = void* (*)(void*);
+using SetActorAnimationBlendFn = void (*)(void*, float, float);
+using SetActorAnimationFlagFn = void (*)(void*, uint32_t, bool);
 using RenderEntityFn         = void (*)(void*);
 using EntityGetOnScreenFn    = bool (*)(void*);
 
@@ -242,7 +248,14 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
-struct AppliedActorAnimation { void* entity = nullptr; uint64_t revision = 0; };
+struct AppliedActorAnimation {
+    void* entity = nullptr;
+    uint64_t revision = 0;
+    void* association = nullptr;
+    int32_t groupId = -1;
+    int32_t animationId = -1;
+    bool owned = false;
+};
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_appliedActorAnimations;
 static std::unordered_map<EntityKey, AppliedActorAnimation, EntityKeyHash> g_reportedActorAnimationIssues;
 // Avoid repeating the informational log while an IFP block streams in.
@@ -291,6 +304,10 @@ static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
 static BlendActorAnimationFn g_blendActorAnimation = nullptr;
+static FirstActorAnimationAssociationFn g_getFirstActorAnimation = nullptr;
+static NextActorAnimationAssociationFn g_getNextActorAnimation = nullptr;
+static SetActorAnimationBlendFn g_setActorAnimationBlend = nullptr;
+static SetActorAnimationFlagFn g_setActorAnimationFlag = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
@@ -2182,7 +2199,8 @@ static void SetupCallbacks() {
         RefreshSlotList();
     };
 
-    g_callbacks.onApplyActorAnimation = [](const EntityKey& key, const char* dict, const char* name) {
+    g_callbacks.onApplyActorAnimation = [](const EntityKey& key, const char* dict,
+                                           const char* name, bool loop) {
         if (!g_state.hasSelection || !(g_state.selectedKey == key)) return;
         MapEntity* selected = FindSelectedEntity();
         if (!selected || selected->type != EntityType::Actor || !dict || !name) {
@@ -2191,13 +2209,13 @@ static void SetupCallbacks() {
         }
         selected->anim.dict = dict;
         selected->anim.name = name;
-        selected->anim.loop = true;
+        selected->anim.loop = loop;
         ++selected->anim.revision;
         if (selected->anim.revision == 0) selected->anim.revision = 1;
         SetSlotFlag(g_state.dirtySlots, selected->key.ownerSlot, true);
-        g_state.lastStatus = "Animasi aktor diterapkan: " + selected->anim.name;
-        WriteLog("Queued stock actor animation %s for (S%d:#%llu).",
-                 selected->anim.name.c_str(), key.ownerSlot,
+        g_state.lastStatus = "Animasi aktor masuk antrean: " + selected->anim.name;
+        WriteLog("Queued stock actor animation %s loop=%d for (S%d:#%llu).",
+                 selected->anim.name.c_str(), loop ? 1 : 0, key.ownerSlot,
                  static_cast<unsigned long long>(key.uid));
     };
 
@@ -2309,6 +2327,50 @@ static void UpdateSelectionMarker() {
     }
 }
 
+static std::vector<void*> SnapshotActorAnimationAssociations(void* clump) {
+    std::vector<void*> associations;
+    if (!clump || !g_getFirstActorAnimation || !g_getNextActorAnimation) return associations;
+
+    void* association = g_getFirstActorAnimation(clump);
+    for (size_t count = 0; association && count < kMaxActorAnimationAssociations; ++count) {
+        associations.push_back(association);
+        association = g_getNextActorAnimation(association);
+    }
+    return associations;
+}
+
+static bool FadeTrackedActorAnimation(void* clump, const AppliedActorAnimation& applied) {
+    if (!applied.owned || !applied.association) return false;
+    if (!g_getFirstActorAnimation || !g_getNextActorAnimation ||
+        !g_setActorAnimationBlend || !g_setActorAnimationFlag) {
+        static bool loggedMissingFadeApi = false;
+        if (!loggedMissingFadeApi) {
+            WriteLog("WARN: safe actor-animation replacement unavailable "
+                     "(first=%p next=%p setBlend=%p setFlag=%p); native associations will not be removed.",
+                     reinterpret_cast<void*>(g_getFirstActorAnimation),
+                     reinterpret_cast<void*>(g_getNextActorAnimation),
+                     reinterpret_cast<void*>(g_setActorAnimationBlend),
+                     reinterpret_cast<void*>(g_setActorAnimationFlag));
+            loggedMissingFadeApi = true;
+        }
+        return false;
+    }
+
+    const std::vector<void*> associations = SnapshotActorAnimationAssociations(clump);
+    if (std::find(associations.begin(), associations.end(), applied.association) ==
+        associations.end()) {
+        // The engine may already have completed and deleted this association.
+        // Never dereference the saved pointer unless it is still linked to this clump.
+        return false;
+    }
+
+    g_setActorAnimationFlag(applied.association, kAnimationBlendAutoRemoveFlag, true);
+    g_setActorAnimationBlend(applied.association, 0.0f, -4.0f);
+    WriteLog("Fading previous DAMZ actor animation group=%d anim=%d association=%p.",
+             applied.groupId, applied.animationId, applied.association);
+    return true;
+}
+
 static void ApplyPendingActorAnimations() {
     if (!g_blendActorAnimation && !g_addActorAnimation) {
         static bool loggedMissingAnimationApi = false;
@@ -2326,6 +2388,7 @@ static void ApplyPendingActorAnimations() {
         void* entity = nullptr;
         uint64_t revision = 0;
         std::string encoded;
+        bool loop = true;
     };
     std::vector<PendingAnimation> pending;
     {
@@ -2334,27 +2397,31 @@ static void ApplyPendingActorAnimations() {
         for (const MapEntity& entity : g_state.entities) {
             if (entity.type != EntityType::Actor || !entity.gameEntity ||
                 entity.anim.dict != "stock" || entity.anim.name.empty()) continue;
-            pending.push_back({entity.key, entity.gameEntity, entity.anim.revision, entity.anim.name});
+            pending.push_back({entity.key, entity.gameEntity, entity.anim.revision,
+                               entity.anim.name, entity.anim.loop});
         }
     }
 
     for (const PendingAnimation& item : pending) {
         const auto applied = g_appliedActorAnimations.find(item.key);
-        const bool wasAlreadyApplied = applied != g_appliedActorAnimations.end() &&
-                                       applied->second.entity == item.entity &&
-                                       applied->second.revision == item.revision;
+        const bool hasPreviousApplied = applied != g_appliedActorAnimations.end() &&
+                                        applied->second.entity == item.entity;
+        const AppliedActorAnimation previousApplied =
+            hasPreviousApplied ? applied->second : AppliedActorAnimation{};
+        const bool wasAlreadyApplied = hasPreviousApplied &&
+                                       previousApplied.revision == item.revision;
         const auto reported = g_reportedActorAnimationIssues.find(item.key);
         const bool issueAlreadyReported = reported != g_reportedActorAnimationIssues.end() &&
-                                           reported->second.entity == item.entity &&
-                                           reported->second.revision == item.revision;
+                                            reported->second.entity == item.entity &&
+                                            reported->second.revision == item.revision;
 
-        // The ped's default AI/task processing may replace an animation after
-        // the previous frame. Re-blend after CGame::Process when that API is
-        // available. AddAnimation is only a one-shot fallback to avoid
-        // stacking duplicate associations on every game tick.
         const auto live = g_liveEntities.find(item.key);
         if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
             live->second.type != EntityType::Actor) continue;
+
+        // Apply each one-shot once. The AddAnimation fallback is also one-shot
+        // because it cannot safely reassert an association every game tick.
+        if (wasAlreadyApplied && (!item.loop || !g_blendActorAnimation)) continue;
 
         int32_t groupId = -1;
         int32_t animationId = -1;
@@ -2374,7 +2441,8 @@ static void ApplyPendingActorAnimations() {
         // and CStreaming has created its animation associations.
         if (!g_getAnimationBlockName || !g_getAnimationBlockIndex) {
             if (!issueAlreadyReported) {
-                WriteLog("WARN: CAnimManager block-name/index APIs unavailable (GetAnimBlockName=%p GetAnimationBlockIndex=%p) for group=%d (S%d:#%llu).",
+                WriteLog("WARN: CAnimManager block-name/index APIs unavailable "
+                         "(GetAnimBlockName=%p GetAnimationBlockIndex=%p) for group=%d (S%d:#%llu).",
                          reinterpret_cast<void*>(g_getAnimationBlockName),
                          reinterpret_cast<void*>(g_getAnimationBlockIndex),
                          groupId, item.key.ownerSlot,
@@ -2424,8 +2492,16 @@ static void ApplyPendingActorAnimations() {
                 if (animationInfo.status != 1) {
                     if (animationInfo.cdSize == 0) {
                         if (!issueAlreadyReported) {
-                            WriteLog("WARN: actor animation IFP has no CD data group=%d block=%d model=%d (S%d:#%llu).",
-                                     groupId, animationBlockIndex, animationModelId,
+                            WriteLog("WARN: actor animation IFP has no CD data "
+                                     "group=%d blockName=%s block=%d model=%d streamBase=%p "
+                                     "status=%u flags=0x%02x image=%u cdPosn=%u cdSize=%u (S%d:#%llu).",
+                                     groupId, animationBlockName, animationBlockIndex, animationModelId,
+                                     const_cast<void*>(static_cast<const void*>(g_streamingInfoArray)),
+                                     static_cast<unsigned>(animationInfo.status),
+                                     static_cast<unsigned>(animationInfo.flags),
+                                     static_cast<unsigned>(animationInfo.image),
+                                     static_cast<unsigned>(animationInfo.cdPosn),
+                                     static_cast<unsigned>(animationInfo.cdSize),
                                      item.key.ownerSlot,
                                      static_cast<unsigned long long>(item.key.uid));
                             g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
@@ -2436,8 +2512,6 @@ static void ApplyPendingActorAnimations() {
                         const bool firstRequest =
                             g_requestedActorAnimationBlocks.find(animationBlockIndex) ==
                             g_requestedActorAnimationBlocks.end();
-                        // RequestModel is safe to repeat while the streaming entry is
-                        // pending; the engine deduplicates the request and retains it.
                         g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
                         g_requestedActorAnimationBlocks[animationBlockIndex] = true;
                         if (firstRequest) {
@@ -2465,14 +2539,13 @@ static void ApplyPendingActorAnimations() {
                     g_requestModel(animationModelId, kAnimationStreamingRequestFlags);
                     g_requestedActorAnimationBlocks[animationBlockIndex] = true;
                     if (firstRequest) {
-                        WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available group=%d blockName=%s block=%d model=%d.",
+                        WriteLog("ACTOR_ANIM_BLOCK request deferred until streaming table is available "
+                                 "group=%d blockName=%s block=%d model=%d.",
                                  groupId, animationBlockName, animationBlockIndex, animationModelId);
                     }
                 }
                 continue;
             }
-    
-    
         }
 
         const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
@@ -2486,6 +2559,17 @@ static void ApplyPendingActorAnimations() {
             continue;
         }
 
+        const bool samePreviousAnimation = g_blendActorAnimation && hasPreviousApplied &&
+            previousApplied.groupId == groupId && previousApplied.animationId == animationId;
+        if (hasPreviousApplied && !wasAlreadyApplied && !samePreviousAnimation) {
+            if (previousApplied.owned) {
+                FadeTrackedActorAnimation(entityPrefix->rwObject, previousApplied);
+            }
+            g_appliedActorAnimations.erase(item.key);
+        }
+
+        const std::vector<void*> associationsBefore =
+            SnapshotActorAnimationAssociations(entityPrefix->rwObject);
         void* association = nullptr;
         const char* animationApi = "none";
         if (g_blendActorAnimation) {
@@ -2497,16 +2581,29 @@ static void ApplyPendingActorAnimations() {
         }
 
         if (association) {
-            g_appliedActorAnimations[item.key] = {item.entity, item.revision};
+            const bool associationExistedBefore =
+                std::find(associationsBefore.begin(), associationsBefore.end(), association) !=
+                associationsBefore.end();
+            const bool wasPreviouslyOwned =
+                hasPreviousApplied && previousApplied.association == association &&
+                previousApplied.owned;
+            const bool owned = (g_blendActorAnimation && !associationExistedBefore) ||
+                               wasPreviouslyOwned ||
+                               (!g_blendActorAnimation && g_addActorAnimation);
+            g_appliedActorAnimations[item.key] = {
+                item.entity, item.revision, association, groupId, animationId, owned
+            };
             g_reportedActorAnimationIssues.erase(item.key);
             if (!wasAlreadyApplied) {
-                WriteLog("Applied stock actor animation via %s group=%d anim=%d (S%d:#%llu).",
-                         animationApi, groupId, animationId, item.key.ownerSlot,
-                         static_cast<unsigned long long>(item.key.uid));
+                WriteLog("Applied stock actor animation via %s group=%d anim=%d loop=%d owned=%d "
+                         "(S%d:#%llu association=%p).",
+                         animationApi, groupId, animationId, item.loop ? 1 : 0, owned ? 1 : 0,
+                         item.key.ownerSlot, static_cast<unsigned long long>(item.key.uid),
+                         association);
             }
-        } else if (!issueAlreadyReported) {
-            WriteLog("WARN: stock actor animation unavailable via %s group=%d anim=%d (S%d:#%llu).",
-                     animationApi, groupId, animationId, item.key.ownerSlot,
+        } else if (!issueAlreadyReported && !(wasAlreadyApplied && !g_blendActorAnimation)) {
+            WriteLog("WARN: stock actor animation unavailable via %s group=%d anim=%d loop=%d (S%d:#%llu).",
+                     animationApi, groupId, animationId, item.loop ? 1 : 0, item.key.ownerSlot,
                      static_cast<unsigned long long>(item.key.uid));
             g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
         }
@@ -3124,6 +3221,14 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
         g_blendActorAnimation = reinterpret_cast<BlendActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager14BlendAnimationEP7RpClump12AssocGroupId11AnimationIdf"));
+        g_getFirstActorAnimation = reinterpret_cast<FirstActorAnimationAssociationFn>(
+            aml->GetSym(gameLib, "_Z35RpAnimBlendClumpGetFirstAssociationP7RpClump"));
+        g_getNextActorAnimation = reinterpret_cast<NextActorAnimationAssociationFn>(
+            aml->GetSym(gameLib, "_Z29RpAnimBlendGetNextAssociationP21CAnimBlendAssociation"));
+        g_setActorAnimationBlend = reinterpret_cast<SetActorAnimationBlendFn>(
+            aml->GetSym(gameLib, "_ZN21CAnimBlendAssociation8SetBlendEff"));
+        g_setActorAnimationFlag = reinterpret_cast<SetActorAnimationFlagFn>(
+            aml->GetSym(gameLib, "_ZN21CAnimBlendAssociation7SetFlagE15eAnimationFlagsb"));
         g_addActorAnimation = reinterpret_cast<AddActorAnimationFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager12AddAnimationEP7RpClump12AssocGroupId11AnimationId"));
         g_getAnimationBlockName = reinterpret_cast<GetAnimationBlockNameFn>(
@@ -3135,6 +3240,11 @@ ON_MOD_LOAD() {
                  reinterpret_cast<void*>(g_addActorAnimation),
                  reinterpret_cast<void*>(g_getAnimationBlockName),
                  reinterpret_cast<void*>(g_getAnimationBlockIndex));
+        WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p setFlag=%p).",
+                 reinterpret_cast<void*>(g_getFirstActorAnimation),
+                 reinterpret_cast<void*>(g_getNextActorAnimation),
+                 reinterpret_cast<void*>(g_setActorAnimationBlend),
+                 reinterpret_cast<void*>(g_setActorAnimationFlag));
 
         g_getEntityOnScreen = reinterpret_cast<EntityGetOnScreenFn>(
             aml->GetSym(gameLib, "_ZN7CEntity13GetIsOnScreenEv"));

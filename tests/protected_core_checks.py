@@ -218,9 +218,25 @@ def main() -> int:
         "entity.anim.dict != \"stock\"",
         "entityPrefix->rwObject",
         "wasAlreadyApplied",
+        "item.loop",
+        "if (wasAlreadyApplied && (!item.loop || !g_blendActorAnimation)) continue;",
+        "SnapshotActorAnimationAssociations",
+        "FadeTrackedActorAnimation",
         "AddAnimation fallback",
         "g_blendActorAnimation(entityPrefix->rwObject, groupId, animationId, 4.0f)",
     ))
+    require_tokens(source, "safe animation association replacement", (
+        "g_getFirstActorAnimation",
+        "g_getNextActorAnimation",
+        "g_setActorAnimationBlend",
+        "g_setActorAnimationFlag",
+        "kAnimationBlendAutoRemoveFlag",
+        "previousApplied.association",
+        "associationExistedBefore",
+        "native associations will not be removed",
+    ))
+    if "RpAnimBlendClumpRemoveAllAssociations" in source:
+        raise AssertionError("animation replacement must not remove all native GTA associations")
     if "applied->second.revision == item.revision) continue;" in animations:
         raise AssertionError("actor animation must be reasserted after ped AI processing")
 
@@ -365,8 +381,22 @@ def main() -> int:
         "selected->type != EntityType::Actor",
         "selected->anim.dict = dict;",
         "selected->anim.name = name;",
+        "selected->anim.loop = loop;",
         "++selected->anim.revision;",
+        "Animasi aktor masuk antrean",
         "SetSlotFlag(g_state.dirtySlots",
+    ))
+    ui_header = read_source("src/editor_ui.h")
+    require_tokens(ui_header, "actor animation callback carries repeat policy", (
+        "const char* name, bool loop",
+    ))
+    ui_source = read_source("src/editor_ui.cpp")
+    preset_struct = extract_braced_block(ui_source, "struct ActorAnimationPreset")
+    require_tokens(preset_struct, "actor animation presets carry repeat policy", ("bool loop;",))
+    preset_array = extract_braced_block(ui_source, "static const ActorAnimationPreset kActorAnimationPresets[]")
+    require_tokens(preset_array, "actor animation presets pass repeat policy", ("false}", "true}"))
+    require_tokens(ui_source, "actor animation UI callback passes repeat policy", (
+        "preset.name, preset.loop",
     ))
 
     entity_transform = extract_braced_block(source, "static void ApplyEntityTransform(")
