@@ -265,7 +265,9 @@ def main() -> int:
         "const Vec3 simplePosition {",
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
         "placeable->matrix->tx = placementPosition.x;",
-        "const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);",
+        "const bool hasLiveFramePosition =",
+        "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
+        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
         "CMatrix::SetRotate resets its translation",
     ))
@@ -282,6 +284,11 @@ def main() -> int:
         "auto* placeable = static_cast<PlaceableLayout*>(item.entity);",
     ))
 
+    require_tokens(rotations, "animated actor rotation preserves the live RenderWare root position", (
+        "positionSource = hasLiveFramePosition",
+        '"RenderWare root frame"',
+        '"CPlaceable fallback"',
+    ))
     require_order(rotations, "yaw-only actor rotation must avoid first-click matrix promotion", (
         "const bool yawOnlySimpleTransform",
         "if (!yawOnlySimpleTransform && !placeable->matrix && g_allocatePlaceableMatrix)",
@@ -295,7 +302,9 @@ def main() -> int:
         "TryGetEntityRwFramePosition(item.entity, &framePosition)",
         "g_allocatePlaceableMatrix(item.entity);",
         "placeable->matrix->tx = placementPosition.x;",
-        "const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);",
+        "const bool hasLiveFramePosition =",
+        "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
+        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
         "g_matrixSetRotate(placeable->matrix, rx, ry, rz);",
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
@@ -504,7 +513,9 @@ def main() -> int:
         "placeable->matrix->tz = placementPosition.z;",
     ))
     require_order(rotations, "actor orientation must not change world placement", (
-        "const Vec3 positionBeforeOrientation = GetEntityPosition(item.entity);",
+        "const bool hasLiveFramePosition =",
+        "TryGetEntityRwFramePosition(item.entity, &liveFramePosition)",
+        "const Vec3 positionBeforeOrientation = hasLiveFramePosition",
         "if (g_setPlaceableOrientation)",
         "const Vec3 positionAfterOrientation = GetEntityPosition(item.entity);",
         "placeable->matrix->tx = positionBeforeOrientation.x;",
