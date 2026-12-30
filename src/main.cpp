@@ -228,6 +228,7 @@ using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using AddActorAnimationFn   = void* (*)(void*, int32_t, int32_t);
+using AnimBlockRefFn = void (*)(int32_t);
 using GetAnimationBlockNameFn = const char* (*)(int32_t);
 using GetAnimationBlockIndexFn = int32_t (*)(const char*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
@@ -311,6 +312,9 @@ static SetActorAnimationFlagFn g_setActorAnimationFlag = nullptr;
 static AddActorAnimationFn   g_addActorAnimation = nullptr;
 static GetAnimationBlockNameFn g_getAnimationBlockName = nullptr;
 static GetAnimationBlockIndexFn g_getAnimationBlockIndex = nullptr;
+static AnimBlockRefFn g_addAnimBlockRef = nullptr;
+static AnimBlockRefFn g_removeAnimBlockRef = nullptr;
+static std::unordered_map<void*, std::vector<int32_t>> g_actorAnimationBlockRefs;
 static void*                   g_origPedRender = nullptr;
 static void*                   g_origEntityRender = nullptr;
 static EntityGetOnScreenFn    g_getEntityOnScreen = nullptr;
@@ -1091,6 +1095,60 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
     return g_streamingInfoArray[modelId].status == 1;
 }
 
+static bool HoldActorAnimationBlock(void* actor, int32_t blockIndex) {
+    if (!actor || blockIndex < 0 || blockIndex >= kIfpModelBlockCount) return false;
+
+    // The base ped.ifp is loaded during CAnimManager initialization and stays
+    // resident for the game session. Other IFP blocks need a manager reference
+    // while any DAMZ actor can still own an association from that block.
+    if (blockIndex == 0) return true;
+
+    // Match the engine's StreamAnimBlock lifecycle: request through CStreaming,
+    // wait until the IFP model status is loaded, then AddAnimBlockRef. If either
+    // ref API is unavailable on this game build, retain the KEEP_IN_MEMORY
+    // request policy instead of calling a partially available ref pair.
+    if (!g_addAnimBlockRef || !g_removeAnimBlockRef) {
+        static bool loggedMissingAnimBlockRef = false;
+        if (!loggedMissingAnimBlockRef) {
+            WriteLog("WARN: CAnimManager animation-block ref pair unavailable (add=%p remove=%p); relying on KEEP_IN_MEMORY streaming requests.",
+                     reinterpret_cast<void*>(g_addAnimBlockRef),
+                     reinterpret_cast<void*>(g_removeAnimBlockRef));
+            loggedMissingAnimBlockRef = true;
+        }
+        return true;
+    }
+
+    auto& heldBlocks = g_actorAnimationBlockRefs[actor];
+    if (std::find(heldBlocks.begin(), heldBlocks.end(), blockIndex) != heldBlocks.end())
+        return true;
+
+    g_addAnimBlockRef(blockIndex);
+    heldBlocks.push_back(blockIndex);
+    WriteLog("Pinned actor IFP block=%d actor=%p refCount=1-per-actor.", blockIndex, actor);
+    return true;
+}
+
+static void ReleaseActorAnimationBlockRefs(void* actor) {
+    if (!actor) return;
+    const auto held = g_actorAnimationBlockRefs.find(actor);
+    if (held == g_actorAnimationBlockRefs.end()) return;
+
+    if (g_removeAnimBlockRef) {
+        for (const int32_t blockIndex : held->second) {
+            if (blockIndex > 0 && blockIndex < kIfpModelBlockCount)
+                g_removeAnimBlockRef(blockIndex);
+        }
+        WriteLog("Released %zu actor IFP block reference(s) actor=%p.",
+                 held->second.size(), actor);
+    } else {
+        // This should not occur because PinActorAnimationBlock requires both
+        // APIs, but avoid dereferencing an unavailable function if symbols change.
+        WriteLog("WARN: cannot release actor IFP references; RemoveAnimBlockRef unavailable actor=%p.",
+                 actor);
+    }
+    g_actorAnimationBlockRefs.erase(held);
+}
+
 static bool DestroyGameEntity(const LiveEntity& live) {
     const auto releaseSpecialSlot = [&live]() {
         if (live.specialSlot >= 0) ReleaseSpecialActorSlot(live.specialSlot);
@@ -1110,7 +1168,10 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // the game may have removed a ped/vehicle externally (death/destruction).
     if (!isValid) return false;
     if (!isValid(live.ptr)) {
-        if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
+        if (live.type == EntityType::Actor) {
+            g_actorRenderTrace.erase(live.ptr);
+            ReleaseActorAnimationBlockRefs(live.ptr);
+        }
         releaseSpecialSlot();
         return true;
     }
@@ -1121,7 +1182,10 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
     if (entityPrefix->modelIndex != live.modelId ||
         entityPrefix->randomSeed != live.randomSeed) {
-        if (live.type == EntityType::Actor) g_actorRenderTrace.erase(live.ptr);
+        if (live.type == EntityType::Actor) {
+            g_actorRenderTrace.erase(live.ptr);
+            ReleaseActorAnimationBlockRefs(live.ptr);
+        }
         releaseSpecialSlot();
         return true;
     }
@@ -1136,6 +1200,7 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
     // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
     reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
+    if (live.type == EntityType::Actor) ReleaseActorAnimationBlockRefs(live.ptr);
     releaseSpecialSlot();
     return true;
 }
@@ -2559,6 +2624,16 @@ static void ApplyPendingActorAnimations() {
             }
         }
 
+        if (!HoldActorAnimationBlock(item.entity, animationBlockIndex)) {
+            if (!issueAlreadyReported) {
+                WriteLog("WARN: could not retain IFP block=%d for actor=%p; animation not applied (S%d:#%llu).",
+                         animationBlockIndex, item.entity, item.key.ownerSlot,
+                         static_cast<unsigned long long>(item.key.uid));
+                g_reportedActorAnimationIssues[item.key] = {item.entity, item.revision};
+            }
+            continue;
+        }
+
         const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(item.entity);
         if (!entityPrefix->rwObject) {
             if (!issueAlreadyReported) {
@@ -3246,11 +3321,17 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN12CAnimManager16GetAnimBlockNameE12AssocGroupId"));
         g_getAnimationBlockIndex = reinterpret_cast<GetAnimationBlockIndexFn>(
             aml->GetSym(gameLib, "_ZN12CAnimManager22GetAnimationBlockIndexEPKc"));
-        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimBlockName=%p GetAnimationBlockIndex=%p).",
+        g_addAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager15AddAnimBlockRefEi"));
+        g_removeAnimBlockRef = reinterpret_cast<AnimBlockRefFn>(
+            aml->GetSym(gameLib, "_ZN12CAnimManager18RemoveAnimBlockRefEi"));
+        WriteLog("Actor animation symbol resolution (BlendAnimation=%p AddAnimation=%p GetAnimBlockName=%p GetAnimationBlockIndex=%p AddAnimBlockRef=%p RemoveAnimBlockRef=%p).",
                  reinterpret_cast<void*>(g_blendActorAnimation),
                  reinterpret_cast<void*>(g_addActorAnimation),
                  reinterpret_cast<void*>(g_getAnimationBlockName),
-                 reinterpret_cast<void*>(g_getAnimationBlockIndex));
+                 reinterpret_cast<void*>(g_getAnimationBlockIndex),
+                 reinterpret_cast<void*>(g_addAnimBlockRef),
+                 reinterpret_cast<void*>(g_removeAnimBlockRef));
         WriteLog("Actor animation association APIs (first=%p next=%p setBlend=%p setFlag=%p).",
                  reinterpret_cast<void*>(g_getFirstActorAnimation),
                  reinterpret_cast<void*>(g_getNextActorAnimation),
