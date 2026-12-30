@@ -136,48 +136,48 @@ absent(MAIN, "runtime", (
 ))
 expect(STATE, "parse-only legacy type", ("LegacyActor = 1", "Vehicle = 2"))
 
-# World Editor must stay isolated from the protected Object/Vehicle mapping lifecycle.
+# World Editor uses a Model ID filter but deletes only exact raycast instances.
 pick = extract(MAIN, "static bool PickWorldBuilding(")
-expect(pick, "World Editor raycast", (
-    "g_find3rdPersonCamTargetVector", "g_processLineOfSight",
-    "g_isBuildingPointerValid", "true, false, false, false",
-    "GetEntityPosition(hitEntity)",
+expect(pick, "World Editor ID raycast", (
+    "int32_t expectedModelId", "g_find3rdPersonCamTargetVector",
+    "g_processLineOfSight", "g_isBuildingPointerValid",
+    "actualModelId != expectedModelId", "outCandidate->record",
+    "prefix->randomSeed", "MatchesDeletedWorldBuilding",
 ))
-absent(pick, "World Editor raycast", ("g_isObjectPointerValid", "g_isVehiclePointerValid",
-                                      "EntityType::Object", "EntityType::Vehicle"))
+absent(pick, "World Editor ID raycast", (
+    "g_getBuildingPool", "BuildWorldBuildingGroup",
+    "g_isObjectPointerValid", "g_isVehiclePointerValid",
+    "EntityType::Object", "EntityType::Vehicle",
+))
 world_add = extract(MAIN, "static void HookedWorldAdd(")
-expect(world_add, "persistent world building filter", (
+expect(world_add, "persistent exact-instance filter", (
     "g_isBuildingPointerValid", "MatchesDeletedWorldBuilding",
-    "g_origWorldAdd", "return; // Keep this IPL building out",
+    "prefix->randomSeed", "g_origWorldAdd",
+    "return; // Keep this IPL building out",
 ))
 world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
-expect(world_tick, "World Editor game-thread lifecycle", (
-    "g_worldPickRequested.exchange", "g_worldDeleteRequested.exchange",
-    "g_worldUndoRequested.exchange", "SaveWorldRemovalRecords",
+expect(world_tick, "World Editor explicit instance staging", (
+    "g_worldRequestedModelId.exchange", "PickWorldBuilding(requestedModelId",
+    "g_worldAddTargetRequested.exchange", "g_worldClearGroupRequested.exchange",
+    "g_worldSelectedGroup.push_back(candidate)",
+    "g_worldDeleteRequested.exchange", "SaveWorldRemovalRecords",
     "g_worldRemove(item.entity)", "g_worldUndoStack.back().groupId",
     "g_worldUndoStack.pop_back()", "g_worldAdd(entity)",
-    "g_isBuildingPointerValid", "g_state.worldRemovedCount",
-    "g_state.worldTargetGroupCount", "groupSize",
+    "g_state.worldRemovedCount", "g_state.worldTargetGroupCount",
 ))
-expect(MAIN, "persistent removal storage", (
+expect(MAIN, "persistent exact instance storage", (
     "world_removals.csv", "fsync", "::rename", "LoadWorldRemovalRecords",
-    "kMaxWorldRemovalRecords = 4096", "group,model,x,y,z",
-    "g_nextWorldRemovalGroupId",
-))
-expect(MAIN, "whole-building group detection", (
-    "GetWorldBuildingLodRoot", "TryGetWorldBuildingBounds",
-    "AreWorldBuildingPartsConnected", "BuildWorldBuildingGroup",
-    "g_getBuildingPool", "g_getEntityColModel",
-    "sizeof(BuildingPoolEntityLayout)", "kMaxWorldBuildingGroupSize = 32",
-    "g_worldSelectedGroup", "WorldUndoGroup",
+    "kMaxWorldRemovalRecords = 4096", "group,model,seed,x,y,z",
+    "record.randomSeed", "SameWorldRemoval",
 ))
 expect(callbacks, "World Editor UI callbacks", (
-    "onWorldPickTarget", "onWorldDeleteTarget", "onWorldUndo",
+    "onWorldPickTarget", "onWorldAddTargetToGroup",
+    "onWorldClearGroup", "onWorldDeleteTarget", "onWorldUndo",
 ))
-expect(UI, "World Editor UI tab", (
+expect(UI, "World Editor Model ID workflow", (
     'DrawSegTab("Dunia"', "DrawWorldTab(state, callbacks, s)",
-    "PILIH OBJEK YANG DITATAP", "HAPUS GRUP (%zu BAGIAN)",
-    "URUNGKAN GRUP TERAKHIR", "Bagian dalam grup",
+    "worldModelIdInput", "TAMPILKAN OBJEK ID INI",
+    "TAMBAHKAN INSTANCE KE GRUP", "HAPUS GRUP (%zu INSTANCE)",
+    "URUNGKAN GRUP TERAKHIR", "ID hanya menyaring jenis model",
 ))
-
 print("protected_core_checks: PASS")
