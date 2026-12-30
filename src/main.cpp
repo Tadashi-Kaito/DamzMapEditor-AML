@@ -2905,6 +2905,9 @@ static void AuditLiveActors() {
             WriteLog("ACTOR_AUDIT frame=%llu ptr=%p poolValid=%d renderTrace=0x%x; dereference skipped.",
                      static_cast<unsigned long long>(frame), ped, poolValid,
                      static_cast<unsigned>(renderTrace));
+            // Only release when the pool validator positively confirms the ped
+            // is gone. An unavailable validator (-1) is not proof of deletion.
+            if (poolValid == 0) ReleaseActorAnimationBlockRefs(ped);
             continue;
         }
 
