@@ -2478,9 +2478,19 @@ static bool IsTrackedOwnedActorAnimation(void* actor, void* association) {
     if (!actor || !association) return false;
     const auto tracked = g_ownedActorAnimationAssociations.find(actor);
     if (tracked == g_ownedActorAnimationAssociations.end()) return false;
+    const auto active = SnapshotActorAnimationAssociations(
+        static_cast<const EntityPrefixLayout*>(actor)->rwObject);
+    if (std::find(active.begin(), active.end(), association) == active.end())
+        return false;
+
+    const auto* current = static_cast<const ActorAnimationAssociationLayout64*>(association);
     return std::find_if(tracked->second.begin(), tracked->second.end(),
-        [association](const OwnedActorAnimationAssociation& item) {
-            return item.association == association;
+        [association, current](const OwnedActorAnimationAssociation& item) {
+            // Guard against allocator address reuse: the pointer must still
+            // describe the same animation group and global AnimationId.
+            return item.association == association &&
+                   item.groupId == static_cast<int32_t>(current->animGroup) &&
+                   item.animationId == static_cast<int32_t>(current->animationId);
         }) != tracked->second.end();
 }
 
@@ -2509,7 +2519,12 @@ static void PruneTrackedOwnedActorAnimations(void* actor, void* clump) {
     tracked->second.erase(
         std::remove_if(tracked->second.begin(), tracked->second.end(),
             [&active](const OwnedActorAnimationAssociation& item) {
-                return std::find(active.begin(), active.end(), item.association) == active.end();
+                const auto found = std::find(active.begin(), active.end(), item.association);
+                if (found == active.end()) return true;
+                const auto* current =
+                    static_cast<const ActorAnimationAssociationLayout64*>(item.association);
+                return item.groupId != static_cast<int32_t>(current->animGroup) ||
+                       item.animationId != static_cast<int32_t>(current->animationId);
             }),
         tracked->second.end());
     if (tracked->second.empty()) g_ownedActorAnimationAssociations.erase(tracked);
