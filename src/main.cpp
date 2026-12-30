@@ -2592,10 +2592,6 @@ static void ApplyPendingActorAnimations() {
                                             reported->second.entity == item.entity &&
                                             reported->second.revision == item.revision;
 
-        const auto live = g_liveEntities.find(item.key);
-        if (live == g_liveEntities.end() || live->second.ptr != item.entity ||
-            live->second.type != EntityType::Actor) continue;
-
         // One-shots are never restarted. A looping clip is also left alone while
         // its association remains linked; only restore it if GTA has removed it.
         if (wasAlreadyApplied) {
