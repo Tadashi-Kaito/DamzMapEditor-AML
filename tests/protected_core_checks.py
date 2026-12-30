@@ -215,6 +215,17 @@ def main() -> int:
         "ACTOR_STAGE render-state",
         "actorPrefix->rwObject",
     ))
+    require_order(actor_spawn, "editor actor population protection", (
+        "g_setPedCreatedBy(gameEnt, kPedCreatedByMission);",
+        "actorPrefix->flags |= kEntityVisibleMask;",
+        "ACTOR_STAGE render-state",
+    ))
+    require_tokens(source, "Android mission-owned actor hook", (
+        "using SetPedCreatedByFn",
+        "_ZN4CPed16SetCharCreatedByEh",
+        "g_setPedCreatedBy =",
+        "PED_MISSION",
+    ))
     special_preempt = extract_braced_block(source, "if (c.type == EntityType::Actor && specialActor)")
     require_tokens(special_preempt, "preview special slot preemption", (
         "canRecyclePrevious",
