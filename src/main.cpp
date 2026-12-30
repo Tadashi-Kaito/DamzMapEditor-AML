@@ -254,6 +254,7 @@ static Vec3 g_lastSelectionMarkerPosition {};
 static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
 static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
+static bool g_logSessionStarted = false;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
@@ -338,6 +339,43 @@ static void WriteLog(const char* fmt, ...) {
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
     std::fprintf(f, "[%s] %s\n", ts, msg);
     std::fclose(f);
+}
+
+static bool BeginLogSession() {
+    if (g_logSessionStarted) return true;
+    if (g_logPath.empty()) return false;
+
+    // Keep one diagnostic file per GTA process/session. The previous session is
+    // intentionally discarded here; WriteLog() appends all events for this run.
+    FILE* f = std::fopen(g_logPath.c_str(), "w");
+    if (!f) {
+        const int error = errno;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Could not reset session log '%s': %s (errno %d).",
+                            g_logPath.c_str(), std::strerror(error), error);
+        return false;
+    }
+
+    g_logSessionStarted = true;
+    const std::time_t now = std::time(nullptr);
+    std::tm tmBuf {};
+    localtime_r(&now, &tmBuf);
+    char ts[32];
+    std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
+    std::fprintf(f, "[%s] === New GTA SA session ===\n", ts);
+    const bool flushed = std::fflush(f) == 0;
+    const int closeResult = std::fclose(f);
+    if (!flushed || closeResult != 0) {
+        const int error = errno ? errno : EIO;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Session log header write failed for '%s': %s (errno %d).",
+                            g_logPath.c_str(), std::strerror(error), error);
+        return false;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "Started fresh session log: %s", g_logPath.c_str());
+    return true;
 }
 
 static bool IsSpecialActorModelId(int32_t modelId) {
@@ -746,8 +784,25 @@ static void InitDataDirectories() {
         root = kDataRootPrimary;
     }
 
-    const std::array<std::string, 6> directories = {
-        root,
+    std::string error;
+    g_state.dataRoot = root;
+    if (!EnsureDirTree(root, &error)) {
+        g_state.lastStatus = "Gagal menyiapkan Android_unprotected: " + error;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "ERROR: Android_unprotected root setup failed: %s (package=%s fastman=%d allFiles=%d).",
+                            error.c_str(), androidContext.packageName.c_str(),
+                            androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
+        return;
+    }
+
+    // Reset the prior run once per plugin load, then keep appending this run's
+    // diagnostics. WriteLog() still closes each entry so crash diagnostics survive.
+    g_logPath = root + "/DamzMapEditor.log";
+    if (!BeginLogSession()) {
+        g_state.lastStatus = "Folder log tidak bisa dibuat atau ditulis.";
+    }
+
+    const std::array<std::string, 5> directories = {
         root + "/maps",
         root + "/SA-MP",
         root + "/SA-MP/models",
@@ -755,10 +810,8 @@ static void InitDataDirectories() {
         root + "/SA-MP/collision"
     };
 
-    std::string error;
     for (const std::string& directory : directories) {
         if (!EnsureDirTree(directory, &error)) {
-            g_state.dataRoot = root;
             g_state.lastStatus = "Gagal menyiapkan Android_unprotected: " + error;
             WriteLog("ERROR: Android_unprotected directory setup failed: %s (package=%s fastman=%d allFiles=%d).",
                      error.c_str(), androidContext.packageName.c_str(),
@@ -768,16 +821,11 @@ static void InitDataDirectories() {
     }
 
     if (!IsDirectoryWritable(root + "/maps", &error)) {
-        g_state.dataRoot = root;
         g_state.lastStatus = "Folder Android_unprotected/maps tidak bisa ditulis: " + error;
         WriteLog("ERROR: Android_unprotected map folder is not writable: %s", error.c_str());
         return;
     }
 
-    g_state.dataRoot = root;
-    // Persist diagnostics in the same writable MapEditor directory. Each
-    // WriteLog call closes the file, so the last stage survives a native crash.
-    g_logPath = root + "/DamzMapEditor.log";
     g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/data/" +
         (androidContext.packageName.empty() ? std::string("com.rockstargames.gtasa") :
          androidContext.packageName) + "/files/DamzMods/MapEditor/maps";
