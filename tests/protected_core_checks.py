@@ -334,9 +334,10 @@ def main() -> int:
         "IsTrackedOwnedActorAnimation(item.entity, association)",
         "RememberTrackedOwnedActorAnimation(appliedAnimation)",
     ))
-    require_tokens(animations, "global GTA AnimationId semantics", (
-        "AnimationId is a global GTA animation enum",
-        "Never remap it to a local 0..N index",
+    require_tokens(animations, "named association returns GTA global AnimationId", (
+        "m_AnimId is GTA's global AnimationId",
+        "staticLayout.animationId",
+        "animationId = staticLayout.animationId;",
     ))
     if "StockActorAnimationCountForGroup" in source or "RemapLegacyStockActorAnimationId" in source:
         raise AssertionError("global AnimationId values must not be treated as local indexes")
