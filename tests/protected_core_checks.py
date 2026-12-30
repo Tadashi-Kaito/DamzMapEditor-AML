@@ -154,21 +154,30 @@ world_tick = extract(MAIN, "static void ProcessWorldEditorCommands()")
 expect(world_tick, "World Editor game-thread lifecycle", (
     "g_worldPickRequested.exchange", "g_worldDeleteRequested.exchange",
     "g_worldUndoRequested.exchange", "SaveWorldRemovalRecords",
-    "g_worldRemove(entity)", "g_worldUndoStack.back()",
-    "g_worldUndoStack.pop_back()", "g_worldAdd(undo.entity)",
+    "g_worldRemove(item.entity)", "g_worldUndoStack.back().groupId",
+    "g_worldUndoStack.pop_back()", "g_worldAdd(entity)",
     "g_isBuildingPointerValid", "g_state.worldRemovedCount",
+    "g_state.worldTargetGroupCount", "groupSize",
 ))
 expect(MAIN, "persistent removal storage", (
     "world_removals.csv", "fsync", "::rename", "LoadWorldRemovalRecords",
-    "kMaxWorldRemovalRecords = 4096",
+    "kMaxWorldRemovalRecords = 4096", "group,model,x,y,z",
+    "g_nextWorldRemovalGroupId",
+))
+expect(MAIN, "whole-building group detection", (
+    "GetWorldBuildingLodRoot", "TryGetWorldBuildingBounds",
+    "AreWorldBuildingPartsConnected", "BuildWorldBuildingGroup",
+    "g_getBuildingPool", "g_getEntityColModel",
+    "sizeof(BuildingPoolEntityLayout)", "kMaxWorldBuildingGroupSize = 32",
+    "g_worldSelectedGroup", "WorldUndoGroup",
 ))
 expect(callbacks, "World Editor UI callbacks", (
     "onWorldPickTarget", "onWorldDeleteTarget", "onWorldUndo",
 ))
 expect(UI, "World Editor UI tab", (
     'DrawSegTab("Dunia"', "DrawWorldTab(state, callbacks, s)",
-    "PILIH OBJEK YANG DITATAP", "HAPUS OBJEK",
-    "URUNGKAN HAPUS TERAKHIR",
+    "PILIH OBJEK YANG DITATAP", "HAPUS GRUP (%zu BAGIAN)",
+    "URUNGKAN GRUP TERAKHIR", "Bagian dalam grup",
 ))
 
 print("protected_core_checks: PASS")
