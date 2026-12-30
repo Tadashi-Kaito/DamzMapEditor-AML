@@ -1247,6 +1247,166 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
     return g_streamingInfoArray[modelId].status == 1;
 }
 
+static bool IsSampVirtualObject(const WorldCommand& command) {
+    return command.type == EntityType::Object &&
+           command.source == "samp_local" &&
+           command.modelId <= -1000 && command.modelId >= -30000;
+}
+
+static int32_t GetEngineModelId(const WorldCommand& command) {
+    return IsSampVirtualObject(command) ? command.baseModelId : command.modelId;
+}
+
+static bool IsSafeSampAssetName(const std::string& name, const char* extension) {
+    if (name.empty() || name.find('/') != std::string::npos ||
+        name.find(char(92)) != std::string::npos || name.find("..") != std::string::npos)
+        return false;
+    for (unsigned char ch : name) {
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    const std::string suffix(extension);
+    return lower.size() > suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+static void DestroyLooseSampAtomic(void* atomic, void* frame) {
+    if (atomic && g_rpAtomicDestroy) g_rpAtomicDestroy(atomic);
+    if (frame && g_rwFrameDestroy) g_rwFrameDestroy(frame);
+}
+
+static bool EnsureSampModelTemplate(const WorldCommand& command) {
+    if (!IsSampVirtualObject(command) ||
+        command.baseModelId < 0 || command.baseModelId >= 20000 ||
+        !IsSafeSampAssetName(command.dffFile, ".dff") ||
+        !IsSafeSampAssetName(command.txdFile, ".txd")) {
+        WriteLog("SA-MP model rejected: invalid virtual/base ID or unsafe asset filename (id=%d base=%d).",
+                 command.modelId, command.baseModelId);
+        return false;
+    }
+
+    const auto cached = g_sampModelAssets.find(command.modelId);
+    if (cached != g_sampModelAssets.end()) return true;
+    constexpr size_t kMaxCachedSampModels = 24;
+    if (g_sampModelAssets.size() >= kMaxCachedSampModels) {
+        WriteLog("SA-MP model cache limit reached (%zu).", kMaxCachedSampModels);
+        return false;
+    }
+
+    if (!g_txdAddSlot || !g_txdLoad || !g_txdSetCurrent ||
+        !g_txdPushCurrent || !g_txdPopCurrent ||
+        !g_rwStreamOpen || !g_rwStreamFindChunk || !g_rwStreamClose ||
+        !g_rpClumpStreamRead || !g_rpClumpDestroy || !g_getFirstAtomic ||
+        !g_rpAtomicClone || !g_rpAtomicDestroy || !g_rwFrameCreate ||
+        !g_rwFrameDestroy || !g_rpAtomicSetFrame ||
+        !g_atomicDefaultRenderCallBack) {
+        WriteLog("SA-MP model loader unavailable: one or more RenderWare/TXD symbols are missing.");
+        return false;
+    }
+
+    const std::string modelsDir = g_state.dataRoot + "/SA-MP/models";
+    const std::string texturesDir = g_state.dataRoot + "/SA-MP/textures";
+    const std::string dffPath = modelsDir + "/" + command.dffFile;
+    const std::string txdPath = texturesDir + "/" + command.txdFile;
+    struct stat dffStat {};
+    struct stat txdStat {};
+    if (::stat(dffPath.c_str(), &dffStat) != 0 || !S_ISREG(dffStat.st_mode) ||
+        dffStat.st_size <= 0 || ::stat(txdPath.c_str(), &txdStat) != 0 ||
+        !S_ISREG(txdStat.st_mode) || txdStat.st_size <= 0) {
+        WriteLog("SA-MP files missing or empty for id=%d (DFF=%s TXD=%s).",
+                 command.modelId, dffPath.c_str(), txdPath.c_str());
+        return false;
+    }
+
+    char txdName[20];
+    std::snprintf(txdName, sizeof(txdName), "dmz_smp_%d", -command.modelId);
+    int32_t txdSlot = g_txdFindSlot ? g_txdFindSlot(txdName) : -1;
+    bool createdTxdSlot = false;
+    if (txdSlot < 0) {
+        txdSlot = g_txdAddSlot(txdName, "", true);
+        createdTxdSlot = txdSlot >= 0;
+    }
+    if (txdSlot < 0 || !g_txdLoad(txdSlot, txdPath.c_str())) {
+        WriteLog("SA-MP TXD load failed for id=%d (slot=%d path=%s).",
+                 command.modelId, txdSlot, txdPath.c_str());
+        if (createdTxdSlot && g_txdRemoveSlot) g_txdRemoveSlot(txdSlot);
+        return false;
+    }
+
+    g_txdPushCurrent();
+    g_txdSetCurrent(txdSlot, nullptr);
+    void* stream = g_rwStreamOpen(2, 1, dffPath.c_str()); // rwSTREAMFILENAME / rwSTREAMREAD
+    void* clump = nullptr;
+    void* templateAtomic = nullptr;
+    void* templateFrame = nullptr;
+    if (stream) {
+        if (g_rwStreamFindChunk(stream, 16u, nullptr, nullptr))
+            clump = g_rpClumpStreamRead(stream); // rwID_CLUMP
+        g_rwStreamClose(stream, nullptr);
+    }
+    if (clump) {
+        void* firstAtomic = g_getFirstAtomic(clump);
+        if (firstAtomic) templateAtomic = g_rpAtomicClone(firstAtomic);
+        if (templateAtomic) {
+            templateFrame = g_rwFrameCreate();
+            if (!templateFrame || !g_rpAtomicSetFrame(templateAtomic, templateFrame)) {
+                DestroyLooseSampAtomic(templateAtomic, templateFrame);
+                templateAtomic = nullptr;
+                templateFrame = nullptr;
+            } else {
+                // RpAtomic.renderCallBack follows RwObjectHasFrame, resource,
+                // geometry, two spheres, clump pointer and clump link in ARM64.
+                auto* callbackPrefix =
+                    reinterpret_cast<RpAtomicCallbackPrefixLayout*>(templateAtomic);
+                callbackPrefix->renderCallBack = g_atomicDefaultRenderCallBack;
+            }
+        }
+        g_rpClumpDestroy(clump);
+    }
+    g_txdPopCurrent();
+
+    if (!templateAtomic || !templateFrame) {
+        WriteLog("SA-MP DFF parse/atomic creation failed for id=%d (path=%s).",
+                 command.modelId, dffPath.c_str());
+        if (createdTxdSlot && g_txdRemoveSlot) g_txdRemoveSlot(txdSlot);
+        return false;
+    }
+
+    g_sampModelAssets.emplace(command.modelId,
+                              SampModelAsset{txdSlot, templateAtomic, templateFrame});
+    WriteLog("SA-MP simple model loaded: virtual=%d base=%d txdSlot=%d dff=%s txd=%s.",
+             command.modelId, command.baseModelId, txdSlot,
+             command.dffFile.c_str(), command.txdFile.c_str());
+    return true;
+}
+
+static bool CreateSampAtomicInstance(int32_t virtualModelId,
+                                     void** outAtomic, void** outFrame) {
+    if (!outAtomic || !outFrame || !g_rpAtomicClone ||
+        !g_rwFrameCreate || !g_rpAtomicSetFrame ||
+        !g_atomicDefaultRenderCallBack) return false;
+    *outAtomic = nullptr;
+    *outFrame = nullptr;
+    const auto it = g_sampModelAssets.find(virtualModelId);
+    if (it == g_sampModelAssets.end() || !it->second.templateAtomic) return false;
+
+    void* atomic = g_rpAtomicClone(it->second.templateAtomic);
+    if (!atomic) return false;
+    void* frame = g_rwFrameCreate();
+    if (!frame || !g_rpAtomicSetFrame(atomic, frame)) {
+        DestroyLooseSampAtomic(atomic, frame);
+        return false;
+    }
+    auto* callbackPrefix = reinterpret_cast<RpAtomicCallbackPrefixLayout*>(atomic);
+    callbackPrefix->renderCallBack = g_atomicDefaultRenderCallBack;
+    *outAtomic = atomic;
+    *outFrame = frame;
+    return true;
+}
+
 
 
 
