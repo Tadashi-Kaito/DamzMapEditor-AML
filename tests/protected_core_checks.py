@@ -127,15 +127,23 @@ def main() -> int:
         "ent->axisScale = original.axisScale;",
     ))
 
+    require_tokens(source, "ARM64 animation data layouts", (
+        "offsetof(ActorAnimationClumpDataLayout64, frameCount) == 0x10",
+        "offsetof(ActorAnimationClumpDataLayout64, pedPosition) == 0x18",
+        "offsetof(ActorAnimationClumpDataLayout64, frameData) == 0x20",
+        "sizeof(ActorAnimationFrameDataLayout64) == 0x20",
+    ))
+
     clump_guard = extract_braced_block(source, "static bool IsActorAnimationClumpReady(")
     require_tokens(clump_guard, "IsActorAnimationClumpReady", (
         "rwType != 2",
         "g_clumpOffsetSymbolAddress",
         "dataAddress + 16u",
-        "dataAddress + 24u",
+        "dataAddress + 32u",
+        "ActorAnimationFrameDataLayout64",
         "frameCount <= 0",
         "frameCount > 256",
-        "IsReadableRange(frameArray, sizeof(uintptr_t))",
+        "frameArrayBytes",
     ))
 
     actor_animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
