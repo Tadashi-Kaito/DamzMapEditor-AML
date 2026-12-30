@@ -3129,6 +3129,8 @@ static void ApplyPendingActorAnimations() {
                 }
 
                 groupId = staticLayout.groupId;
+                // m_AnimId is GTA's global AnimationId, not a library-local index.
+                // Pass it unchanged with the resolved association group to BlendAnimation.
                 animationId = staticLayout.animationId;
                 foundNamedAssociation = true;
                 break;
