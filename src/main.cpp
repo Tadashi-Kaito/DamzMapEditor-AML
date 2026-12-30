@@ -87,6 +87,13 @@ struct LiveEntity {
 struct WorldRemovalRecord {
     int32_t modelId = -1;
     Vec3 pos {};
+    uint32_t groupId = 0;
+};
+
+struct WorldBuildingBounds {
+    Vec3 min {};
+    Vec3 max {};
+    bool valid = false;
 };
 
 struct WorldUndoEntry {
@@ -94,6 +101,30 @@ struct WorldUndoEntry {
     void* entity = nullptr;
     uint16_t randomSeed = 0;
 };
+
+struct WorldUndoGroup {
+    uint32_t groupId = 0;
+    std::vector<WorldUndoEntry> entries;
+};
+
+struct BuildingPoolEntityLayout {
+    EntityPrefixLayout prefix;
+    void* references = nullptr;
+    void* streamingLink = nullptr;
+    uint16_t scanCode = 0;
+    uint8_t iplIndex = 0;
+    int8_t areaCode = 0;
+    uint32_t lodPadding = 0;
+    void* lod = nullptr;
+    uint8_t lodChildren = 0;
+    int8_t lodChildrenRendered = 0;
+    uint8_t entityInfo = 0;
+    uint8_t reserved[5] {};
+};
+static_assert(offsetof(BuildingPoolEntityLayout, lod) == 0x50,
+              "Unexpected ARM64 CEntity LOD pointer offset");
+static_assert(sizeof(BuildingPoolEntityLayout) == 0x60,
+              "Unexpected ARM64 CBuilding pool slot size");
 
 struct WorldCommand {
     WorldCmdType cmd = WorldCmdType::Spawn;
@@ -202,6 +233,8 @@ using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
 using Find3rdPersonCamTargetVectorFn = bool (*)(void*, float, Vec3, Vec3*, Vec3*);
 using ProcessLineOfSightFn = bool (*)(const Vec3*, const Vec3*, void*, void**, bool, bool, bool, bool, bool, bool, bool, bool);
+using GetBuildingPoolFn = void* (*)();
+using GetEntityColModelFn = void* (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
@@ -243,8 +276,12 @@ static Find3rdPersonCamTargetVectorFn g_find3rdPersonCamTargetVector = nullptr;
 static ProcessLineOfSightFn g_processLineOfSight = nullptr;
 static void* g_theCamera = nullptr;
 static void** g_ignoreEntity = nullptr;
+static GetBuildingPoolFn g_getBuildingPool = nullptr;
+static GetEntityColModelFn g_getEntityColModel = nullptr;
 static std::vector<WorldRemovalRecord> g_worldRemovalRecords;
-static std::vector<WorldUndoEntry> g_worldUndoStack;
+static std::vector<WorldUndoGroup> g_worldUndoStack;
+static std::vector<WorldUndoEntry> g_worldSelectedGroup;
+static uint32_t g_nextWorldRemovalGroupId = 1;
 static void* g_worldSelectedBuilding = nullptr;
 static int32_t g_worldSelectedModelId = -1;
 static uint16_t g_worldSelectedRandomSeed = 0;
