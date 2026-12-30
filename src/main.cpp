@@ -208,6 +208,7 @@ using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
 using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
 using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
+using CalcScreenCoorsFn      = bool (*)(const Vec3&, Vec3*, float*, float*, bool, bool);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -264,6 +265,7 @@ static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
 static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
 static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
+static CalcScreenCoorsFn      g_calcScreenCoors = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -1969,6 +1971,106 @@ static void FlushTouchQueue() {
         else if (ev.action == 1) io.AddMouseButtonEvent(0, false);
     }
 }
+
+static void DrawSelectionScreenMarker(float displayW, float displayH) {
+    if (!g_calcScreenCoors || displayW <= 0.0f || displayH <= 0.0f) return;
+
+    Vec3 worldPos {};
+    int32_t modelId = -1;
+    bool shouldDraw = false;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        if (g_state.worldTargetValid) {
+            worldPos = g_state.worldTargetMarkerPos;
+            modelId = g_state.worldTargetModelId;
+            shouldDraw = true;
+        } else if (g_state.hasSelection) {
+            const auto selected = std::find_if(
+                g_state.entities.begin(), g_state.entities.end(),
+                [](const MapEntity& entity) {
+                    return entity.key == g_state.selectedKey;
+                });
+            if (selected != g_state.entities.end() && selected->gameEntity) {
+                // The preview's cached position is refreshed from the live
+                // CEntity after spawn and on every transform update.
+                worldPos = selected->pos;
+                modelId = selected->liveModelId >= 0
+                    ? selected->liveModelId : selected->modelId;
+                const float modelHeight =
+                    std::max(0.1f, selected->axisScale.z) *
+                    std::max(0.1f, selected->scale);
+                worldPos.z += selected->type == EntityType::Vehicle
+                    ? 1.0f
+                    : std::clamp(modelHeight * 0.45f, 0.35f, 1.6f);
+                shouldDraw = true;
+            }
+        }
+    }
+
+    if (!shouldDraw || !IsFinitePosition(worldPos)) return;
+
+    Vec3 screenPos {};
+    float scaleX = 0.0f;
+    float scaleY = 0.0f;
+    // CSprite performs GTA's own camera-space projection, so this marker is
+    // anchored to the selected world entity without using C3dMarkers at all.
+    if (!g_calcScreenCoors(worldPos, &screenPos, &scaleX, &scaleY, true, true))
+        return;
+    if (!std::isfinite(screenPos.x) || !std::isfinite(screenPos.y) ||
+        !std::isfinite(screenPos.z) || screenPos.z <= 0.0f ||
+        screenPos.x < -64.0f || screenPos.x > displayW + 64.0f ||
+        screenPos.y < -64.0f || screenPos.y > displayH + 64.0f)
+        return;
+
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    if (!draw) return;
+
+    const ImVec2 center(screenPos.x, screenPos.y);
+    constexpr ImU32 shadow = IM_COL32(0, 0, 0, 230);
+    constexpr ImU32 accent = IM_COL32(255, 224, 48, 255);
+    constexpr ImU32 white = IM_COL32(255, 255, 255, 255);
+    constexpr float radius = 20.0f;
+
+    // Double outline, center point and four short brackets remain readable
+    // even when the selected object itself is very small or partly obscured.
+    draw->AddCircle(center, radius + 3.0f, shadow, 32, 6.0f);
+    draw->AddCircle(center, radius, accent, 32, 3.0f);
+    draw->AddCircleFilled(center, 4.5f, shadow, 16);
+    draw->AddCircleFilled(center, 2.2f, white, 16);
+
+    constexpr float inner = 27.0f;
+    constexpr float outer = 36.0f;
+    constexpr float thickness = 4.0f;
+    const ImVec2 points[8] = {
+        ImVec2(center.x - outer, center.y - inner),
+        ImVec2(center.x - inner, center.y - inner),
+        ImVec2(center.x + inner, center.y - inner),
+        ImVec2(center.x + outer, center.y - inner),
+        ImVec2(center.x - outer, center.y + inner),
+        ImVec2(center.x - inner, center.y + inner),
+        ImVec2(center.x + inner, center.y + inner),
+        ImVec2(center.x + outer, center.y + inner)
+    };
+    draw->AddLine(points[0], points[1], shadow, thickness + 2.0f);
+    draw->AddLine(points[2], points[3], shadow, thickness + 2.0f);
+    draw->AddLine(points[4], points[5], shadow, thickness + 2.0f);
+    draw->AddLine(points[6], points[7], shadow, thickness + 2.0f);
+    draw->AddLine(points[0], points[1], accent, thickness);
+    draw->AddLine(points[2], points[3], accent, thickness);
+    draw->AddLine(points[4], points[5], accent, thickness);
+    draw->AddLine(points[6], points[7], accent, thickness);
+
+    char label[32];
+    std::snprintf(label, sizeof(label), "MODEL ID %d", modelId);
+    const ImVec2 labelSize = ImGui::CalcTextSize(label);
+    const ImVec2 labelPos(center.x + 30.0f, center.y - labelSize.y * 0.5f);
+    const ImVec2 labelMin(labelPos.x - 7.0f, labelPos.y - 4.0f);
+    const ImVec2 labelMax(labelPos.x + labelSize.x + 7.0f,
+                          labelPos.y + labelSize.y + 4.0f);
+    draw->AddRectFilled(labelMin, labelMax, IM_COL32(12, 14, 22, 220), 5.0f);
+    draw->AddRect(labelMin, labelMax, accent, 5.0f, 0, 1.5f);
+    draw->AddText(labelPos, white, label);
+}
 #endif
 
 static void UpdateSelectionMarker() {
@@ -2367,6 +2469,9 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
                 g_touchCaptureRects.swap(touchRegions);
             }
         }
+        // Independent screen-space selection marker: drawn after the editor UI
+        // and projected from the live entity's world coordinates.
+        DrawSelectionScreenMarker(static_cast<float>(w), static_cast<float>(h));
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -2611,6 +2716,13 @@ ON_MOD_LOAD() {
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
         g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
             aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
+        g_calcScreenCoors = reinterpret_cast<CalcScreenCoorsFn>(
+            aml->GetSym(gameLib, "_ZN7CSprite15CalcScreenCoorsERK5RwV3dPS0_PfS4_bb"));
+        WriteLog("Screen marker projection: CalcScreenCoors=%p.",
+                 reinterpret_cast<void*>(g_calcScreenCoors));
+        if (!g_calcScreenCoors) {
+            WriteLog("WARN: CSprite::CalcScreenCoors unavailable; screen-space selection marker disabled.");
+        }
 
         // Hook the pool update phase, not CGame::Process after it: the native
         // 3D-marker renderer only draws entries promoted from used -> active by
