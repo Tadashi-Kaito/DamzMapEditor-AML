@@ -127,6 +127,24 @@ def main() -> int:
         "ent->axisScale = original.axisScale;",
     ))
 
+    clump_guard = extract_braced_block(source, "static bool IsActorAnimationClumpReady(")
+    require_tokens(clump_guard, "IsActorAnimationClumpReady", (
+        "rwType != 2",
+        "g_clumpOffsetSymbolAddress",
+        "dataAddress + 16u",
+        "dataAddress + 24u",
+        "frameCount <= 0",
+        "frameCount > 256",
+        "IsReadableRange(frameArray, sizeof(uintptr_t))",
+    ))
+
+    actor_animations = extract_braced_block(source, "static void ApplyPendingActorAnimations()")
+    require_order(actor_animations, "ApplyPendingActorAnimations", (
+        "IsActorAnimationClumpReady(entityPrefix->rwObject",
+        "SnapshotActorAnimationAssociations(entityPrefix->rwObject)",
+        "g_blendActorAnimation(entityPrefix->rwObject",
+    ))
+
     flush = extract_braced_block(source, "static void FlushWorldCommands()")
     require_tokens(flush, "ordinary model streaming guard", (
         "const StreamingInfoLayout& modelStreamingInfo = g_streamingInfoArray[c.modelId];",
