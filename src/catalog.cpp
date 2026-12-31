@@ -48,6 +48,13 @@ bool IsSafeAssetBasename(const std::string& name, const char* extension) {
            lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+bool IsSampCatalogModelId(long modelId) {
+    // SA-MP model databases include positive IDs as well as virtual negative IDs.
+    // The positive-ID path still requires an explicit stock collision base model.
+    return (modelId <= -1000 && modelId >= -30000) ||
+           (modelId >= 18632 && modelId <= 19999);
+}
+
 bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (entry.type == EntityType::Vehicle && !IsAllowedVehicleClass(entry.vehicleClass)) return false;
 
@@ -109,7 +116,7 @@ bool EntityCatalog::LoadSampObjectManifest(const std::string& path,
     size_t loaded = 0;
     for (const CatalogEntry& entry : parsed.All()) {
         if (entry.type != EntityType::Object || entry.source != "samp_local" ||
-            entry.modelId > -1000 || entry.modelId < -30000 ||
+            !IsSampCatalogModelId(entry.modelId) ||
             entry.baseModelId < 0 || entry.baseModelId >= 20000 ||
             !IsSafeAssetBasename(entry.dffFile, ".dff") ||
             !IsSafeAssetBasename(entry.txdFile, ".txd")) {
@@ -176,17 +183,17 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
 
         char* end = nullptr;
         const long modelId = std::strtol(idText.c_str(), &end, 10);
-        const bool sampVirtualObject =
+        const bool sampLocalObject =
             source == "samp_local" && typeText == "object" &&
-            modelId <= -1000 && modelId >= -30000;
+            IsSampCatalogModelId(modelId);
         if (end == idText.c_str() || *end != '\0' ||
-            (modelId < 0 && !sampVirtualObject) ||
+            (modelId < 0 && !sampLocalObject) ||
             modelId > 100000 || name.empty()) {
             continue;
         }
 
         int32_t baseModelId = -1;
-        if (sampVirtualObject) {
+        if (sampLocalObject) {
             char* baseEnd = nullptr;
             const long parsedBase = std::strtol(baseIdText.c_str(), &baseEnd, 10);
             if (baseEnd == baseIdText.c_str() || *baseEnd != '\0' ||
