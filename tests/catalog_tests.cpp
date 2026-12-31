@@ -112,6 +112,7 @@ int main() {
         csv << "vehicle,593,Dodo,Plane,samp_local,plane\n";
         csv << "vehicle,487,Maverick,Heli,samp_local,heli\n";
         csv << "object,19000,SA-MP Test Object,Custom,samp_local,land\n";
+        csv << "object,18631,No Model File,SA-MP / Internal,samp_local,land,NoModelFile\n";
     }
 
     Check(catalog.LoadCustomCatalogFile(path), "load valid custom catalog entries");
@@ -120,16 +121,20 @@ int main() {
     const auto allAfterCustom = catalog.Filter(0, "");
     const auto vehicleAfterCustom = catalog.Filter(3, "");
     bool foundSampObject = false;
+    bool foundNoModelFile = false;
     bool foundBoat = false;
     bool foundPlane = false;
     bool foundHeli = false;
     for (const CatalogEntry& entry : allAfterCustom) {
         if (entry.name == "SA-MP Test Object" && entry.source == "samp_local") foundSampObject = true;
+        if (entry.modelId == 18631 || entry.name == "No Model File" ||
+            entry.modelName == "NoModelFile") foundNoModelFile = true;
         if (entry.name == "Speeder") foundBoat = true;
         if (entry.name == "Dodo") foundPlane = true;
         if (entry.name == "Maverick") foundHeli = true;
     }
     Check(foundSampObject, "custom samp_local objects are supported");
+    Check(!foundNoModelFile, "SA-MP NoModelFile sentinel is excluded from the spawn catalog");
     Check(foundBoat && foundPlane && foundHeli,
           "custom boat, plane, and heli vehicles are included");
     Check(vehicleAfterCustom.size() == vehicles.size() + 4,
@@ -188,9 +193,91 @@ int main() {
     const auto modelSearch = stockObjects.Filter(1, "trafficcone");
     Check(!modelSearch.empty(),
           "search matches the original model/DFF identifier");
+
+    // Regression: numeric queries in the SA-MP browser must resolve both
+    // stock and retail IDE object IDs, including the sign pair reported by
+    // the Android picker test.
+    const auto model3553 = stockObjects.Filter(1, "3553");
+    Check(model3553.size() == 1 &&
+              model3553[0].modelId == 3553 &&
+              model3553[0].modelName == "lodagesign04" &&
+              model3553[0].source == "gta_sa_ide_objs",
+          "numeric search finds retail IDE object model 3553");
+    const auto model3554 = stockObjects.Filter(1, "3554");
+    Check(model3554.size() == 1 &&
+              model3554[0].modelId == 3554 &&
+              model3554[0].modelName == "visagesign04" &&
+              model3554[0].source == "sa_stock",
+          "numeric search finds stock object model 3554");
+    const auto model3554ByName = stockObjects.Filter(1, "visagesign04");
+    Check(model3554ByName.size() == 1 && model3554ByName[0].modelId == 3554,
+          "the 3554 object remains searchable by its DFF name");
     const auto categorySearch = stockObjects.Filter(1, "", "Transportation / Roads & Bridges & Tunnels");
     Check(!categorySearch.empty(),
           "category filter returns only entries from the selected group");
+
+    // A supplied SA-MP catalog row must override the stock row for the same
+    // model ID, otherwise the picker would show duplicate choices for one ID.
+    EntityCatalog overrideCatalog;
+    overrideCatalog.LoadBuiltInDefaults();
+    Check(overrideCatalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
+          "load stock catalog for SA-MP override test");
+    const auto firstObject = std::find_if(overrideCatalog.All().begin(),
+                                          overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; });
+    Check(firstObject != overrideCatalog.All().end(), "stock object exists for override test");
+    const int32_t overrideId = firstObject->modelId;
+    const std::string overrideCsv = "object," + std::to_string(overrideId) +
+        ",SA-MP Override,SA-MP / Imported,samp_local,land,SAMPOverride,";
+    Check(overrideCatalog.LoadCatalogText(overrideCsv),
+          "load SA-MP object row over stock model ID");
+    size_t overrideMatches = 0;
+    bool overrideSourceFound = false;
+    for (const CatalogEntry& entry : overrideCatalog.All()) {
+        if (entry.type == EntityType::Object && entry.modelId == overrideId) {
+            ++overrideMatches;
+            overrideSourceFound = entry.source == "samp_local";
+        }
+    }
+    Check(overrideMatches == 1 && overrideSourceFound,
+          "SA-MP row replaces the stock catalog row for the same model ID");
+
+    // Import many SA-MP overrides at once. Each row must replace its stock
+    // model in-place without creating duplicates or repeatedly moving the
+    // entire 14k-entry catalog.
+    const size_t objectCountBeforeBulk = static_cast<size_t>(std::count_if(
+        overrideCatalog.All().begin(), overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; }));
+    std::string bulkOverrides;
+    std::set<int32_t> bulkIds;
+    const size_t bulkCount = std::min<size_t>(1200, allStockObjects.size());
+    for (size_t i = 0; i < bulkCount; ++i) {
+        const int32_t id = allStockObjects[i].modelId;
+        bulkIds.insert(id);
+        bulkOverrides += "object," + std::to_string(id) +
+            ",SA-MP Bulk Override " + std::to_string(i) +
+            ",SA-MP / Bulk,samp_local,land,BulkOverride" +
+            std::to_string(i) + "\n";
+    }
+    Check(overrideCatalog.LoadCatalogText(bulkOverrides),
+          "load a large batch of SA-MP object overrides");
+    const size_t objectCountAfterBulk = static_cast<size_t>(std::count_if(
+        overrideCatalog.All().begin(), overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; }));
+    Check(objectCountAfterBulk == objectCountBeforeBulk,
+          "bulk SA-MP overrides replace stock rows without increasing catalog size");
+    for (int32_t id : bulkIds) {
+        size_t matches = 0;
+        bool isSamp = false;
+        for (const CatalogEntry& entry : overrideCatalog.All()) {
+            if (entry.type == EntityType::Object && entry.modelId == id) {
+                ++matches;
+                isSamp = entry.source == "samp_local";
+            }
+        }
+        Check(matches == 1 && isSamp,
+              "each bulk SA-MP model replaces exactly one stock object row");
+    }
 
     std::cout << "catalog_tests: PASS\n";
     return 0;

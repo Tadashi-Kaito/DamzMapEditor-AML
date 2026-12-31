@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 namespace damz::mapedit {
 
@@ -39,6 +40,29 @@ bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (typeFilter == 2 && entry.type != EntityType::Actor) return false;
     if (typeFilter == 3 && entry.type != EntityType::Vehicle) return false;
     return true;
+}
+
+struct CatalogLookupKey {
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    std::string source;
+
+    bool operator==(const CatalogLookupKey& other) const {
+        return type == other.type && modelId == other.modelId && source == other.source;
+    }
+};
+
+struct CatalogLookupKeyHash {
+    size_t operator()(const CatalogLookupKey& key) const noexcept {
+        size_t value = std::hash<int32_t>{}(static_cast<int32_t>(key.type));
+        value ^= std::hash<int32_t>{}(key.modelId) + 0x9e3779b9u + (value << 6) + (value >> 2);
+        value ^= std::hash<std::string>{}(key.source) + 0x9e3779b9u + (value << 6) + (value >> 2);
+        return value;
+    }
+};
+
+static CatalogLookupKey MakeCatalogLookupKey(const CatalogEntry& entry) {
+    return { entry.type, entry.modelId, entry.source };
 }
 
 } // namespace
@@ -88,6 +112,22 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
     std::string line;
     size_t added = 0;
 
+    // Catalog files can contain tens of thousands of rows. A vector scan for
+    // every row turns a normal load into O(n^2), and repeated vector erase/move
+    // for every SA-MP override is especially expensive on low-end Android.
+    // Keep stable vector indices and use hash indexes for duplicate detection.
+    const size_t expectedRows = static_cast<size_t>(
+        std::count(content.begin(), content.end(), '\n')) + 1u;
+    std::unordered_map<CatalogLookupKey, size_t, CatalogLookupKeyHash> exactIndex;
+    std::unordered_map<int32_t, size_t> objectModelIndex;
+    exactIndex.reserve(entries_.size() + expectedRows);
+    objectModelIndex.reserve(entries_.size() + expectedRows);
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        exactIndex.try_emplace(MakeCatalogLookupKey(entries_[i]), i);
+        if (entries_[i].type == EntityType::Object)
+            objectModelIndex.try_emplace(entries_[i].modelId, i);
+    }
+
     while (std::getline(input, line)) {
         if (line.empty() || line[0] == '#') continue;
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -116,6 +156,15 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         }
 
         const EntityType type = EntityTypeFromString(typeText);
+        const std::string normalizedName = ToLower(name);
+        const std::string normalizedModelName = ToLower(modelName.empty() ? name : modelName);
+        // ID 18631 is SA-MP's internal "NoModelFile" sentinel. It is not a
+        // placeable model and must never appear in the user-facing spawn catalog.
+        if (type == EntityType::Object && source == "samp_local" &&
+            (modelId == 18631 || normalizedName == "no model file" ||
+             normalizedName == "nomodelfile" || normalizedModelName == "nomodelfile")) {
+            continue;
+        }
         const VehicleClass vehicleClass = ParseVehicleClass(classText);
         if (type == EntityType::Vehicle && !IsAllowedVehicleClass(vehicleClass)) continue;
 
@@ -135,16 +184,36 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
                 entry.pedType = static_cast<int32_t>(pedType);
         }
 
-        const auto existing = std::find_if(entries_.begin(), entries_.end(),
-            [&](const CatalogEntry& current) {
-                return current.type == entry.type &&
-                       current.modelId == entry.modelId &&
-                       current.source == entry.source;
-            });
-        if (existing != entries_.end()) {
-            *existing = std::move(entry);
+        const CatalogLookupKey key = MakeCatalogLookupKey(entry);
+        if (entry.source == "samp_local" && entry.type == EntityType::Object) {
+            // SA-MP overrides a stock object with the same ID. Replace it in
+            // place so model order stays stable without repeated full-vector
+            // erase/move operations for every imported model.
+            const auto object = objectModelIndex.find(entry.modelId);
+            if (object != objectModelIndex.end()) {
+                CatalogEntry& current = entries_[object->second];
+                exactIndex.erase(MakeCatalogLookupKey(current));
+                current = std::move(entry);
+                exactIndex.insert_or_assign(MakeCatalogLookupKey(current), object->second);
+            } else {
+                const size_t index = entries_.size();
+                entries_.push_back(std::move(entry));
+                objectModelIndex.emplace(entries_[index].modelId, index);
+                exactIndex.emplace(MakeCatalogLookupKey(entries_[index]), index);
+            }
         } else {
-            entries_.push_back(std::move(entry));
+            const auto existing = exactIndex.find(key);
+            if (existing != exactIndex.end()) {
+                const size_t index = existing->second;
+                entries_[index] = std::move(entry);
+                exactIndex.insert_or_assign(MakeCatalogLookupKey(entries_[index]), index);
+            } else {
+                const size_t index = entries_.size();
+                entries_.push_back(std::move(entry));
+                exactIndex.emplace(MakeCatalogLookupKey(entries_[index]), index);
+                if (entries_[index].type == EntityType::Object)
+                    objectModelIndex.try_emplace(entries_[index].modelId, index);
+            }
         }
         ++added;
     }
@@ -174,6 +243,10 @@ std::vector<size_t> EntityCatalog::FilterIndices(int32_t typeFilter,
                                                  const char* query,
                                                  const char* category) const {
     const std::string needle = query ? ToLower(query) : std::string();
+    const bool numericIdQuery = !needle.empty() &&
+        std::all_of(needle.begin(), needle.end(), [](unsigned char ch) {
+            return ch >= '0' && ch <= '9';
+        });
     const std::string selectedCategory = category ? category : std::string();
     std::vector<size_t> result;
     result.reserve(entries_.size());
@@ -185,11 +258,14 @@ std::vector<size_t> EntityCatalog::FilterIndices(int32_t typeFilter,
 
         if (!needle.empty()) {
             const std::string modelId = std::to_string(entry.modelId);
-            if (!ContainsCaseInsensitive(entry.name, needle) &&
-                !ContainsCaseInsensitive(entry.modelName, needle) &&
-                !ContainsCaseInsensitive(entry.aliases, needle) &&
-                !ContainsCaseInsensitive(entry.category, needle) &&
-                modelId.find(needle) == std::string::npos) {
+            if (numericIdQuery) {
+                // A numeric query is a model ID, not a substring. This keeps
+                // searches for 3553/3554 from also matching 13553/13554.
+                if (modelId != needle) continue;
+            } else if (!ContainsCaseInsensitive(entry.name, needle) &&
+                       !ContainsCaseInsensitive(entry.modelName, needle) &&
+                       !ContainsCaseInsensitive(entry.aliases, needle) &&
+                       !ContainsCaseInsensitive(entry.category, needle)) {
                 continue;
             }
         }

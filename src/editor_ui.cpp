@@ -36,6 +36,15 @@ static const char* EntityTag(const CatalogEntry& e) {
     return "OBJ";
 }
 
+// SA-MP maps can place both stock GTA objects and imported SA-MP models.
+// Keep stock IDs searchable here too (including 3553 and 3554).
+static bool IsSampCatalogObjectEntry(const CatalogEntry& entry) {
+    if (entry.type != EntityType::Object) return false;
+    return entry.source == "samp_local" ||
+           entry.source == "sa_stock" ||
+           entry.source == "gta_sa_ide_objs";
+}
+
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
     for (MapEntity& e : state.entities) {
@@ -725,15 +734,52 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
+    static bool sampOnly = false;
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 4.0f) / 5.0f;
+
+    // These five tabs are mutually exclusive. SA-MP replaces the Object
+    // filter instead of adding a second full-width control below the row.
+    if (DrawSegTab("Semua", !sampOnly && state.catalogTypeFilter == 0,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 0;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+        state.actorGenderFilter = 0;
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Obj", !sampOnly && state.catalogTypeFilter == 1,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Aktor", !sampOnly && state.catalogTypeFilter == 2,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 2;
+        state.actorGenderFilter = 0;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Kend", !sampOnly && state.catalogTypeFilter == 3,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 3;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("SA-MP", sampOnly, state.uiOpacity, tabH, filterW)) {
+        sampOnly = true;
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -743,6 +789,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         std::string query;
         std::string category;
         int genderFilter = -1;
+        bool sampOnly = false;
         std::vector<std::string> categories;
         std::vector<size_t> indices;
     };
@@ -751,8 +798,17 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     const size_t sourceSize = catalog.All().size();
 
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
-        cache.typeFilter != state.catalogTypeFilter) {
+        cache.typeFilter != state.catalogTypeFilter || cache.sampOnly != sampOnly) {
         cache.categories = catalog.Categories(state.catalogTypeFilter);
+        if (sampOnly) {
+            cache.categories.erase(std::remove_if(cache.categories.begin(), cache.categories.end(),
+                [&](const std::string& category) {
+                    return std::none_of(catalog.All().begin(), catalog.All().end(),
+                        [&](const CatalogEntry& entry) {
+                            return IsSampCatalogObjectEntry(entry) && entry.category == category;
+                        });
+                }), cache.categories.end());
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         // Keep typeFilter invalid until the index list below is rebuilt.
@@ -844,16 +900,34 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter ||
         cache.query != query || cache.category != selectedCategory ||
-        cache.genderFilter != state.actorGenderFilter) {
+        cache.genderFilter != state.actorGenderFilter ||
+        cache.sampOnly != sampOnly) {
+        // In the SA-MP object browser, a numeric query is a model-ID
+        // lookup. Do not let a stale category selection hide a valid ID.
+        // Name/DFF searches continue to respect the selected category.
+        const char* searchCategory = state.catalogCategoryFilter;
+        bool numericModelIdQuery = sampOnly && state.searchQuery[0] != '\0';
+        for (const char* p = state.searchQuery; numericModelIdQuery && *p; ++p) {
+            if (*p < '0' || *p > '9') numericModelIdQuery = false;
+        }
+        if (numericModelIdQuery) searchCategory = "";
+
         cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
                                                state.searchQuery,
-                                               state.catalogCategoryFilter);
+                                               searchCategory);
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         cache.typeFilter = state.catalogTypeFilter;
         cache.query = query;
         cache.category = selectedCategory;
         cache.genderFilter = state.actorGenderFilter;
+        cache.sampOnly = sampOnly;
+        if (sampOnly) {
+            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                [&](size_t index) {
+                    return !IsSampCatalogObjectEntry(catalog.All()[index]);
+                }), cache.indices.end());
+        }
         if (state.catalogTypeFilter == 2 && state.actorGenderFilter != 0) {
             const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
                 state.actorGenderFilter - 1);
@@ -878,9 +952,15 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada model yang cocok. Pilih kategori lain atau atur ulang pencarian.");
         if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
-            state.catalogCategoryFilter[0] = '\\0';
-            state.searchQuery[0] = '\\0';
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
+            if (sampOnly) {
+                cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                    [&](size_t index) {
+                        return !IsSampCatalogObjectEntry(catalog.All()[index]);
+                    }), cache.indices.end());
+            }
             cache.query.clear();
             cache.category.clear();
         }
@@ -903,13 +983,14 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         kindLabel = "KENDARAAN";
         openLabel = "OKE";
     }
+    if (sampOnly) kindLabel = "SA-MP";
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
     ImGui::TextDisabled("Dipilih: %s",
                         selectedCategory.empty() ? "Semua kategori" : selectedCategory.c_str());
     ImGui::TextWrapped("Tekan OKE untuk memunculkan objek pertama pada kategori ini. Gunakan Sebelumnya/Berikutnya untuk mencari objek lain.");
-    ImGui::TextDisabled("Model pertama: [%d] %s",
+    ImGui::TextDisabled(sampOnly ? "Model SA-MP pertama: [%d] %s" : "Model pertama: [%d] %s",
                         firstEntry.modelId, firstEntry.name.c_str());
 
     ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);

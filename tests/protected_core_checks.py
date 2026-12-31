@@ -135,6 +135,109 @@ def main() -> int:
         "Dropped stale picker preview spawn",
     ))
 
+    runtime_loader = extract_braced_block(source, "static void HookedFileLoaderLoadLevel(const char* datPath)")
+    require_order(runtime_loader, "SA-MP runtime loader", (
+        "IsRetailGtaDat(datPath)",
+        "original(g_sampRuntimeDatPath.c_str());",
+        "original(datPath);",
+    ))
+    require_tokens(source, "SA-MP runtime registration", (
+        "IDE ",
+        "IMG ",
+        "COLFILE 0 ",
+        "_ZN11CFileLoader9LoadLevelEPKc",
+        "sampRuntimeReady",
+    ))
+
+    col_guard = extract_braced_block(source, "static bool PrepareSafeCollisionFile(")
+    require_order(col_guard, "SA-MP COL overflow guard", (
+        "IsSupportedColMagic(header)",
+        "sizeField < 24u",
+        "payloadSize > sourceSize - static_cast<uint64_t>(payloadOffset)",
+        "payloadSize > kMaxSafeColDataSize",
+        "input.seekg(",
+        "output.write(header",
+        "::rename(tempPath.c_str(), safePath.c_str())",
+    ))
+    require_tokens(source, "SA-MP COL guard constants and diagnostics", (
+        "kMaxSafeColDataSize = 0x8000",
+        "AllSAMPCOLs_safe.col",
+        "skippedOversize",
+        "will register without custom collision",
+    ))
+
+    runtime_prepare = extract_braced_block(source, "static bool PrepareSampRuntimeDat()")
+    require_order(runtime_prepare, "SA-MP DAT collision safety", (
+        "PrepareSafeCollisionFile(",
+        "if (safeColAliasReady)",
+        'out << "COLFILE 0 DMSAMP.COL\\n";',
+        'out << "EXIT\\n";',
+    ))
+    require_tokens(source, "SA-MP short relative asset aliases", (
+        "EnsureGameRootAlias",
+        '"DMSAMP.IDE"',
+        '"DMSAMP.IMG"',
+        '"DMSAMP.COL"',
+        'out << "IDE DMSAMP.IDE\\n";',
+        'out << "IMG DMSAMP.IMG\\n";',
+    ))
+    if 'out << "IMG " << imgPath' in runtime_prepare or 'out << "IDE " << idePath' in runtime_prepare:
+        raise AssertionError("SA-MP DAT still contains a long absolute IDE/IMG path")
+
+    ui_source = read_source("src/editor_ui.cpp")
+    catalog_ui = extract_braced_block(ui_source, "static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s)")
+    require_tokens(catalog_ui, "SA-MP catalog filter UI", (
+        'DrawSegTab("SA-MP", sampOnly',
+        'DrawSegTab("Obj", !sampOnly',
+        'filterGap * 4.0f) / 5.0f',
+        'cache.sampOnly != sampOnly',
+        '!IsSampCatalogObjectEntry(catalog.All()[index])',
+        'bool numericModelIdQuery = sampOnly',
+        'if (numericModelIdQuery) searchCategory = "";',
+        'if (sampOnly) kindLabel = "SA-MP";',
+    ))
+    samp_filter = extract_braced_block(ui_source, "static bool IsSampCatalogObjectEntry(")
+    require_tokens(samp_filter, "SA-MP catalog source allowlist", (
+        'entry.source == "samp_local"',
+        'entry.source == "sa_stock"',
+        'entry.source == "gta_sa_ide_objs"',
+    ))
+    if "ImGui::BeginDisabled(sampOnly)" in catalog_ui:
+        raise AssertionError("SA-MP mode still disables ordinary catalog tabs")
+
+    catalog_loader = extract_braced_block(read_source("src/catalog.cpp"), "bool EntityCatalog::LoadCatalogText(")
+    require_tokens(catalog_loader, "linear-time catalog indexes", (
+        "exactIndex.reserve(entries_.size() + expectedRows)",
+        "objectModelIndex.reserve(entries_.size() + expectedRows)",
+        "objectModelIndex.find(entry.modelId)",
+        "exactIndex.find(key)",
+        "exactIndex.insert_or_assign",
+    ))
+    if "entries_.erase(std::remove_if(entries_.begin(), entries_.end()" in catalog_loader:
+        raise AssertionError("SA-MP catalog loading still erases/moves the entire catalog per imported model")
+    if "std::find_if(entries_.begin(), entries_.end()" in catalog_loader:
+        raise AssertionError("catalog row duplicate checks still scan the full catalog")
+
+    init_load = extract_braced_block(source, "ON_MOD_LOAD()")
+    require_tokens(init_load, "startup timing diagnostics", (
+        'logInitStage("PrepareSampRuntimeDat")',
+        'logInitStage("LoadEmbeddedStockCatalog")',
+        'logInitStage("LoadCustomCatalogFile")',
+        'logInitStage("RefreshSlotList")',
+        'INIT_STAGE %s elapsed=%lldms.',
+    ))
+
+    streaming_guard = extract_braced_block(source, "static void FlushWorldCommands()")
+    require_order(streaming_guard, "preview model ID bounds guard", (
+        "constexpr int32_t kMaxModelInfoId = 20000;",
+        "if (c.modelId < 0 || c.modelId >= kMaxModelInfoId)",
+        "g_requestModel(c.modelId, kStreamingRequestFlags);",
+    ))
+    require_tokens(streaming_guard, "preview invalid model diagnostics", (
+        "MODEL_STAGE rejected invalid model id=%d",
+        "ID model di luar batas streaming GTA; preview dibatalkan agar tidak crash.",
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
