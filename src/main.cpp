@@ -1443,6 +1443,21 @@ static void FlushWorldCommands() {
             if (it != g_liveEntities.end() && it->second.ptr) {
                 ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
                                      c.axisScale, c.type == EntityType::Object);
+                WriteLog("TRANSFORM_APPLIED key=(S%d:#%llu) type=%d model=%d pos=(%.3f,%.3f,%.3f) rot=(%.2f,%.2f,%.2f) scale=%.3f axis=(%.3f,%.3f,%.3f) matrixRotate=%d updateFrame=%d.",
+                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid),
+                         static_cast<int>(c.type), c.modelId,
+                         c.pos.x, c.pos.y, c.pos.z,
+                         c.rot.x, c.rot.y, c.rot.z, c.scale,
+                         c.axisScale.x, c.axisScale.y, c.axisScale.z,
+                         g_matrixSetRotate ? 1 : 0, g_updateRwFrame ? 1 : 0);
+            } else {
+                WriteLog("TRANSFORM_MISSING_LIVE_ENTITY key=(S%d:#%llu) type=%d model=%d; transform command could not be applied.",
+                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid),
+                         static_cast<int>(c.type), c.modelId);
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key) {
+                    g_state.lastStatus = "Objek belum aktif di dunia game; transform menunggu spawn.";
+                }
             }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
