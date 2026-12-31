@@ -330,6 +330,43 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
     ImGui::PopID();
 }
 
+static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
+    ImGui::TextColored(kAccent, "WORLD EDITOR");
+    ImGui::TextWrapped("Pilih bangunan atau prop statis bawaan GTA yang sedang ditatap kamera. Objek mapping dan kendaraan tidak disentuh.");
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!state.worldRemovalReady || !cb.onWorldPickTarget);
+    if (TouchButton("PILIH OBJEK YANG DITATAP", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldPickTarget) cb.onWorldPickTarget();
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    if (state.worldTargetValid) {
+        ImGui::TextColored(kSuccess, "TARGET TERPILIH");
+        ImGui::Text("Model ID: %d", state.worldTargetModelId);
+        ImGui::TextDisabled("Posisi: %.2f, %.2f, %.2f",
+            state.worldTargetPos.x, state.worldTargetPos.y, state.worldTargetPos.z);
+    } else {
+        ImGui::TextDisabled("Belum ada target. Arahkan kamera ke bangunan map, lalu tekan Pilih.");
+    }
+    const float alpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
+    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), alpha));
+    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+    ImGui::BeginDisabled(!state.worldTargetValid || !cb.onWorldDeleteTarget);
+    if (TouchButton("HAPUS OBJEK", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldDeleteTarget) cb.onWorldDeleteTarget();
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(2);
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "PENGHAPUSAN TERSIMPAN");
+    ImGui::Text("%zu objek map dihapus", state.worldRemovedCount);
+    ImGui::BeginDisabled(!state.worldRemovalReady || state.worldRemovedCount == 0 || !cb.onWorldUndo);
+    if (TouchButton("URUNGKAN HAPUS TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
+        cb.onWorldUndo) cb.onWorldUndo();
+    ImGui::EndDisabled();
+    if (!state.worldRemovalReady) ImGui::TextColored(kDanger, "Penyimpanan World Editor belum tersedia.");
+    if (!state.lastStatus.empty()) ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
+}
+
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
@@ -1396,10 +1433,12 @@ void DrawMapEditorUi(EditorState& state,
 
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
-            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
+            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 3.0f) / 4.0f;
             if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
+            ImGui::SameLine(0.0f, tabGap);
+            if (DrawSegTab("Dunia", state.railTab == RailTab::World, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::World;
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Pengaturan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
             ImGui::Spacing();
@@ -1409,6 +1448,8 @@ void DrawMapEditorUi(EditorState& state,
                 DrawMapsTab(state, callbacks, s);
             } else if (state.railTab == RailTab::Catalog) {
                 DrawCatalogTab(state, catalog, callbacks, s);
+            } else if (state.railTab == RailTab::World) {
+                DrawWorldTab(state, callbacks, s);
             } else {
                 DrawEditTab(state, s);
             }
