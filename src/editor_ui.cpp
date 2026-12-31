@@ -902,9 +902,19 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.query != query || cache.category != selectedCategory ||
         cache.genderFilter != state.actorGenderFilter ||
         cache.sampOnly != sampOnly) {
+        // In the SA-MP object browser, a numeric query is a model-ID
+        // lookup. Do not let a stale category selection hide a valid ID.
+        // Name/DFF searches continue to respect the selected category.
+        const char* searchCategory = state.catalogCategoryFilter;
+        bool numericModelIdQuery = sampOnly && state.searchQuery[0] != '\\0';
+        for (const char* p = state.searchQuery; numericModelIdQuery && *p; ++p) {
+            if (*p < '0' || *p > '9') numericModelIdQuery = false;
+        }
+        if (numericModelIdQuery) searchCategory = "";
+
         cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
                                                state.searchQuery,
-                                               state.catalogCategoryFilter);
+                                               searchCategory);
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         cache.typeFilter = state.catalogTypeFilter;
