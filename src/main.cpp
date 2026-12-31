@@ -822,7 +822,7 @@ static void EnsureSampManifestTemplate() {
         "# modelId: SA-MP virtual ID (-1000..-30000) or positive database ID (18632..19999)\n"
         "# baseModelId: verified stock GTA object used for collision and fallback; required\n"
         "# Place DFF in SA-MP/models and TXD in SA-MP/textures.\n"
-        "// Example (uncomment after copying both files):\n"
+        "# Example (uncomment after copying both files):\n"
         "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,1225,wallzzz.dff,wallzzz.txd\n",
         file);
     if (std::fclose(file) != 0) {
