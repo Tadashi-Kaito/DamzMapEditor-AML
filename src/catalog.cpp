@@ -183,10 +183,12 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
 
         char* end = nullptr;
         const long modelId = std::strtol(idText.c_str(), &end, 10);
+        const bool sampLocalObjectSource =
+            source == "samp_local" && typeText == "object";
         const bool sampLocalObject =
-            source == "samp_local" && typeText == "object" &&
-            IsSampCatalogModelId(modelId);
+            sampLocalObjectSource && IsSampCatalogModelId(modelId);
         if (end == idText.c_str() || *end != '\0' ||
+            (sampLocalObjectSource && !sampLocalObject) ||
             (modelId < 0 && !sampLocalObject) ||
             modelId > 100000 || name.empty()) {
             continue;
