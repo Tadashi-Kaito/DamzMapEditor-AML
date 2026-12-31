@@ -29,7 +29,7 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 
 - MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
 - Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. Katalog berisi 1.435 entri (1.433 objek `objs` dan 2 model animasi `anim`); IMG berisi 1.435 DFF, 208 TXD, dan 3 IFP.
-- Saat retail `GTA.DAT` dimuat, plugin memanggil loader engine khusus: `CFileLoader::LoadObjectTypes` untuk IDE dan `CFileLoader::LoadCollisionFile` untuk COL. Setelah pemanggilan retail selesai menginisialisasi daftar IMG, plugin menambahkan `SAMP.IMG` melalui `CStreaming::AddImageToList`, sebelum tahap `CStreaming::Init2`.
+- Tepat sebelum retail `GTA.DAT` diproses, plugin mendaftarkan IDE melalui `CFileLoader::LoadObjectTypes`, COL melalui `CFileLoader::LoadCollisionFile`, lalu `SAMP.IMG` melalui `CStreaming::AddImageToList`. Ketiganya harus masuk sebelum directive IPL retail memulai pemindaian streaming awal.
 - Jalur ini tidak memanggil `CFileLoader::LoadLevel` secara rekursif. Status runtime SA-MP baru dianggap siap setelah penambahan IMG berhasil; objek kemudian memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`.
 - Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
