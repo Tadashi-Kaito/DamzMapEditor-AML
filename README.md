@@ -32,6 +32,14 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Penting: pembacaan katalog hanya menambahkan pilihan ke UI. DAMZ MapEditor belum mendaftarkan IDE, DFF, TXD, atau COL ke tabel model/texture/collision milik GTA. Model harus lebih dulu didaftarkan oleh loader aset game yang kompatibel dengan GTA SA Android 2.10 ARM64. Tanpa registrasi itu, permintaan streaming akan gagal dan MapEditor menampilkan status khusus; nama di katalog tidak dianggap sebagai model yang sudah siap.
 - Aset harus ditempatkan di folder yang sesuai dan ID harus berhasil terdaftar sebelum spawn. Tes host dapat memeriksa katalog, tetapi hanya pengujian pada perangkat/game yang dapat mengonfirmasi hasil render dan collision.
 
+## Loader aset SA-MP Android 2.10 ARM64
+
+- Paket runtime harus menyediakan `SA-MP/SAMP.ide`, `SA-MP/SAMPObjects.img`, `SA-MP/collision/AllSAMPCOLs.col`, dan `SA-MP/catalog.csv`.
+- Pada startup, plugin membuat `SA-MP/DAMZ_SAMP.DAT` lalu memasang hook `CFileLoader::LoadLevel`. Tepat sebelum game memproses retail `GTA.DAT`, plugin memuat DAT tambahan yang berisi directive standar `IDE`, `IMG`, dan `COLFILE`.
+- Dengan urutan itu, IDE membuat model info, IMG terdaftar sebelum pemindaian awal `CStreaming::Init`, dan COL dibaca melalui collision loader bawaan. ID custom kemudian memakai jalur spawn `RequestModel` + `CObject::Create` yang sudah ada.
+- Hook hanya aktif bila ketiga aset runtime tersedia. Kegagalan menemukan symbol atau file akan dicatat dan tidak mengganti jalur stock.
+- Host tests dan build ARM64 memeriksa integrasi statis; hasil render/collision tetap wajib diuji di GTA SA Android 2.10 pada perangkat sebenarnya. Tidak ada klaim runtime perangkat sebelum ada log uji game.
+
 ## Katalog objek GTA SA
 
 - Katalog bawaan disimpan pada `catalog/gta_sa_objects.csv`: **14.309 object model ID unik**, **299 actor/ped stock**, dan **212 vehicle stock**. Data objek menggabungkan 9.930 ID dari MTA Map Editor object browser dengan 4.379 ID tambahan dari definisi IDE retail GTA SA.
