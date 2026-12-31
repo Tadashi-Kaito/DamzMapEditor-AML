@@ -906,6 +906,15 @@ static bool DestroyGameEntity(const LiveEntity& live) {
     return true;
 }
 
+static bool IsSampLocalCatalogObject(int32_t modelId) {
+    const auto& entries = g_catalog.All();
+    return std::any_of(entries.begin(), entries.end(), [modelId](const CatalogEntry& entry) {
+        return entry.type == EntityType::Object &&
+               entry.modelId == modelId &&
+               entry.source == "samp_local";
+    });
+}
+
 static void FlushWorldCommands() {
     // Limit entity work per game tick. Loading a large mapping must not run
     // hundreds of model requests/creations in one frame on low-end devices.
@@ -1112,7 +1121,9 @@ static void FlushWorldCommands() {
                             std::lock_guard<std::mutex> stateLock(g_stateMutex);
                             if (g_state.hasSelection && g_state.selectedKey == c.key)
                                 g_state.modelWorldSpawned = false;
-                            g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
+                            g_state.lastStatus = IsSampLocalCatalogObject(c.modelId)
+                                ? "Objek SA-MP ada di katalog, tetapi ID/model belum didaftarkan ke streaming GTA oleh loader aset."
+                                : "Model gagal dimuat oleh streaming GTA; coba model lain.";
                         } else {
                             if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
                                 WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
@@ -2216,8 +2227,11 @@ ON_MOD_LOAD() {
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Stock catalog data is embedded into the plugin at build time. No catalog files are needed on the device.
-    const bool loadedCustom = false;
+    // Optional SA-MP object catalog is generated alongside the matching asset pack.
+    // The model files still need to be registered with GTA's streaming system by
+    // a compatible game asset loader before the corresponding IDs can spawn.
+    const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
+        g_state.dataRoot + "/SA-MP/catalog.csv");
     SetupCallbacks();
     RefreshSlotList();
 
