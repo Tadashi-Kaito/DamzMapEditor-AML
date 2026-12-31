@@ -33,6 +33,14 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Objek SA-MP yang telah didaftarkan memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`. Jika hook atau aset runtime tidak tersedia, plugin mencatat alasan dan tidak menganggap katalog saja sebagai model yang siap.
 - Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
+### Perlindungan ukuran record collision
+
+- Sebelum file collision didaftarkan, plugin membuat `collision/AllSAMPCOLs_safe.col` dengan memvalidasi setiap header/ukuran record.
+- Loader collision GTA memakai buffer scratch tetap 32 KiB. Record dengan payload lebih dari `0x8000` byte tidak diteruskan ke loader agar tidak menimpa memori.
+- Record yang valid dan berada dalam batas tetap dipertahankan. Pada paket SA-MP yang diaudit, 1.428 dari 1.437 record aman dipertahankan; 9 record berukuran terlalu besar dilewati. Model tetap terdaftar melalui IDE/IMG, tetapi 9 model tersebut tidak mendapat collision dari arsip ini.
+- Jika arsip collision hilang atau strukturnya rusak, plugin tetap dapat mendaftarkan IDE/IMG dan tidak memasukkan directive COLFILE yang tidak aman.
+
+
 ## Loader aset SA-MP Android 2.10 ARM64
 
 - Paket runtime harus menyediakan `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/collision/AllSAMPCOLs.col`, dan `SA-MP/catalog.csv`. Jangan menghapus entri IFP dari IMG karena dua model animasi menggunakannya.
