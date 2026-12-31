@@ -1171,11 +1171,11 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
                                   kCObjectScaleOffset) = scale;
     }
-    // Keep the RenderWare root frame in sync with CPlaceable's matrix.
-    // The game renderer reads the frame matrix, so updating only CMatrix can
-    // leave SA-MP custom atomics visually at their old transform.
-    const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);
+    // Let GTA refresh its normal frame state first, then copy the final
+    // CPlaceable transform to the RenderWare root frame. SA-MP custom atomics
+    // render from that frame, so syncing before UpdateRwFrame can be overwritten.
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+    const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);
     if (!rwMatrixSync) {
         const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
         const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
