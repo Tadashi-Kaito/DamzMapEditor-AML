@@ -795,10 +795,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             std::strcmp(state.catalogCategoryFilter, "SA-MP") == 0;
         if (DrawSegTab("SA-MP", sampSelected, state.uiOpacity, btnH, sampShortcutWidth)) {
             state.catalogTypeFilter = 1;
-            state.catalogCategoryFilter[0] = '\\0';
+            state.catalogCategoryFilter[0] = '\0';
             std::snprintf(state.catalogCategoryFilter,
                           sizeof(state.catalogCategoryFilter), "%s", "SA-MP");
-            state.searchQuery[0] = '\\0';
+            state.searchQuery[0] = '\0';
         }
         ImGui::SameLine(0.0f, categoryGap);
         ImGui::SetNextItemWidth(-1.0f);
@@ -895,8 +895,8 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada model yang cocok. Pilih kategori lain atau atur ulang pencarian.");
         if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
-            state.catalogCategoryFilter[0] = '\\0';
-            state.searchQuery[0] = '\\0';
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
             cache.query.clear();
             cache.category.clear();

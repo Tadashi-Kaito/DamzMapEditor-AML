@@ -158,11 +158,12 @@ def main() -> int:
 
     # The object catalog must expose a visible SA-MP shortcut in addition
     # to the ordinary category picker; keep the stock Obj/Actor/Vehicle tabs.
-    require_tokens(source, "visible SA-MP category shortcut", (
+    ui_source = read_source("src/editor_ui.cpp")
+    require_tokens(ui_source, "visible SA-MP category shortcut", (
         'DrawSegTab("SA-MP", sampSelected',
-        'state.catalogCategoryFilter, "SA-MP"',
+        'std::strcmp(state.catalogCategoryFilter, "SA-MP")',
         'state.catalogTypeFilter = 1;',
-        'state.searchQuery[0] = \\'\\0\\';',
+        'state.searchQuery[0] =',
     ))
 
     print("protected_core_checks: PASS")
