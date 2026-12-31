@@ -140,9 +140,9 @@ def main() -> int:
         "IsRetailGtaDat(datPath)",
         "g_loadObjectTypes(g_sampIdeGamePath.c_str())",
         "g_loadCollisionFile(g_sampColGamePath.c_str(), 0)",
-        "original(datPath);",
         "g_addImageToList(g_sampImgGamePath.c_str(), true)",
         "g_sampRuntimeRegistered.store(true",
+        "original(datPath);",
     ))
     require_tokens(source, "SA-MP runtime registration", (
         "_ZN11CFileLoader15LoadObjectTypesEPKc",
