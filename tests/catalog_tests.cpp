@@ -218,6 +218,27 @@ int main() {
     Check(overrideMatches == 1 && overrideSourceFound,
           "SA-MP row replaces the stock catalog row for the same model ID");
 
+
+    // The SA-MP object category and the two crash-test IDs must remain available
+    // even when no external SAMP IDE/catalog package is present.
+    EntityCatalog sampCatalog;
+    sampCatalog.LoadBuiltInDefaults();
+    Check(sampCatalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
+          "load stock catalog before SA-MP fallback rows");
+    Check(sampCatalog.LoadCatalogText(
+              "object,3553,SA-MP Object 3553,SA-MP,samp_local,land,samp_3553,3553\\n"
+              "object,3554,SA-MP Object 3554,SA-MP,samp_local,land,samp_3554,3554\\n"),
+          "load guaranteed SA-MP fallback rows");
+    const auto sampCategories = sampCatalog.Categories(1);
+    Check(std::find(sampCategories.begin(), sampCategories.end(), "SA-MP") != sampCategories.end(),
+          "SA-MP category is always available in object picker");
+    const auto samp3553 = sampCatalog.Filter(1, "3553", "SA-MP");
+    const auto samp3554 = sampCatalog.Filter(1, "3554", "SA-MP");
+    Check(samp3553.size() == 1 && samp3553[0].modelId == 3553,
+          "model ID 3553 is searchable inside SA-MP category");
+    Check(samp3554.size() == 1 && samp3554[0].modelId == 3554,
+          "model ID 3554 is searchable inside SA-MP category");
+
     std::cout << "catalog_tests: PASS\n";
     return 0;
 }
