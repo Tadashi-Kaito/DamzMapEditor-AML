@@ -2390,7 +2390,6 @@ static void ProcessWorldEditorCommands() {
 }
 
 static void HookedGameProcess() {
-    if (g_origGameProcess) {static void HookedGameProcess() {
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
