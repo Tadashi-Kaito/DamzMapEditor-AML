@@ -184,6 +184,13 @@ def main() -> int:
     if 'out << "IMG " << imgPath' in runtime_prepare or 'out << "IDE " << idePath' in runtime_prepare:
         raise AssertionError("SA-MP DAT still contains a long absolute IDE/IMG path")
 
+    catalog_ui = extract_braced_block(source, "static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s)")
+    require_tokens(catalog_ui, "SA-MP catalog filter UI", (
+        'DrawSegTab("SA-MP", sampOnly',
+        'cache.sampOnly != sampOnly',
+        'catalog.All()[index].source != "samp_local"',
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
