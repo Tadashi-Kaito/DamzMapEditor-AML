@@ -223,6 +223,43 @@ int main() {
     Check(overrideMatches == 1 && overrideSourceFound,
           "SA-MP row replaces the stock catalog row for the same model ID");
 
+    // Import many SA-MP overrides at once. Each row must replace its stock
+    // model in-place without creating duplicates or repeatedly moving the
+    // entire 14k-entry catalog.
+    const size_t objectCountBeforeBulk = static_cast<size_t>(std::count_if(
+        overrideCatalog.All().begin(), overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; }));
+    std::string bulkOverrides;
+    std::set<int32_t> bulkIds;
+    const size_t bulkCount = std::min<size_t>(1200, allStockObjects.size());
+    for (size_t i = 0; i < bulkCount; ++i) {
+        const int32_t id = allStockObjects[i].modelId;
+        bulkIds.insert(id);
+        bulkOverrides += "object," + std::to_string(id) +
+            ",SA-MP Bulk Override " + std::to_string(i) +
+            ",SA-MP / Bulk,samp_local,land,BulkOverride" +
+            std::to_string(i) + "\n";
+    }
+    Check(overrideCatalog.LoadCatalogText(bulkOverrides),
+          "load a large batch of SA-MP object overrides");
+    const size_t objectCountAfterBulk = static_cast<size_t>(std::count_if(
+        overrideCatalog.All().begin(), overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; }));
+    Check(objectCountAfterBulk == objectCountBeforeBulk,
+          "bulk SA-MP overrides replace stock rows without increasing catalog size");
+    for (int32_t id : bulkIds) {
+        size_t matches = 0;
+        bool isSamp = false;
+        for (const CatalogEntry& entry : overrideCatalog.All()) {
+            if (entry.type == EntityType::Object && entry.modelId == id) {
+                ++matches;
+                isSamp = entry.source == "samp_local";
+            }
+        }
+        Check(matches == 1 && isSamp,
+              "each bulk SA-MP model replaces exactly one stock object row");
+    }
+
     std::cout << "catalog_tests: PASS\n";
     return 0;
 }
