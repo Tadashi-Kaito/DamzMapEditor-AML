@@ -134,6 +134,30 @@ struct PlaceableLayout {
     SimpleTransformLayout transform;
     MatrixLayout* matrix;
 };
+struct RwObjectLayout {
+    uint8_t type, subType, flags, privateFlags;
+    void* parent;
+};
+struct RwLLLinkLayout { void* next; void* previous; };
+struct RwVec3Layout { float x, y, z; };
+struct RwMatrixStorageLayout {
+    RwVec3Layout right; uint32_t flags;
+    RwVec3Layout up; uint32_t pad1;
+    RwVec3Layout at; uint32_t pad2;
+    RwVec3Layout pos; uint32_t pad3;
+};
+struct RwFrameLayout {
+    RwObjectLayout object;
+    RwLLLinkLayout inDirtyListLink;
+    RwMatrixStorageLayout modelling;
+};
+static_assert(sizeof(RwObjectLayout) == 16, "Unexpected RenderWare object layout");
+static_assert(offsetof(RwObjectLayout, parent) == 8, "Unexpected RenderWare parent offset");
+static_assert(sizeof(RwLLLinkLayout) == 16, "Unexpected RenderWare link layout");
+static_assert(sizeof(RwMatrixStorageLayout) == 64, "Unexpected RenderWare matrix layout");
+static_assert(offsetof(RwFrameLayout, modelling) == 32, "Unexpected RenderWare frame matrix offset");
+constexpr uint32_t kRwMatrixInternalIdentity = 0x00020000u;
+constexpr uint32_t kRwMatrixTypeOrthonormal = 0x00000003u;
 struct PoolLayout {
     void* storage;
     uint8_t* flags;
@@ -914,6 +938,51 @@ static Vec3 GetEntityPosition(void* gameEnt) {
     return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
 }
 
+static bool SyncEntityRwMatrix(void* gameEnt) {
+    if (!gameEnt) return false;
+    const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+    if (!entity->rwObject) return false;
+    const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+    if (!rwObject->parent) return false;
+
+    auto* frame = static_cast<RwFrameLayout*>(rwObject->parent);
+    RwMatrixStorageLayout* destination = &frame->modelling;
+    const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
+    if (placeable->matrix) {
+        const MatrixLayout& matrix = *placeable->matrix;
+        destination->right.x = matrix.xx;
+        destination->right.y = matrix.yx;
+        destination->right.z = matrix.zx;
+        destination->up.x = matrix.xy;
+        destination->up.y = matrix.yy;
+        destination->up.z = matrix.zy;
+        destination->at.x = matrix.xz;
+        destination->at.y = matrix.yz;
+        destination->at.z = matrix.zz;
+        destination->pos.x = matrix.tx;
+        destination->pos.y = matrix.ty;
+        destination->pos.z = matrix.tz;
+    } else {
+        const float heading = placeable->transform.heading;
+        const float cosine = std::cos(heading);
+        const float sine = std::sin(heading);
+        destination->right.x = cosine;
+        destination->right.y = sine;
+        destination->right.z = 0.0f;
+        destination->up.x = -sine;
+        destination->up.y = cosine;
+        destination->up.z = 0.0f;
+        destination->at.x = 0.0f;
+        destination->at.y = 0.0f;
+        destination->at.z = 1.0f;
+        destination->pos.x = placeable->transform.x;
+        destination->pos.y = placeable->transform.y;
+        destination->pos.z = placeable->transform.z;
+    }
+    destination->flags &= ~(kRwMatrixInternalIdentity | kRwMatrixTypeOrthonormal);
+    return true;
+}
+
 static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
                                  float scale, const Vec3& axisScale, bool isObject) {
     if (!gameEnt) return;
@@ -952,7 +1021,17 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
                                   kCObjectScaleOffset) = scale;
     }
+    // Keep the RenderWare root frame in sync with CPlaceable's matrix.
+    // The game renderer reads the frame matrix, so updating only CMatrix can
+    // leave SA-MP custom atomics visually at their old transform.
+    const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+    if (!rwMatrixSync) {
+        const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+        const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+        WriteLog("WARN: RenderWare transform sync unavailable entity=%p rwObject=%p parent=%p.",
+                 gameEnt, entity->rwObject, rwObject ? rwObject->parent : nullptr);
+    }
 }
 
 static void RefreshStreamingInfoPointer() {
