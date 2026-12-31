@@ -252,6 +252,7 @@ static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
 static void* g_origFileLoaderLoadLevel = nullptr;
 static std::string g_sampRuntimeDatPath;
+static std::string g_sampRuntimePostDatPath;
 static bool g_sampRuntimeDatInjected = false;
 
 // Resolved GTA SA symbols
@@ -800,8 +801,10 @@ static bool PrepareSampRuntimeDat() {
     const std::string idePath = sampRoot + "/SAMP.ide";
     const std::string imgPath = sampRoot + "/SAMP.IMG";
     const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
-    const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
-    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
+    const std::string imgDatPath = sampRoot + "/DAMZ_SAMP_IMG.DAT";
+    const std::string ideColDatPath = sampRoot + "/DAMZ_SAMP_IDE_COL.DAT";
+    const std::string gameRelativeImgDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP_IMG.DAT";
+    const std::string gameRelativeIdeColDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP_IDE_COL.DAT";
 
     if (!IsNonEmptyRegularFile(idePath) ||
         !IsNonEmptyRegularFile(imgPath) ||
@@ -813,38 +816,54 @@ static bool PrepareSampRuntimeDat() {
         return false;
     }
 
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
-    std::ofstream out(datPath, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
-        return false;
+    // IMG must be visible to the retail GTA.DAT's first streaming scan.
+    // IDE and collision registration are deliberately deferred until after
+    // the retail DAT has completed; loading all three before it can stall
+    // Android's initial world/streaming setup.
+    {
+        std::ofstream out(imgDatPath, std::ios::out | std::ios::trunc);
+        if (!out.is_open()) {
+            WriteLog("SAMP_STAGE cannot create IMG runtime DAT: %s", imgDatPath.c_str());
+            return false;
+        }
+        out << "# DAMZ MapEditor SA-MP IMG archive\n";
+        out << "IMG " << imgPath << "\n";
+        out << "EXIT\n";
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            WriteLog("SAMP_STAGE writing IMG runtime DAT failed: %s", imgDatPath.c_str());
+            return false;
+        }
     }
-    out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
-    out << "EXIT\n";
-    out.flush();
-    if (!out.good()) {
-        out.close();
-        WriteLog("SAMP_STAGE writing runtime DAT failed: %s", datPath.c_str());
-        return false;
+    {
+        std::ofstream out(ideColDatPath, std::ios::out | std::ios::trunc);
+        if (!out.is_open()) {
+            WriteLog("SAMP_STAGE cannot create IDE/COL runtime DAT: %s", ideColDatPath.c_str());
+            return false;
+        }
+        out << "# DAMZ MapEditor SA-MP IDE and collision data\n";
+        out << "IDE " << idePath << "\n";
+        out << "COLFILE 0 " << colPath << "\n";
+        out << "EXIT\n";
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            WriteLog("SAMP_STAGE writing IDE/COL runtime DAT failed: %s", ideColDatPath.c_str());
+            return false;
+        }
     }
-    out.close();
 
-    if (!IsNonEmptyRegularFile(datPath)) {
-        WriteLog("SAMP_STAGE runtime DAT was not created: %s", datPath.c_str());
+    if (!IsNonEmptyRegularFile(imgDatPath) || !IsNonEmptyRegularFile(ideColDatPath)) {
+        WriteLog("SAMP_STAGE split runtime DAT files are incomplete.");
         return false;
     }
 
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
-    g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
+    // CFileMgr resolves these relative paths against the game's data directory.
+    g_sampRuntimeDatPath = gameRelativeImgDatPath;
+    g_sampRuntimePostDatPath = gameRelativeIdeColDatPath;
+    WriteLog("SAMP_STAGE split runtime DAT ready (IMG=%s IDE/COL=%s).",
+             g_sampRuntimeDatPath.c_str(), g_sampRuntimePostDatPath.c_str());
     return true;
 }
 
@@ -865,16 +884,26 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
     const auto original = reinterpret_cast<LoadLevelFn>(g_origFileLoaderLoadLevel);
     if (!original) return;
 
-    // Inject only once, immediately before the retail GTA.DAT. That file's first
-    // IPL directive performs CStreaming::Init; loading our DAT before it ensures
-    // the engine sees the extra model definitions and IMG in its first scan.
     if (!g_sampRuntimeDatInjected &&
         !g_sampRuntimeDatPath.empty() &&
+        !g_sampRuntimePostDatPath.empty() &&
         IsRetailGtaDat(datPath)) {
         g_sampRuntimeDatInjected = true;
-        WriteLog("SAMP_STAGE injecting custom IDE/IMG/COL before retail GTA.DAT.");
+
+        // Register only the IMG before GTA.DAT so its first streaming scan
+        // sees the SA-MP archive, matching the previously working load order.
+        WriteLog("SAMP_STAGE registering SA-MP IMG before retail GTA.DAT.");
         original(g_sampRuntimeDatPath.c_str());
-        WriteLog("SAMP_STAGE custom DAT LoadLevel returned.");
+        WriteLog("SAMP_STAGE IMG registration returned; loading retail GTA.DAT.");
+
+        original(datPath);
+        WriteLog("SAMP_STAGE retail GTA.DAT returned; registering SA-MP IDE/COL.");
+
+        // IDE and COL are loaded after the retail DAT to avoid doing collision
+        // and model-definition work during the initial retail streaming setup.
+        original(g_sampRuntimePostDatPath.c_str());
+        WriteLog("SAMP_STAGE IDE/COL registration complete after retail GTA.DAT.");
+        return;
     }
 
     original(datPath);
