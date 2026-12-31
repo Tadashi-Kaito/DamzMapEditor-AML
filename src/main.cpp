@@ -211,6 +211,8 @@ static void* g_origTouchEvent = nullptr;
 static void* g_origFileLoaderLoadLevel = nullptr;
 static std::string g_sampRuntimeDatPath;
 static bool g_sampRuntimeDatInjected = false;
+static bool g_sampCollisionReady = false;
+static size_t g_sampColSkippedRecords = 0;
 
 // Resolved GTA SA symbols
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
@@ -706,27 +708,205 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
+static constexpr uint32_t kMaxSafeColDataSize = 0x8000; // CFileLoader::LoadCollisionFile uses a fixed 32 KiB buffer.
+
+static uint32_t ReadU32LE(const unsigned char* value) {
+    return static_cast<uint32_t>(value[0]) |
+           (static_cast<uint32_t>(value[1]) << 8) |
+           (static_cast<uint32_t>(value[2]) << 16) |
+           (static_cast<uint32_t>(value[3]) << 24);
+}
+
+static bool IsSupportedColMagic(const char* value) {
+    return std::memcmp(value, "COLL", 4) == 0 ||
+           std::memcmp(value, "COL2", 4) == 0 ||
+           std::memcmp(value, "COL3", 4) == 0 ||
+           std::memcmp(value, "COL4", 4) == 0;
+}
+
+// The game's collision loader reads each COL payload into a fixed 0x8000-byte
+// buffer without clamping the record size. Reject malformed archives and omit
+// only records whose payload would overflow that buffer. DFF/TXD streaming is
+// independent, so oversized collision records can be skipped without disabling
+// the corresponding SA-MP model definitions or IMG archive.
+static bool PrepareSafeCollisionFile(const std::string& sourcePath,
+                                     const std::string& safePath,
+                                     size_t* outSkippedRecords) {
+    if (outSkippedRecords) *outSkippedRecords = 0;
+
+    struct stat sourceStat {};
+    if (::stat(sourcePath.c_str(), &sourceStat) != 0 ||
+        !S_ISREG(sourceStat.st_mode) ||
+        sourceStat.st_size < 0) {
+        WriteLog("SAMP_COL guard source missing or not regular: %s", sourcePath.c_str());
+        return false;
+    }
+
+    std::ifstream input(sourcePath, std::ios::in | std::ios::binary);
+    if (!input.is_open()) {
+        WriteLog("SAMP_COL guard cannot open source: %s", sourcePath.c_str());
+        return false;
+    }
+
+    const std::string tempPath = safePath + ".tmp";
+    std::ofstream output(tempPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!output.is_open()) {
+        WriteLog("SAMP_COL guard cannot create output: %s", tempPath.c_str());
+        return false;
+    }
+
+    const uint64_t sourceSize = static_cast<uint64_t>(sourceStat.st_size);
+    uint64_t scannedRecords = 0;
+    uint64_t keptRecords = 0;
+    uint64_t skippedRecords = 0;
+    uint32_t maxPayloadSize = 0;
+    bool valid = true;
+    std::array<char, 4096> transferBuffer{};
+
+    for (;;) {
+        char header[32]{};
+        input.read(header, sizeof(header));
+        const std::streamsize headerBytes = input.gcount();
+        if (headerBytes == 0 && input.eof()) break;
+        if (headerBytes != static_cast<std::streamsize>(sizeof(header))) {
+            WriteLog("SAMP_COL guard rejected truncated header at record=%llu.",
+                     static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        if (!IsSupportedColMagic(header)) {
+            WriteLog("SAMP_COL guard rejected unsupported COL magic at record=%llu.",
+                     static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        const uint32_t sizeField = ReadU32LE(
+            reinterpret_cast<const unsigned char*>(header + 4));
+        if (sizeField < 24u) {
+            WriteLog("SAMP_COL guard rejected invalid record size=%u at record=%llu.",
+                     sizeField, static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        const uint64_t payloadSize = static_cast<uint64_t>(sizeField) - 24u;
+        const std::streamoff payloadOffset = input.tellg();
+        if (payloadOffset < 0 ||
+            static_cast<uint64_t>(payloadOffset) > sourceSize ||
+            payloadSize > sourceSize - static_cast<uint64_t>(payloadOffset)) {
+            WriteLog("SAMP_COL guard rejected out-of-file record extent at record=%llu size=%u.",
+                     static_cast<unsigned long long>(scannedRecords), sizeField);
+            valid = false;
+            break;
+        }
+
+        ++scannedRecords;
+        if (payloadSize > maxPayloadSize) {
+            maxPayloadSize = static_cast<uint32_t>(std::min<uint64_t>(
+                payloadSize, std::numeric_limits<uint32_t>::max()));
+        }
+
+        if (payloadSize > kMaxSafeColDataSize) {
+            input.seekg(static_cast<std::streamoff>(payloadSize), std::ios::cur);
+            if (!input.good()) {
+                WriteLog("SAMP_COL guard failed while skipping oversized record=%llu.",
+                         static_cast<unsigned long long>(scannedRecords - 1));
+                valid = false;
+                break;
+            }
+            ++skippedRecords;
+            continue;
+        }
+
+        output.write(header, sizeof(header));
+        uint64_t remaining = payloadSize;
+        while (remaining > 0) {
+            const size_t chunkSize = static_cast<size_t>(
+                std::min<uint64_t>(remaining, transferBuffer.size()));
+            input.read(transferBuffer.data(), static_cast<std::streamsize>(chunkSize));
+            if (input.gcount() != static_cast<std::streamsize>(chunkSize)) {
+                WriteLog("SAMP_COL guard rejected truncated payload at record=%llu.",
+                         static_cast<unsigned long long>(scannedRecords - 1));
+                valid = false;
+                break;
+            }
+            output.write(transferBuffer.data(), static_cast<std::streamsize>(chunkSize));
+            if (!output.good()) {
+                valid = false;
+                break;
+            }
+            remaining -= chunkSize;
+        }
+        if (!valid) break;
+        ++keptRecords;
+    }
+
+    output.flush();
+    if (!output.good()) valid = false;
+    output.close();
+    input.close();
+
+    if (!valid || scannedRecords == 0 || keptRecords == 0) {
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_COL guard disabled collision archive (valid=%d scanned=%llu kept=%llu skipped=%llu).",
+                 valid ? 1 : 0,
+                 static_cast<unsigned long long>(scannedRecords),
+                 static_cast<unsigned long long>(keptRecords),
+                 static_cast<unsigned long long>(skippedRecords));
+        return false;
+    }
+
+    struct stat safeStat {};
+    if (::stat(tempPath.c_str(), &safeStat) != 0 || safeStat.st_size <= 0 ||
+        ::rename(tempPath.c_str(), safePath.c_str()) != 0) {
+        const int renameError = errno;
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_COL guard could not publish safe archive (errno=%d).", renameError);
+        return false;
+    }
+
+    if (outSkippedRecords) {
+        *outSkippedRecords = static_cast<size_t>(skippedRecords);
+    }
+    WriteLog("SAMP_COL guard ready (scanned=%llu kept=%llu skippedOversize=%llu maxPayload=%u limit=%u bytes=%lld path=%s).",
+             static_cast<unsigned long long>(scannedRecords),
+             static_cast<unsigned long long>(keptRecords),
+             static_cast<unsigned long long>(skippedRecords),
+             maxPayloadSize, kMaxSafeColDataSize,
+             static_cast<long long>(safeStat.st_size), safePath.c_str());
+    return true;
+}
+
 static bool PrepareSampRuntimeDat() {
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
     const std::string imgPath = sampRoot + "/SAMP.IMG";
-    const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
+    const std::string sourceColPath = sampRoot + "/collision/AllSAMPCOLs.col";
+    const std::string safeColPath = sampRoot + "/collision/AllSAMPCOLs_safe.col";
     const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
     const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
 
-    if (!IsNonEmptyRegularFile(idePath) ||
-        !IsNonEmptyRegularFile(imgPath) ||
-        !IsNonEmptyRegularFile(colPath)) {
-        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d. Runtime registration disabled.",
+    if (!IsNonEmptyRegularFile(idePath) || !IsNonEmptyRegularFile(imgPath)) {
+        WriteLog("SAMP_STAGE core assets incomplete; IDE=%d IMG=%d. Runtime registration disabled.",
                  IsNonEmptyRegularFile(idePath) ? 1 : 0,
-                 IsNonEmptyRegularFile(imgPath) ? 1 : 0,
-                 IsNonEmptyRegularFile(colPath) ? 1 : 0);
+                 IsNonEmptyRegularFile(imgPath) ? 1 : 0);
         return false;
     }
 
+    g_sampColSkippedRecords = 0;
+    g_sampCollisionReady = PrepareSafeCollisionFile(
+        sourceColPath, safeColPath, &g_sampColSkippedRecords);
+    if (!g_sampCollisionReady) {
+        WriteLog("SAMP_STAGE warning: no safe COL archive; SA-MP models will register without custom collision.");
+    }
+
     // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
+    // manifest is loaded immediately before the retail GTA.DAT so the IDE and
+    // IMG are present when CStreaming::Init scans the model archives. A
+    // prevalidated COL file is optional: a bad collision record must not corrupt
+    // the engine's fixed collision scratch buffer during loading.
     std::ofstream out(datPath, std::ios::out | std::ios::trunc);
     if (!out.is_open()) {
         WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
@@ -735,7 +915,9 @@ static bool PrepareSampRuntimeDat() {
     out << "# DAMZ MapEditor SA-MP object assets\n";
     out << "IDE " << idePath << "\n";
     out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
+    if (g_sampCollisionReady) {
+        out << "COLFILE 0 " << safeColPath << "\n";
+    }
     out << "EXIT\n";
     out.flush();
     if (!out.good()) {
@@ -754,11 +936,12 @@ static bool PrepareSampRuntimeDat() {
     // a drive/URI marker, so the game-facing path must be relative even though
     // std::ofstream above writes through the absolute Android filesystem path.
     g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
+    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s skippedOversize=%zu).",
+             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(),
+             g_sampCollisionReady ? safeColPath.c_str() : "disabled",
+             g_sampColSkippedRecords);
     return true;
 }
-
 static bool IsRetailGtaDat(const char* path) {
     if (!path || !*path) return false;
     std::string normalized(path);
@@ -2335,7 +2518,11 @@ ON_MOD_LOAD() {
              loadedCustom ? 1 : 0, sampRuntimeReady ? 1 : 0,
              g_catalog.All().size());
     if (loadedCustom && !sampRuntimeReady) {
-        g_state.lastStatus = "Katalog SA-MP terbaca, tetapi paket runtime IDE/IMG/COL belum lengkap.";
+        g_state.lastStatus = "Katalog SA-MP terbaca, tetapi aset IDE/IMG runtime belum lengkap.";
+    } else if (loadedCustom && sampRuntimeReady && !g_sampCollisionReady) {
+        g_state.lastStatus = "Model SA-MP terdaftar tanpa collision karena arsip COL tidak aman.";
+    } else if (loadedCustom && g_sampColSkippedRecords > 0) {
+        g_state.lastStatus = "Model SA-MP aktif; collision berukuran berlebih dilewati untuk mencegah crash.";
     }
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
