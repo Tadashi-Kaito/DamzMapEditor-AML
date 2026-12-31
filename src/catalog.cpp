@@ -4,9 +4,13 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <dirent.h>
 #include <set>
 #include <sys/stat.h>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace damz::mapedit {
 
@@ -111,9 +115,23 @@ bool EntityCatalog::LoadSampObjectManifest(const std::string& path,
                                            const std::string& modelsDirectory,
                                            const std::string& texturesDirectory) {
     EntityCatalog parsed;
-    if (!parsed.LoadCustomCatalogFile(path)) return false;
+    // The manifest is optional: loose files with matching DFF/TXD basenames
+    // are discovered below even when objects.csv is absent or empty.
+    parsed.LoadCustomCatalogFile(path);
 
     size_t loaded = 0;
+    std::unordered_set<int32_t> usedIds;
+    std::unordered_set<std::string> usedDffFiles;
+
+    for (const CatalogEntry& existing : entries_) {
+        if (existing.type == EntityType::Object && existing.source == "samp_local") {
+            usedIds.insert(existing.modelId);
+            if (!existing.dffFile.empty()) usedDffFiles.insert(ToLower(existing.dffFile));
+        }
+    }
+
+    // Explicit manifest rows take priority because they can map a DFF to a
+    // shared or differently named TXD and can select a more suitable base.
     for (const CatalogEntry& entry : parsed.All()) {
         if (entry.type != EntityType::Object || entry.source != "samp_local" ||
             !IsSampCatalogModelId(entry.modelId) ||
@@ -127,9 +145,9 @@ bool EntityCatalog::LoadSampObjectManifest(const std::string& path,
         struct stat txdStat {};
         const std::string dffPath = modelsDirectory + "/" + entry.dffFile;
         const std::string txdPath = texturesDirectory + "/" + entry.txdFile;
-        if (::stat(dffPath.c_str(), &dffStat) != 0 ||
+        if (::lstat(dffPath.c_str(), &dffStat) != 0 ||
             !S_ISREG(dffStat.st_mode) || dffStat.st_size <= 0 ||
-            ::stat(txdPath.c_str(), &txdStat) != 0 ||
+            ::lstat(txdPath.c_str(), &txdStat) != 0 ||
             !S_ISREG(txdStat.st_mode) || txdStat.st_size <= 0) {
             continue;
         }
@@ -145,6 +163,97 @@ bool EntityCatalog::LoadSampObjectManifest(const std::string& path,
         } else {
             entries_.push_back(entry);
         }
+        usedIds.insert(entry.modelId);
+        usedDffFiles.insert(ToLower(entry.dffFile));
+        ++loaded;
+    }
+
+    // Index TXDs by lowercase basename (without extension). This deliberately
+    // auto-pairs only exact basename matches; shared/differently named TXDs
+    // remain expressible through the explicit manifest above.
+    std::unordered_map<std::string, std::string> txdByStem;
+    DIR* textureDir = ::opendir(texturesDirectory.c_str());
+    if (textureDir) {
+        while (dirent* item = ::readdir(textureDir)) {
+            const std::string filename = item->d_name;
+            if (!IsSafeAssetBasename(filename, ".txd")) continue;
+            const std::string fullPath = texturesDirectory + "/" + filename;
+            struct stat st {};
+            if (::lstat(fullPath.c_str(), &st) != 0 ||
+                !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+            const std::string stem = ToLower(filename.substr(0, filename.size() - 4));
+            txdByStem.emplace(stem, filename);
+        }
+        ::closedir(textureDir);
+    }
+
+    std::vector<std::string> dffFiles;
+    DIR* modelDir = ::opendir(modelsDirectory.c_str());
+    if (modelDir) {
+        while (dirent* item = ::readdir(modelDir)) {
+            const std::string filename = item->d_name;
+            if (!IsSafeAssetBasename(filename, ".dff")) continue;
+            const std::string fullPath = modelsDirectory + "/" + filename;
+            struct stat st {};
+            if (::lstat(fullPath.c_str(), &st) != 0 ||
+                !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+            dffFiles.push_back(filename);
+        }
+        ::closedir(modelDir);
+    }
+    std::sort(dffFiles.begin(), dffFiles.end(),
+        [](const std::string& a, const std::string& b) {
+            return ToLower(a) < ToLower(b);
+        });
+
+    constexpr uint32_t kVirtualIdCount = 29001u; // -1000 through -30000
+    constexpr uint32_t kFnvOffset = 2166136261u;
+    constexpr uint32_t kFnvPrime = 16777619u;
+    constexpr int32_t kDefaultSampBaseModelId = 1225; // stock GTA SA object
+    for (const std::string& dffFile : dffFiles) {
+        const std::string lowerDff = ToLower(dffFile);
+        if (usedDffFiles.find(lowerDff) != usedDffFiles.end()) continue;
+
+        const std::string stem = dffFile.substr(0, dffFile.size() - 4);
+        const std::string lowerStem = ToLower(stem);
+        const auto txd = txdByStem.find(lowerStem);
+        if (txd == txdByStem.end()) continue;
+
+        // Stable virtual ID derived from the basename, with deterministic
+        // probing if another asset already occupies the same slot.
+        uint32_t hash = kFnvOffset;
+        for (unsigned char ch : lowerStem) {
+            hash ^= ch;
+            hash *= kFnvPrime;
+        }
+        const uint32_t firstSlot = hash % kVirtualIdCount;
+        int32_t virtualId = 0;
+        bool assigned = false;
+        for (uint32_t probe = 0; probe < kVirtualIdCount; ++probe) {
+            const uint32_t slot = (firstSlot + probe) % kVirtualIdCount;
+            const int32_t candidate = -1000 - static_cast<int32_t>(slot);
+            if (usedIds.insert(candidate).second) {
+                virtualId = candidate;
+                assigned = true;
+                break;
+            }
+        }
+        if (!assigned) break;
+
+        CatalogEntry entry;
+        entry.type = EntityType::Object;
+        entry.modelId = virtualId;
+        entry.name = stem;
+        entry.category = "SA-MP Custom";
+        entry.source = "samp_local";
+        entry.vehicleClass = VehicleClass::Land;
+        entry.modelName = stem;
+        entry.aliases = "dff:" + dffFile + ";txd:" + txd->second;
+        entry.baseModelId = kDefaultSampBaseModelId;
+        entry.dffFile = dffFile;
+        entry.txdFile = txd->second;
+        entries_.push_back(std::move(entry));
+        usedDffFiles.insert(lowerDff);
         ++loaded;
     }
 
@@ -194,17 +303,21 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
             continue;
         }
 
-        int32_t baseModelId = -1;
+        int32_t baseModelId = 1225; // safe stock collision fallback when manifest leaves it blank
         if (sampLocalObject) {
-            char* baseEnd = nullptr;
-            const long parsedBase = std::strtol(baseIdText.c_str(), &baseEnd, 10);
-            if (baseEnd == baseIdText.c_str() || *baseEnd != '\0' ||
-                parsedBase < 0 || parsedBase >= 20000 ||
-                !IsSafeAssetBasename(dffFile, ".dff") ||
+            if (!baseIdText.empty()) {
+                char* baseEnd = nullptr;
+                const long parsedBase = std::strtol(baseIdText.c_str(), &baseEnd, 10);
+                if (baseEnd == baseIdText.c_str() || *baseEnd != '\0' ||
+                    parsedBase < 0 || parsedBase >= 20000) {
+                    continue;
+                }
+                baseModelId = static_cast<int32_t>(parsedBase);
+            }
+            if (!IsSafeAssetBasename(dffFile, ".dff") ||
                 !IsSafeAssetBasename(txdFile, ".txd")) {
                 continue;
             }
-            baseModelId = static_cast<int32_t>(parsedBase);
         }
 
         const EntityType type = EntityTypeFromString(typeText);
