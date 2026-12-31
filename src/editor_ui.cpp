@@ -725,6 +725,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     }
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
+    static bool sampOnly = false;
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
     const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
     if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
@@ -735,6 +736,12 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::SameLine(0.0f, filterGap);
     if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
 
+    if (DrawSegTab("SA-MP", sampOnly, state.uiOpacity, tabH, ImGui::GetContentRegionAvail().x)) {
+        sampOnly = !sampOnly;
+        state.catalogCategoryFilter[0] = '\\0';
+        state.searchQuery[0] = '\\0';
+    }
+
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
         const EntityCatalog* source = nullptr;
@@ -743,6 +750,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         std::string query;
         std::string category;
         int genderFilter = -1;
+        bool sampOnly = false;
         std::vector<std::string> categories;
         std::vector<size_t> indices;
     };
@@ -753,6 +761,16 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter) {
         cache.categories = catalog.Categories(state.catalogTypeFilter);
+        if (sampOnly) {
+            cache.categories.erase(std::remove_if(cache.categories.begin(), cache.categories.end(),
+                [&](const std::string& category) {
+                    return std::none_of(catalog.All().begin(), catalog.All().end(),
+                        [&](const CatalogEntry& entry) {
+                            return entry.source == "samp_local" && entry.category == category &&
+                                   (state.catalogTypeFilter == 0 || entry.type == EntityType::Object);
+                        });
+                }), cache.categories.end());
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         // Keep typeFilter invalid until the index list below is rebuilt.
@@ -844,7 +862,8 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter ||
         cache.query != query || cache.category != selectedCategory ||
-        cache.genderFilter != state.actorGenderFilter) {
+        cache.genderFilter != state.actorGenderFilter ||
+        cache.sampOnly != sampOnly) {
         cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
@@ -854,6 +873,14 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.query = query;
         cache.category = selectedCategory;
         cache.genderFilter = state.actorGenderFilter;
+        cache.sampOnly = sampOnly;
+        if (sampOnly) {
+            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                [&](size_t index) {
+                    return catalog.All()[index].source != "samp_local" ||
+                           catalog.All()[index].type != EntityType::Object;
+                }), cache.indices.end());
+        }
         if (state.catalogTypeFilter == 2 && state.actorGenderFilter != 0) {
             const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
                 state.actorGenderFilter - 1);
@@ -881,6 +908,13 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             state.catalogCategoryFilter[0] = '\\0';
             state.searchQuery[0] = '\\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
+            if (sampOnly) {
+                cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                    [&](size_t index) {
+                        return catalog.All()[index].source != "samp_local" ||
+                               catalog.All()[index].type != EntityType::Object;
+                    }), cache.indices.end());
+            }
             cache.query.clear();
             cache.category.clear();
         }
