@@ -36,6 +36,10 @@ static const char* EntityTag(const CatalogEntry& e) {
     return "OBJ";
 }
 
+static bool IsSampObjectEntry(const CatalogEntry& entry) {
+    return entry.type == EntityType::Object && entry.source == "samp_local";
+}
+
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
     for (MapEntity& e : state.entities) {
@@ -773,6 +777,12 @@ static void DrawSearchKeyboard(EditorState& state, float s) {
 static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s) {
     const float tabH = 32.0f * s;
     const float btnH = 42.0f * s;
+    // Keep stock objects, vehicles, and SA-MP objects on separate pages.
+    if (state.catalogTypeFilter != 1 && state.catalogTypeFilter != 3 &&
+        state.catalogTypeFilter != 4) {
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+    }
 
     const float keyboardButtonWidth = 78.0f * s;
     ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - keyboardButtonWidth - 6.0f * s));
@@ -786,14 +796,25 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 2.0f) / 3.0f;
+    if (DrawSegTab("OBJEK GTA", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("KENDARAAN", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 3;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("SA-MP", state.catalogTypeFilter == 4, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 4;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+        state.searchKeyboardOpen = false;
+    }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -812,7 +833,22 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter) {
-        cache.categories = catalog.Categories(state.catalogTypeFilter);
+        if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+            cache.categories.clear();
+            for (const CatalogEntry& entry : catalog.All()) {
+                const bool sourceMatches = state.catalogTypeFilter == 4
+                    ? IsSampObjectEntry(entry)
+                    : (entry.type == EntityType::Object && !IsSampObjectEntry(entry));
+                if (sourceMatches && !entry.category.empty() &&
+                    std::find(cache.categories.begin(), cache.categories.end(), entry.category) ==
+                        cache.categories.end()) {
+                    cache.categories.push_back(entry.category);
+                }
+            }
+            std::sort(cache.categories.begin(), cache.categories.end());
+        } else {
+            cache.categories = catalog.Categories(state.catalogTypeFilter);
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         // Keep typeFilter invalid until the index list below is rebuilt.
@@ -905,9 +941,17 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.typeFilter != state.catalogTypeFilter ||
         cache.query != query || cache.category != selectedCategory ||
         cache.genderFilter != state.actorGenderFilter) {
-        cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
+        const int catalogFilter = state.catalogTypeFilter == 4 ? 1 : state.catalogTypeFilter;
+        cache.indices = catalog.FilterIndices(catalogFilter,
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
+        if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                [&](size_t index) {
+                    const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
+                    return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
+                }), cache.indices.end());
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         cache.typeFilter = state.catalogTypeFilter;
@@ -951,18 +995,9 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     // OKE opens a compact model picker; its Previous/Next buttons spawn the
     // selected model as a live preview, rather than requiring a long list tap.
     const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
-    const char* kindLabel = "ITEM";
+    const char* kindLabel = state.catalogTypeFilter == 4 ? "OBJEK SA-MP"
+        : (state.catalogTypeFilter == 3 ? "KENDARAAN" : "OBJEK GTA SA");
     const char* openLabel = "OKE";
-    if (state.catalogTypeFilter == 1) {
-        kindLabel = "OBJEK";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 2) {
-        kindLabel = "AKTOR";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 3) {
-        kindLabel = "KENDARAAN";
-        openLabel = "OKE";
-    }
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
@@ -1079,9 +1114,17 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
-            nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
+            const int catalogFilter = state.catalogTypeFilter == 4 ? 1 : state.catalogTypeFilter;
+            nav.visible = catalog.FilterIndices(catalogFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
+            if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
+                    [&](size_t index) {
+                        const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
+                        return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
+                    }), nav.visible.end());
+            }
             if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
                 const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
                     state.actorGenderFilter - 1);
