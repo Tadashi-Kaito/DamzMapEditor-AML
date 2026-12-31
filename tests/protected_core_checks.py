@@ -149,6 +149,31 @@ def main() -> int:
         "sampRuntimeReady",
     ))
 
+    col_guard = extract_braced_block(source, "static bool PrepareSafeCollisionFile(")
+    require_order(col_guard, "SA-MP COL overflow guard", (
+        "IsSupportedColMagic(header)",
+        "sizeField < 24u",
+        "payloadSize > sourceSize - static_cast<uint64_t>(payloadOffset)",
+        "payloadSize > kMaxSafeColDataSize",
+        "input.seekg(",
+        "output.write(header",
+        "::rename(tempPath.c_str(), safePath.c_str())",
+    ))
+    require_tokens(source, "SA-MP COL guard constants and diagnostics", (
+        "kMaxSafeColDataSize = 0x8000",
+        "AllSAMPCOLs_safe.col",
+        "skippedOversize",
+        "will register without custom collision",
+    ))
+
+    runtime_prepare = extract_braced_block(source, "static bool PrepareSampRuntimeDat()")
+    require_order(runtime_prepare, "SA-MP DAT collision safety", (
+        "PrepareSafeCollisionFile(",
+        "if (g_sampCollisionReady)",
+        'out << "COLFILE 0 "',
+        'out << "EXIT\\n";',
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
