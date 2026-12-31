@@ -138,16 +138,29 @@ def main() -> int:
     runtime_loader = extract_braced_block(source, "static void HookedFileLoaderLoadLevel(const char* datPath)")
     require_order(runtime_loader, "SA-MP runtime loader", (
         "IsRetailGtaDat(datPath)",
-        "original(g_sampRuntimeDatPath.c_str());",
+        "g_loadObjectTypes(g_sampIdeGamePath.c_str());",
+        "g_addImageToList(g_sampImgGamePath.c_str(), true);",
         "original(datPath);",
     ))
+    require_tokens(runtime_loader, "SA-MP runtime loader safety", (
+        "g_sampRegistrationAttempted.exchange",
+        "g_sampCollisionReady && g_loadCollisionFile",
+        "Never recursively call",
+    ))
     require_tokens(source, "SA-MP runtime registration", (
-        "IDE ",
-        "IMG ",
-        "COLFILE 0 ",
-        "_ZN11CFileLoader9LoadLevelEPKc",
+        "PrepareSafeCollisionFile",
+        "kMaxSafeColDataSize = 0x8000",
+        '"DMSAMP.IDE"',
+        '"DMSAMP.IMG"',
+        '"DMSAMP.COL"',
+        "_ZN11CFileLoader15LoadObjectTypesEPKc",
+        "_ZN11CFileLoader17LoadCollisionFileEPKch",
+        "_ZN10CStreaming14AddImageToListEPKcb",
+        "g_sampRuntimeRegistered",
         "sampRuntimeReady",
     ))
+    if "original(g_sampRuntimeDatPath.c_str())" in source:
+        raise AssertionError("SA-MP runtime loader must not recursively load a generated DAT")
 
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (

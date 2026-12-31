@@ -193,6 +193,9 @@ using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
 using ObjectCoverCheckFn    = bool (*)(void*);
+using LoadObjectTypesFn      = void (*)(const char*);
+using LoadCollisionFileFn    = void (*)(const char*, uint8_t);
+using AddImageToListFn       = int (*)(const char*, bool);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -213,8 +216,17 @@ static void* g_origGameProcess = nullptr;
 static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
 static void* g_origFileLoaderLoadLevel = nullptr;
-static std::string g_sampRuntimeDatPath;
-static bool g_sampRuntimeDatInjected = false;
+static std::string g_sampIdeGamePath;
+static std::string g_sampImgGamePath;
+static std::string g_sampColGamePath;
+static bool g_sampAssetsReady = false;
+static bool g_sampCollisionReady = false;
+static size_t g_sampColSkippedRecords = 0;
+static std::atomic<bool> g_sampRegistrationAttempted{false};
+static std::atomic<bool> g_sampRuntimeRegistered{false};
+static LoadObjectTypesFn g_loadObjectTypes = nullptr;
+static LoadCollisionFileFn g_loadCollisionFile = nullptr;
+static AddImageToListFn g_addImageToList = nullptr;
 
 // Resolved GTA SA symbols
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
@@ -743,56 +755,312 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-static bool PrepareSampRuntimeDat() {
+static constexpr uint32_t kMaxSafeColDataSize = 0x8000; // CFileLoader::LoadCollisionFile uses a fixed 32 KiB buffer.
+
+static uint32_t ReadU32LE(const unsigned char* value) {
+    return static_cast<uint32_t>(value[0]) |
+           (static_cast<uint32_t>(value[1]) << 8) |
+           (static_cast<uint32_t>(value[2]) << 16) |
+           (static_cast<uint32_t>(value[3]) << 24);
+}
+
+static bool IsSupportedColMagic(const char* value) {
+    return std::memcmp(value, "COLL", 4) == 0 ||
+           std::memcmp(value, "COL2", 4) == 0 ||
+           std::memcmp(value, "COL3", 4) == 0 ||
+           std::memcmp(value, "COL4", 4) == 0;
+}
+
+// The game's collision loader reads each COL payload into a fixed 0x8000-byte
+// buffer without clamping the record size. Reject malformed archives and omit
+// only records whose payload would overflow that buffer. DFF/TXD streaming is
+// independent, so oversized collision records can be skipped safely.
+static bool PrepareSafeCollisionFile(const std::string& sourcePath,
+                                     const std::string& safePath,
+                                     size_t* outSkippedRecords) {
+    if (outSkippedRecords) *outSkippedRecords = 0;
+
+    struct stat sourceStat {};
+    if (::stat(sourcePath.c_str(), &sourceStat) != 0 ||
+        !S_ISREG(sourceStat.st_mode) || sourceStat.st_size < 0) {
+        WriteLog("SAMP_COL guard source missing or not regular: %s", sourcePath.c_str());
+        return false;
+    }
+
+    std::ifstream input(sourcePath, std::ios::in | std::ios::binary);
+    if (!input.is_open()) {
+        WriteLog("SAMP_COL guard cannot open source: %s", sourcePath.c_str());
+        return false;
+    }
+
+    const std::string tempPath = safePath + ".tmp";
+    std::ofstream output(tempPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!output.is_open()) {
+        WriteLog("SAMP_COL guard cannot create output: %s", tempPath.c_str());
+        return false;
+    }
+
+    const uint64_t sourceSize = static_cast<uint64_t>(sourceStat.st_size);
+    uint64_t scannedRecords = 0;
+    uint64_t keptRecords = 0;
+    uint64_t skippedRecords = 0;
+    uint32_t maxPayloadSize = 0;
+    bool valid = true;
+    std::array<char, 4096> transferBuffer{};
+
+    for (;;) {
+        char header[32]{};
+        input.read(header, sizeof(header));
+        const std::streamsize headerBytes = input.gcount();
+        if (headerBytes == 0 && input.eof()) break;
+        if (headerBytes != static_cast<std::streamsize>(sizeof(header))) {
+            WriteLog("SAMP_COL guard rejected truncated header at record=%llu.",
+                     static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        if (!IsSupportedColMagic(header)) {
+            WriteLog("SAMP_COL guard rejected unsupported COL magic at record=%llu.",
+                     static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        const uint32_t sizeField = ReadU32LE(
+            reinterpret_cast<const unsigned char*>(header + 4));
+        if (sizeField < 24u) {
+            WriteLog("SAMP_COL guard rejected invalid record size=%u at record=%llu.",
+                     sizeField, static_cast<unsigned long long>(scannedRecords));
+            valid = false;
+            break;
+        }
+
+        const uint64_t payloadSize = static_cast<uint64_t>(sizeField) - 24u;
+        const std::streamoff payloadOffset = input.tellg();
+        if (payloadOffset < 0 ||
+            static_cast<uint64_t>(payloadOffset) > sourceSize ||
+            payloadSize > sourceSize - static_cast<uint64_t>(payloadOffset)) {
+            WriteLog("SAMP_COL guard rejected out-of-file record extent at record=%llu size=%u.",
+                     static_cast<unsigned long long>(scannedRecords), sizeField);
+            valid = false;
+            break;
+        }
+
+        ++scannedRecords;
+        maxPayloadSize = std::max(maxPayloadSize, static_cast<uint32_t>(
+            std::min<uint64_t>(payloadSize, std::numeric_limits<uint32_t>::max())));
+
+        if (payloadSize > kMaxSafeColDataSize) {
+            input.seekg(static_cast<std::streamoff>(payloadSize), std::ios::cur);
+            if (!input.good()) {
+                WriteLog("SAMP_COL guard failed while skipping oversized record=%llu.",
+                         static_cast<unsigned long long>(scannedRecords - 1));
+                valid = false;
+                break;
+            }
+            ++skippedRecords;
+            continue;
+        }
+
+        output.write(header, sizeof(header));
+        uint64_t remaining = payloadSize;
+        while (remaining > 0) {
+            const size_t chunkSize = static_cast<size_t>(
+                std::min<uint64_t>(remaining, transferBuffer.size()));
+            input.read(transferBuffer.data(), static_cast<std::streamsize>(chunkSize));
+            if (input.gcount() != static_cast<std::streamsize>(chunkSize)) {
+                WriteLog("SAMP_COL guard rejected truncated payload at record=%llu.",
+                         static_cast<unsigned long long>(scannedRecords - 1));
+                valid = false;
+                break;
+            }
+            output.write(transferBuffer.data(), static_cast<std::streamsize>(chunkSize));
+            if (!output.good()) {
+                valid = false;
+                break;
+            }
+            remaining -= chunkSize;
+        }
+        if (!valid) break;
+        ++keptRecords;
+    }
+
+    output.flush();
+    if (!output.good()) valid = false;
+    output.close();
+    input.close();
+
+    if (!valid || scannedRecords == 0 || keptRecords == 0) {
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_COL guard disabled collision archive (valid=%d scanned=%llu kept=%llu skipped=%llu).",
+                 valid ? 1 : 0,
+                 static_cast<unsigned long long>(scannedRecords),
+                 static_cast<unsigned long long>(keptRecords),
+                 static_cast<unsigned long long>(skippedRecords));
+        return false;
+    }
+
+    struct stat safeStat {};
+    if (::stat(tempPath.c_str(), &safeStat) != 0 || safeStat.st_size <= 0 ||
+        ::rename(tempPath.c_str(), safePath.c_str()) != 0) {
+        const int renameError = errno;
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_COL guard could not publish safe archive (errno=%d).", renameError);
+        return false;
+    }
+
+    if (outSkippedRecords) *outSkippedRecords = static_cast<size_t>(skippedRecords);
+    WriteLog("SAMP_COL guard ready (scanned=%llu kept=%llu skippedOversize=%llu maxPayload=%u limit=%u bytes=%lld path=%s).",
+             static_cast<unsigned long long>(scannedRecords),
+             static_cast<unsigned long long>(keptRecords),
+             static_cast<unsigned long long>(skippedRecords),
+             maxPayloadSize, kMaxSafeColDataSize,
+             static_cast<long long>(safeStat.st_size), safePath.c_str());
+    return true;
+}
+
+static std::string ParentDirectory(std::string path) {
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return {};
+    if (slash == 0) return "/";
+    return path.substr(0, slash);
+}
+
+// The game-side loader stores archive names in fixed-size fields. Use short
+// aliases under the Android_unprotected files root, not absolute POSIX paths.
+static bool EnsureGameRootAlias(const std::string& sourcePath,
+                                const std::string& gameFilesRoot,
+                                const char* aliasName) {
+    if (!aliasName || !*aliasName || gameFilesRoot.empty()) return false;
+
+    struct stat sourceStat {};
+    if (::stat(sourcePath.c_str(), &sourceStat) != 0 ||
+        !S_ISREG(sourceStat.st_mode) || sourceStat.st_size <= 0) {
+        WriteLog("SAMP_STAGE alias source missing/invalid: %s", sourcePath.c_str());
+        return false;
+    }
+
+    const std::string aliasPath = gameFilesRoot + "/" + aliasName;
+    struct stat aliasStat {};
+    if (::stat(aliasPath.c_str(), &aliasStat) == 0 &&
+        aliasStat.st_dev == sourceStat.st_dev &&
+        aliasStat.st_ino == sourceStat.st_ino) return true;
+
+    if (::unlink(aliasPath.c_str()) != 0 && errno != ENOENT) {
+        WriteLog("SAMP_STAGE cannot replace alias %s (errno=%d).", aliasPath.c_str(), errno);
+        return false;
+    }
+
+    auto aliasMatches = [&]() {
+        struct stat current {};
+        return ::stat(aliasPath.c_str(), &current) == 0 &&
+               S_ISREG(current.st_mode) && current.st_size == sourceStat.st_size;
+    };
+
+    if (::symlink(sourcePath.c_str(), aliasPath.c_str()) == 0) {
+        if (aliasMatches()) {
+            WriteLog("SAMP_STAGE short alias ready (%s, symlink).", aliasName);
+            return true;
+        }
+        ::unlink(aliasPath.c_str());
+    }
+    if (::link(sourcePath.c_str(), aliasPath.c_str()) == 0) {
+        if (aliasMatches()) {
+            WriteLog("SAMP_STAGE short alias ready (%s, hardlink).", aliasName);
+            return true;
+        }
+        ::unlink(aliasPath.c_str());
+    }
+
+    const std::string tempPath = aliasPath + ".tmp";
+    ::unlink(tempPath.c_str());
+    std::ifstream input(sourcePath, std::ios::in | std::ios::binary);
+    std::ofstream output(tempPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!input.is_open() || !output.is_open()) {
+        output.close();
+        input.close();
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_STAGE cannot create short alias %s.", aliasName);
+        return false;
+    }
+
+    std::array<char, 64 * 1024> buffer{};
+    while (input) {
+        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = input.gcount();
+        if (count > 0) {
+            output.write(buffer.data(), count);
+            if (!output.good()) break;
+        }
+    }
+    const bool copied = input.eof() && !input.bad() && output.good();
+    output.flush();
+    const bool flushed = output.good();
+    output.close();
+    input.close();
+
+    struct stat tempStat {};
+    if (!copied || !flushed ||
+        ::stat(tempPath.c_str(), &tempStat) != 0 ||
+        tempStat.st_size != sourceStat.st_size ||
+        ::rename(tempPath.c_str(), aliasPath.c_str()) != 0 ||
+        !aliasMatches()) {
+        const int copyError = errno;
+        ::unlink(tempPath.c_str());
+        ::unlink(aliasPath.c_str());
+        WriteLog("SAMP_STAGE short alias copy failed (%s, errno=%d).",
+                 aliasName, copyError);
+        return false;
+    }
+
+    WriteLog("SAMP_STAGE short alias ready (%s, copied).", aliasName);
+    return true;
+}
+
+static bool PrepareSampRuntimeAssets() {
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
     const std::string imgPath = sampRoot + "/SAMP.IMG";
-    const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
-    const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
-    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
+    const std::string sourceColPath = sampRoot + "/collision/AllSAMPCOLs.col";
+    const std::string safeColPath = sampRoot + "/collision/AllSAMPCOLs_safe.col";
 
-    if (!IsNonEmptyRegularFile(idePath) ||
-        !IsNonEmptyRegularFile(imgPath) ||
-        !IsNonEmptyRegularFile(colPath)) {
-        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d. Runtime registration disabled.",
+    if (!IsNonEmptyRegularFile(idePath) || !IsNonEmptyRegularFile(imgPath)) {
+        WriteLog("SAMP_STAGE core assets incomplete; IDE=%d IMG=%d. Runtime registration disabled.",
                  IsNonEmptyRegularFile(idePath) ? 1 : 0,
-                 IsNonEmptyRegularFile(imgPath) ? 1 : 0,
-                 IsNonEmptyRegularFile(colPath) ? 1 : 0);
+                 IsNonEmptyRegularFile(imgPath) ? 1 : 0);
         return false;
     }
 
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
-    std::ofstream out(datPath, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
-        return false;
-    }
-    out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
-    out << "EXIT\n";
-    out.flush();
-    if (!out.good()) {
-        out.close();
-        WriteLog("SAMP_STAGE writing runtime DAT failed: %s", datPath.c_str());
-        return false;
-    }
-    out.close();
-
-    if (!IsNonEmptyRegularFile(datPath)) {
-        WriteLog("SAMP_STAGE runtime DAT was not created: %s", datPath.c_str());
+    const std::string modRoot = ParentDirectory(g_state.dataRoot);
+    const std::string gameFilesRoot = ParentDirectory(modRoot);
+    if (gameFilesRoot.empty() ||
+        !EnsureGameRootAlias(idePath, gameFilesRoot, "DMSAMP.IDE") ||
+        !EnsureGameRootAlias(imgPath, gameFilesRoot, "DMSAMP.IMG")) {
+        WriteLog("SAMP_STAGE short IDE/IMG aliases unavailable; runtime registration disabled.");
         return false;
     }
 
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
-    g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
+    g_sampColSkippedRecords = 0;
+    g_sampCollisionReady = IsNonEmptyRegularFile(sourceColPath) &&
+        PrepareSafeCollisionFile(sourceColPath, safeColPath, &g_sampColSkippedRecords);
+    if (g_sampCollisionReady &&
+        EnsureGameRootAlias(safeColPath, gameFilesRoot, "DMSAMP.COL")) {
+        g_sampColGamePath = "DMSAMP.COL";
+    } else {
+        g_sampCollisionReady = false;
+        g_sampColGamePath.clear();
+        WriteLog("SAMP_STAGE warning: no safe COL alias; models will register without custom collision.");
+    }
+
+    g_sampIdeGamePath = "DMSAMP.IDE";
+    g_sampImgGamePath = "DMSAMP.IMG";
+    g_sampAssetsReady = true;
+    WriteLog("SAMP_STAGE runtime assets ready; IDE=%s IMG=%s COL=%s skippedOversize=%zu.",
+             g_sampIdeGamePath.c_str(), g_sampImgGamePath.c_str(),
+             g_sampCollisionReady ? g_sampColGamePath.c_str() : "disabled",
+             g_sampColSkippedRecords);
     return true;
 }
 
@@ -813,18 +1081,37 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
     const auto original = reinterpret_cast<LoadLevelFn>(g_origFileLoaderLoadLevel);
     if (!original) return;
 
-    // Inject only once, immediately before the retail GTA.DAT. That file's first
-    // IPL directive performs CStreaming::Init; loading our DAT before it ensures
-    // the engine sees the extra model definitions and IMG in its first scan.
-    if (!g_sampRuntimeDatInjected &&
-        !g_sampRuntimeDatPath.empty() &&
-        IsRetailGtaDat(datPath)) {
-        g_sampRuntimeDatInjected = true;
-        WriteLog("SAMP_STAGE injecting custom IDE/IMG/COL before retail GTA.DAT.");
-        original(g_sampRuntimeDatPath.c_str());
-        WriteLog("SAMP_STAGE custom DAT LoadLevel returned.");
+    const bool registerSamp = g_sampAssetsReady &&
+        IsRetailGtaDat(datPath) &&
+        !g_sampRegistrationAttempted.exchange(true, std::memory_order_acq_rel);
+    if (registerSamp) {
+        if (!g_loadObjectTypes || !g_addImageToList) {
+            WriteLog("SAMP_STAGE loader symbols incomplete; IDE=%p COL=%p IMG=%p.",
+                     reinterpret_cast<void*>(g_loadObjectTypes),
+                     reinterpret_cast<void*>(g_loadCollisionFile),
+                     reinterpret_cast<void*>(g_addImageToList));
+        } else {
+            // Use GTA's dedicated registration APIs. Never recursively call
+            // CFileLoader::LoadLevel with a generated DAT: its nested parser pass
+            // can corrupt the game's loader state during startup.
+            WriteLog("SAMP_STAGE registering IDE, safe COL and IMG before retail GTA.DAT.");
+            g_loadObjectTypes(g_sampIdeGamePath.c_str());
+            if (g_sampCollisionReady && g_loadCollisionFile && !g_sampColGamePath.empty()) {
+                g_loadCollisionFile(g_sampColGamePath.c_str(), 0);
+            } else {
+                WriteLog("SAMP_STAGE custom collision skipped; IDE/IMG registration continues.");
+            }
+            const int imageIndex = g_addImageToList(g_sampImgGamePath.c_str(), true);
+            if (imageIndex >= 2) {
+                g_sampRuntimeRegistered.store(true, std::memory_order_release);
+                WriteLog("SAMP_STAGE registration complete; IMG index=%d.", imageIndex);
+            } else {
+                WriteLog("SAMP_STAGE IMG registration failed; AddImageToList returned %d.", imageIndex);
+            }
+        }
     }
 
+    // Always continue the original retail GTA.DAT exactly once and unchanged.
     original(datPath);
 }
 
@@ -1104,6 +1391,15 @@ static void FlushWorldCommands() {
                 }
             }
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
+            if (c.type == EntityType::Object && IsSampLocalCatalogObject(c.modelId) &&
+                !g_sampRuntimeRegistered.load(std::memory_order_acquire)) {
+                WriteLog("SPAWN_BLOCKED SA-MP model %d before runtime registration.", c.modelId);
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "Objek SA-MP belum terdaftar ke streaming game.";
+                continue;
+            }
             // Never call an entity constructor until the streaming table proves
             // the model is resident. The previous no-table fallback constructed
             // objects immediately after RequestModel and caused failed RW
@@ -1649,6 +1945,13 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (entry.type == EntityType::Object && entry.source == "samp_local" &&
+            !g_sampRuntimeRegistered.load(std::memory_order_acquire)) {
+            g_state.lastStatus = "Aset SA-MP belum selesai didaftarkan oleh loader game.";
+            WriteLog("SAMP_STAGE preview deferred: runtime registration is not complete (id=%d name=%s).",
+                     entry.modelId, entry.name.c_str());
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
@@ -2357,11 +2660,11 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
-    const bool sampRuntimeReady = PrepareSampRuntimeDat();
+    const bool sampRuntimeReady = PrepareSampRuntimeAssets();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Catalog choices and runtime model registration are separate: the DAT hook
-    // below registers IDE, IMG and COL before the game's first streaming scan.
+    // Catalog choices and runtime model registration are separate. The startup
+    // hook registers IDE, optional safe COL, and IMG before retail GTA.DAT.
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
     BuildLodObjectModelIndex();
@@ -2386,24 +2689,37 @@ ON_MOD_LOAD() {
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
         if (sampRuntimeReady) {
+            g_loadObjectTypes = reinterpret_cast<LoadObjectTypesFn>(
+                aml->GetSym(gameLib, "_ZN11CFileLoader15LoadObjectTypesEPKc"));
+            g_loadCollisionFile = reinterpret_cast<LoadCollisionFileFn>(
+                aml->GetSym(gameLib, "_ZN11CFileLoader17LoadCollisionFileEPKch"));
+            g_addImageToList = reinterpret_cast<AddImageToListFn>(
+                aml->GetSym(gameLib, "_ZN10CStreaming14AddImageToListEPKcb"));
             const uintptr_t loadLevelAddr =
                 aml->GetSym(gameLib, "_ZN11CFileLoader9LoadLevelEPKc");
-            if (loadLevelAddr) {
+            if (loadLevelAddr && g_loadObjectTypes && g_addImageToList) {
                 aml->Hook(reinterpret_cast<void*>(loadLevelAddr),
                           reinterpret_cast<void*>(&HookedFileLoaderLoadLevel),
                           &g_origFileLoaderLoadLevel);
                 if (g_origFileLoaderLoadLevel) {
-                    WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
-                             g_origFileLoaderLoadLevel);
+                    WriteLog("SAMP_STAGE loader hook ready (LoadLevel=%p IDE=%p COL=%p IMG=%p).",
+                             g_origFileLoaderLoadLevel,
+                             reinterpret_cast<void*>(g_loadObjectTypes),
+                             reinterpret_cast<void*>(g_loadCollisionFile),
+                             reinterpret_cast<void*>(g_addImageToList));
                 } else {
-                    WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
-                    g_sampRuntimeDatPath.clear();
-                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
+                    WriteLog("WARN: SA-MP loader hook failed; original LoadLevel pointer is null.");
+                    g_sampAssetsReady = false;
+                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang.";
                 }
             } else {
-                WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
-                g_sampRuntimeDatPath.clear();
-                g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
+                WriteLog("WARN: SA-MP loader symbols incomplete (LoadLevel=%p IDE=%p COL=%p IMG=%p).",
+                         reinterpret_cast<const void*>(loadLevelAddr),
+                         reinterpret_cast<void*>(g_loadObjectTypes),
+                         reinterpret_cast<void*>(g_loadCollisionFile),
+                         reinterpret_cast<void*>(g_addImageToList));
+                g_sampAssetsReady = false;
+                g_state.lastStatus = "Symbol loader SA-MP tidak lengkap pada libGTASA.";
             }
         }
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
