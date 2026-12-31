@@ -1177,6 +1177,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
+            ImGui::TextDisabled("Pengaturan ukuran berlaku untuk objek GTA dan SA-MP.");
             ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
             ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
             TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
