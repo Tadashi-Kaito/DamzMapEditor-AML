@@ -21,16 +21,17 @@ Data perangkat utama: `/storage/emulated/0/Android_unprotected/data/com.rockstar
 - `SA-MP/textures/` — aset tekstur SA-MP (.txd).
 - `SA-MP/collision/` — aset collision SA-MP (.col).
 
-Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Salin seluruh aset SA-MP ke folder yang sesuai di dalam `MapEditor/SA-MP/`. Folder `MapEditor` tidak digunakan untuk menyimpan katalog atau ikon bawaan; katalog standar sudah ditanam ke dalam plugin. Catatan: pembuatan folder belum berarti semua DFF/TXD/COL sudah dapat dimuat langsung. Loader aset custom SA-MP masih belum terintegrasi.
+Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Untuk mengaktifkan objek SA-MP, salin `catalog.csv`, `SAMP.ide`, `SAMPObjects.img`, dan `collision/AllSAMPCOLs.col` dari paket ke folder `MapEditor/SA-MP/`. Berkas sumber `models/*.dff` dan `textures/*.txd` boleh ikut disimpan untuk arsip, tetapi runtime membaca pasangan DFF/TXD dari IMG agar GTA dapat menemukannya melalui streaming.
 
 Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjalankan tes host penyimpanan sebelum build arm64-v8a.
 
 ## Katalog aset objek SA-MP
 
 - MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
-- Paket aset pendamping memakai `SA-MP/SAMP.ide`, `SA-MP/models/*.dff`, `SA-MP/textures/*.txd`, dan `SA-MP/collision/AllSAMPCOLs.col`.
-- Penting: pembacaan katalog hanya menambahkan pilihan ke UI. DAMZ MapEditor belum mendaftarkan IDE, DFF, TXD, atau COL ke tabel model/texture/collision milik GTA. Model harus lebih dulu didaftarkan oleh loader aset game yang kompatibel dengan GTA SA Android 2.10 ARM64. Tanpa registrasi itu, permintaan streaming akan gagal dan MapEditor menampilkan status khusus; nama di katalog tidak dianggap sebagai model yang sudah siap.
-- Aset harus ditempatkan di folder yang sesuai dan ID harus berhasil terdaftar sebelum spawn. Tes host dapat memeriksa katalog, tetapi hanya pengujian pada perangkat/game yang dapat mengonfirmasi hasil render dan collision.
+- Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMPObjects.img`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. IMG berisi 1.104 DFF dan 152 TXD paket.
+- MapEditor membuat `SA-MP/DAMZ_SAMP.DAT` saat ketiga aset runtime tersedia, lalu memanggil loader DAT standar sebelum retail `GTA.DAT`. Ini mendaftarkan IDE ke model-info table, IMG sebelum pemindaian awal streaming, dan COL melalui collision loader bawaan.
+- Objek SA-MP yang telah didaftarkan memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`. Jika hook atau aset runtime tidak tersedia, plugin mencatat alasan dan tidak menganggap katalog saja sebagai model yang siap.
+- Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
 ## Loader aset SA-MP Android 2.10 ARM64
 
@@ -62,4 +63,4 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Object stock: memakai hook streaming dan `CObject::Create`.
 - Vehicle stock: memakai `CCarCtrl::CreateCarForScript`.
 - Actor/Ped stock: kini memakai `CPopulation::AddPed` dengan `ePedType` dari `PEDS.IDE`; ketersediaan simbol dan perilaku spawn harus diverifikasi di GTA SA Android 2.10 arm64.
-- SA-MP custom assets: folder `SA-MP/models`, `SA-MP/textures`, dan `SA-MP/collision` sudah dibuat otomatis, tetapi loader runtime DFF/TXD/COL belum tersedia. File custom belum bisa dijanjikan dapat di-spawn sampai registrasi model, TXD, collision, dan lifetime streaming diimplementasikan dan diuji.
+- SA-MP custom assets: runtime loader mendaftarkan IDE, IMG, dan COL sebelum pemindaian awal streaming GTA melalui DAT tambahan. DFF/TXD dikemas dalam `SAMPObjects.img`; collision dibaca dari `AllSAMPCOLs.col`. Render dan collision tetap memerlukan verifikasi perangkat.
