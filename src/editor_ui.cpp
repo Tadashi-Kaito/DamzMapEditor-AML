@@ -948,8 +948,12 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     ImGui::TextDisabled("Model pertama: [%d] %s",
                         firstEntry.modelId, firstEntry.name.c_str());
 
-    ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);
-    if (TouchButton(openLabel, ImVec2(-1.0f, 48.0f * s)) && cb.onSpawnEntity) {
+    const bool sampRuntimeSpawnSupported = state.catalogTypeFilter != 4;
+    if (!sampRuntimeSpawnSupported) {
+        ImGui::TextColored(kMuted, "Preview SA-MP dinonaktifkan sementara: registrasi model runtime belum aktif.");
+    }
+    ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity || !sampRuntimeSpawnSupported);
+    if (TouchButton(openLabel, ImVec2(-1.0f, 48.0f * s)) && cb.onSpawnEntity && sampRuntimeSpawnSupported) {
         cb.onSpawnEntity(firstEntry);
         state.selectedCatalogIndex = -1;
     }
