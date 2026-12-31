@@ -744,56 +744,12 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
 }
 
 static bool PrepareSampRuntimeDat() {
-    const std::string sampRoot = g_state.dataRoot + "/SA-MP";
-    const std::string idePath = sampRoot + "/SAMP.ide";
-    const std::string imgPath = sampRoot + "/SAMP.IMG";
-    const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
-    const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
-    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
-
-    if (!IsNonEmptyRegularFile(idePath) ||
-        !IsNonEmptyRegularFile(imgPath) ||
-        !IsNonEmptyRegularFile(colPath)) {
-        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d. Runtime registration disabled.",
-                 IsNonEmptyRegularFile(idePath) ? 1 : 0,
-                 IsNonEmptyRegularFile(imgPath) ? 1 : 0,
-                 IsNonEmptyRegularFile(colPath) ? 1 : 0);
-        return false;
-    }
-
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
-    std::ofstream out(datPath, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
-        return false;
-    }
-    out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
-    out << "EXIT\n";
-    out.flush();
-    if (!out.good()) {
-        out.close();
-        WriteLog("SAMP_STAGE writing runtime DAT failed: %s", datPath.c_str());
-        return false;
-    }
-    out.close();
-
-    if (!IsNonEmptyRegularFile(datPath)) {
-        WriteLog("SAMP_STAGE runtime DAT was not created: %s", datPath.c_str());
-        return false;
-    }
-
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
-    g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
-    return true;
+    // Fail closed: runtime SA-MP IDE/IMG/COL registration through
+    // CFileLoader::LoadLevel has not been validated on GTA SA Android 2.10.
+    // Do not inject a custom DAT during world loading; malformed or incompatible
+    // entries can crash the game before the player reaches the world.
+    WriteLog("SAMP_STAGE runtime registration temporarily disabled for load safety; catalog-only mode.");
+    return false;
 }
 
 static bool IsRetailGtaDat(const char* path) {
