@@ -254,6 +254,7 @@ static void* g_origFileLoaderLoadLevel = nullptr;
 static std::string g_sampRuntimeDatPath;
 static std::string g_sampRuntimePostDatPath;
 static bool g_sampRuntimeDatInjected = false;
+static bool g_sampRuntimePostDatInjected = false;
 
 // Resolved GTA SA symbols
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
@@ -886,24 +887,14 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
 
     if (!g_sampRuntimeDatInjected &&
         !g_sampRuntimeDatPath.empty() &&
-        !g_sampRuntimePostDatPath.empty() &&
         IsRetailGtaDat(datPath)) {
         g_sampRuntimeDatInjected = true;
 
-        // Register only the IMG before GTA.DAT so its first streaming scan
-        // sees the SA-MP archive, matching the previously working load order.
+        // Register only the SA-MP IMG before the retail DAT's initial streaming
+        // scan. IDE/COL are deferred until the player exists, after startup.
         WriteLog("SAMP_STAGE registering SA-MP IMG before retail GTA.DAT.");
         original(g_sampRuntimeDatPath.c_str());
         WriteLog("SAMP_STAGE IMG registration returned; loading retail GTA.DAT.");
-
-        original(datPath);
-        WriteLog("SAMP_STAGE retail GTA.DAT returned; registering SA-MP IDE/COL.");
-
-        // IDE and COL are loaded after the retail DAT to avoid doing collision
-        // and model-definition work during the initial retail streaming setup.
-        original(g_sampRuntimePostDatPath.c_str());
-        WriteLog("SAMP_STAGE IDE/COL registration complete after retail GTA.DAT.");
-        return;
     }
 
     original(datPath);
@@ -2427,6 +2418,21 @@ static void HookedGameProcess() {
     const bool hasPlayer = g_findPlayerPed && (g_findPlayerPed(-1) != nullptr);
     g_hasPlayer.store(hasPlayer, std::memory_order_relaxed);
 
+    // Loading IDE/COL while GTA is still building its initial world can force
+    // an unsafe restart/cleanup path. Wait until the real player is available.
+    if (hasPlayer &&
+        g_sampRuntimeDatInjected &&
+        !g_sampRuntimePostDatInjected &&
+        !g_sampRuntimePostDatPath.empty() &&
+        g_origFileLoaderLoadLevel) {
+        g_sampRuntimePostDatInjected = true;
+        using LoadLevelFn = void (*)(const char*);
+        WriteLog("SAMP_STAGE player ready; registering SA-MP IDE/COL after startup.");
+        reinterpret_cast<LoadLevelFn>(g_origFileLoaderLoadLevel)(
+            g_sampRuntimePostDatPath.c_str());
+        WriteLog("SAMP_STAGE deferred IDE/COL registration complete.");
+    }
+
     if (hasPlayer && g_findPlayerCoors) {
         const Vec3 p = g_findPlayerCoors(-1);
         g_playerX.store(p.x, std::memory_order_relaxed);
@@ -2776,11 +2782,13 @@ ON_MOD_LOAD() {
                 } else {
                     WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
                     g_sampRuntimeDatPath.clear();
+                    g_sampRuntimePostDatPath.clear();
                     g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
                 }
             } else {
                 WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
                 g_sampRuntimeDatPath.clear();
+                g_sampRuntimePostDatPath.clear();
                 g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
             }
         }
