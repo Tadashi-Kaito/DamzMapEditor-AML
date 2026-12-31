@@ -135,16 +135,27 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
                 entry.pedType = static_cast<int32_t>(pedType);
         }
 
-        const auto existing = std::find_if(entries_.begin(), entries_.end(),
-            [&](const CatalogEntry& current) {
-                return current.type == entry.type &&
-                       current.modelId == entry.modelId &&
-                       current.source == entry.source;
-            });
-        if (existing != entries_.end()) {
-            *existing = std::move(entry);
-        } else {
+        if (entry.source == "samp_local" && entry.type == EntityType::Object) {
+            // SA-MP uses reserved/overridden model-ID ranges. When its IDE-backed
+            // catalog is present, replace any stock catalog row with the same ID
+            // instead of presenting two choices that would spawn the same model ID.
+            entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                [&](const CatalogEntry& current) {
+                    return current.type == entry.type && current.modelId == entry.modelId;
+                }), entries_.end());
             entries_.push_back(std::move(entry));
+        } else {
+            const auto existing = std::find_if(entries_.begin(), entries_.end(),
+                [&](const CatalogEntry& current) {
+                    return current.type == entry.type &&
+                           current.modelId == entry.modelId &&
+                           current.source == entry.source;
+                });
+            if (existing != entries_.end()) {
+                *existing = std::move(entry);
+            } else {
+                entries_.push_back(std::move(entry));
+            }
         }
         ++added;
     }

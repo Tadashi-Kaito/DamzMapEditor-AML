@@ -192,6 +192,32 @@ int main() {
     Check(!categorySearch.empty(),
           "category filter returns only entries from the selected group");
 
+    // A supplied SA-MP catalog row must override the stock row for the same
+    // model ID, otherwise the picker would show duplicate choices for one ID.
+    EntityCatalog overrideCatalog;
+    overrideCatalog.LoadBuiltInDefaults();
+    Check(overrideCatalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
+          "load stock catalog for SA-MP override test");
+    const auto firstObject = std::find_if(overrideCatalog.All().begin(),
+                                          overrideCatalog.All().end(),
+        [](const CatalogEntry& entry) { return entry.type == EntityType::Object; });
+    Check(firstObject != overrideCatalog.All().end(), "stock object exists for override test");
+    const int32_t overrideId = firstObject->modelId;
+    const std::string overrideCsv = "object," + std::to_string(overrideId) +
+        ",SA-MP Override,SA-MP / Imported,samp_local,land,SAMPOverride,";
+    Check(overrideCatalog.LoadCatalogText(overrideCsv),
+          "load SA-MP object row over stock model ID");
+    size_t overrideMatches = 0;
+    bool overrideSourceFound = false;
+    for (const CatalogEntry& entry : overrideCatalog.All()) {
+        if (entry.type == EntityType::Object && entry.modelId == overrideId) {
+            ++overrideMatches;
+            overrideSourceFound = entry.source == "samp_local";
+        }
+    }
+    Check(overrideMatches == 1 && overrideSourceFound,
+          "SA-MP row replaces the stock catalog row for the same model ID");
+
     std::cout << "catalog_tests: PASS\n";
     return 0;
 }
