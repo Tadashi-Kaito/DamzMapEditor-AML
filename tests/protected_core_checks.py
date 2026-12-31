@@ -191,8 +191,16 @@ def main() -> int:
         'DrawSegTab("Obj", !sampOnly',
         'filterGap * 4.0f) / 5.0f',
         'cache.sampOnly != sampOnly',
-        'catalog.All()[index].source != "samp_local"',
+        '!IsSampCatalogObjectEntry(catalog.All()[index])',
+        'bool numericModelIdQuery = sampOnly',
+        'if (numericModelIdQuery) searchCategory = "";',
         'if (sampOnly) kindLabel = "SA-MP";',
+    ))
+    samp_filter = extract_braced_block(ui_source, "static bool IsSampCatalogObjectEntry(")
+    require_tokens(samp_filter, "SA-MP catalog source allowlist", (
+        'entry.source == "samp_local"',
+        'entry.source == "sa_stock"',
+        'entry.source == "gta_sa_ide_objs"',
     ))
     if "ImGui::BeginDisabled(sampOnly)" in catalog_ui:
         raise AssertionError("SA-MP mode still disables ordinary catalog tabs")
