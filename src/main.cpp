@@ -2360,11 +2360,11 @@ ON_MOD_LOAD() {
     const bool sampRuntimeReady = PrepareSampRuntimeDat();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    BuildLodObjectModelIndex();
     // Catalog choices and runtime model registration are separate: the DAT hook
     // below registers IDE, IMG and COL before the game's first streaming scan.
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
+    BuildLodObjectModelIndex();
     SetupCallbacks();
     RefreshSlotList();
 
