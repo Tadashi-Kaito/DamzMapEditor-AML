@@ -1140,7 +1140,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
     const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
-    const float panelBaseHeight = state.transformControlsVisible ? 560.0f : 250.0f;
+    const float panelBaseHeight = state.transformControlsVisible ? 560.0f :
+        (ent->source == "samp_local" ? 320.0f : 250.0f);
     const float h = std::min(panelBaseHeight * s, displayH - 18.0f);
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
@@ -1231,8 +1232,26 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 ImGui::TextWrapped("%s", candidate->name.c_str());
                 ImGui::TextDisabled("Model ID: %d  |  %d / %zu",
                                     candidate->modelId, current + 1, visible.size());
+                if (candidate->source == "samp_local") {
+                    ImGui::TextDisabled("SA-MP virtual | Base GTA: %d",
+                                        candidate->baseModelId);
+                    ImGui::TextDisabled("DFF: %s | TXD: %s",
+                                        candidate->dffFile.c_str(),
+                                        candidate->txdFile.c_str());
+                    if (candidate->dffFile == "tde.dff" ||
+                        candidate->txdFile == "tde.txd") {
+                        ImGui::TextWrapped(
+                            "Catatan: aset ini adalah sprite HUD/TextDraw, "
+                            "bukan contoh properti 3D biasa.");
+                    }
+                }
             } else {
                 ImGui::TextDisabled("Tidak ada model yang cocok dengan kategori ini.");
+            }
+
+            if (!state.lastStatus.empty()) {
+                ImGui::Separator();
+                ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
             }
 
             const float gap = ImGui::GetStyle().ItemSpacing.x;
