@@ -879,6 +879,112 @@ static bool PrepareSafeCollisionFile(const std::string& sourcePath,
     return true;
 }
 
+static std::string ParentDirectory(std::string path) {
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return {};
+    if (slash == 0) return "/";
+    return path.substr(0, slash);
+}
+
+// DAT directives are parsed by GTA's native loader, whose IMG archive-name
+// storage is fixed-size. Never put Android absolute paths into IDE/IMG/COLFILE
+// entries. Expose the prepared files under short names in the game's files root.
+static bool EnsureGameRootAlias(const std::string& sourcePath,
+                                const std::string& gameFilesRoot,
+                                const char* aliasName) {
+    if (!aliasName || !*aliasName || gameFilesRoot.empty()) return false;
+
+    struct stat sourceStat {};
+    if (::stat(sourcePath.c_str(), &sourceStat) != 0 ||
+        !S_ISREG(sourceStat.st_mode) || sourceStat.st_size <= 0) {
+        WriteLog("SAMP_STAGE alias source missing/invalid: %s", sourcePath.c_str());
+        return false;
+    }
+
+    const std::string aliasPath = gameFilesRoot + "/" + aliasName;
+    struct stat aliasStat {};
+    if (::stat(aliasPath.c_str(), &aliasStat) == 0 &&
+        aliasStat.st_dev == sourceStat.st_dev &&
+        aliasStat.st_ino == sourceStat.st_ino) {
+        return true;
+    }
+
+    if (::unlink(aliasPath.c_str()) != 0 && errno != ENOENT) {
+        WriteLog("SAMP_STAGE cannot replace alias %s (errno=%d).", aliasPath.c_str(), errno);
+        return false;
+    }
+
+    auto aliasMatches = [&]() {
+        struct stat current {};
+        return ::stat(aliasPath.c_str(), &current) == 0 &&
+               S_ISREG(current.st_mode) &&
+               current.st_size == sourceStat.st_size;
+    };
+
+    if (::symlink(sourcePath.c_str(), aliasPath.c_str()) == 0) {
+        if (aliasMatches()) {
+            WriteLog("SAMP_STAGE short alias ready (%s, symlink).", aliasName);
+            return true;
+        }
+        ::unlink(aliasPath.c_str());
+    }
+
+    if (::link(sourcePath.c_str(), aliasPath.c_str()) == 0) {
+        if (aliasMatches()) {
+            WriteLog("SAMP_STAGE short alias ready (%s, hardlink).", aliasName);
+            return true;
+        }
+        ::unlink(aliasPath.c_str());
+    }
+
+    // Some Android/FUSE storage layers disallow both symlinks and hard links.
+    // Use a bounded-memory copy as a compatibility fallback.
+    const std::string tempPath = aliasPath + ".tmp";
+    ::unlink(tempPath.c_str());
+    std::ifstream input(sourcePath, std::ios::in | std::ios::binary);
+    std::ofstream output(tempPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!input.is_open() || !output.is_open()) {
+        output.close();
+        input.close();
+        ::unlink(tempPath.c_str());
+        WriteLog("SAMP_STAGE cannot create short alias %s.", aliasName);
+        return false;
+    }
+
+    std::array<char, 64 * 1024> buffer{};
+    while (input) {
+        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = input.gcount();
+        if (count > 0) {
+            output.write(buffer.data(), count);
+            if (!output.good()) break;
+        }
+    }
+    const bool copied = input.eof() && !input.bad() && output.good();
+    output.flush();
+    const bool flushed = output.good();
+    output.close();
+    input.close();
+
+    struct stat tempStat {};
+    if (!copied || !flushed ||
+        ::stat(tempPath.c_str(), &tempStat) != 0 ||
+        tempStat.st_size != sourceStat.st_size ||
+        ::rename(tempPath.c_str(), aliasPath.c_str()) != 0 ||
+        !aliasMatches()) {
+        const int copyError = errno;
+        ::unlink(tempPath.c_str());
+        ::unlink(aliasPath.c_str());
+        WriteLog("SAMP_STAGE short alias copy failed (%s, errno=%d).",
+                 aliasName, copyError);
+        return false;
+    }
+
+    WriteLog("SAMP_STAGE short alias ready (%s, copied).", aliasName);
+    return true;
+}
+
 static bool PrepareSampRuntimeDat() {
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
@@ -895,28 +1001,38 @@ static bool PrepareSampRuntimeDat() {
         return false;
     }
 
+    // g_state.dataRoot is <game-files>/DamzMods/MapEditor. The engine-facing
+    // DAT must reference short names in <game-files>, never long Android paths.
+    const std::string modRoot = ParentDirectory(g_state.dataRoot);
+    const std::string gameFilesRoot = ParentDirectory(modRoot);
+    if (gameFilesRoot.empty() ||
+        !EnsureGameRootAlias(idePath, gameFilesRoot, "DMSAMP.IDE") ||
+        !EnsureGameRootAlias(imgPath, gameFilesRoot, "DMSAMP.IMG")) {
+        WriteLog("SAMP_STAGE short IDE/IMG aliases unavailable; SA-MP runtime registration disabled.");
+        return false;
+    }
+
     g_sampColSkippedRecords = 0;
     g_sampCollisionReady = PrepareSafeCollisionFile(
         sourceColPath, safeColPath, &g_sampColSkippedRecords);
-    if (!g_sampCollisionReady) {
-        WriteLog("SAMP_STAGE warning: no safe COL archive; SA-MP models will register without custom collision.");
+    const bool safeColAliasReady = g_sampCollisionReady &&
+        EnsureGameRootAlias(safeColPath, gameFilesRoot, "DMSAMP.COL");
+    if (!safeColAliasReady) {
+        WriteLog("SAMP_STAGE warning: no safe COL alias; SA-MP models will register without custom collision.");
     }
 
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // manifest is loaded immediately before the retail GTA.DAT so the IDE and
-    // IMG are present when CStreaming::Init scans the model archives. A
-    // prevalidated COL file is optional: a bad collision record must not corrupt
-    // the engine's fixed collision scratch buffer during loading.
+    // CFileLoader::LoadLevel parses these short relative names into fixed-size
+    // streaming/archive fields. Keep each DAT asset token deliberately tiny.
     std::ofstream out(datPath, std::ios::out | std::ios::trunc);
     if (!out.is_open()) {
         WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
         return false;
     }
     out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    if (g_sampCollisionReady) {
-        out << "COLFILE 0 " << safeColPath << "\n";
+    out << "IDE DMSAMP.IDE\n";
+    out << "IMG DMSAMP.IMG\n";
+    if (safeColAliasReady) {
+        out << "COLFILE 0 DMSAMP.COL\n";
     }
     out << "EXIT\n";
     out.flush();
@@ -932,14 +1048,11 @@ static bool PrepareSampRuntimeDat() {
         return false;
     }
 
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
     g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s skippedOversize=%zu).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(),
-             g_sampCollisionReady ? safeColPath.c_str() : "disabled",
-             g_sampColSkippedRecords);
+    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=DMSAMP.IDE IMG=DMSAMP.IMG COL=%s skippedOversize=%zu aliasRoot=%s).",
+             g_sampRuntimeDatPath.c_str(),
+             safeColAliasReady ? "DMSAMP.COL" : "disabled",
+             g_sampColSkippedRecords, gameFilesRoot.c_str());
     return true;
 }
 static bool IsRetailGtaDat(const char* path) {
