@@ -36,6 +36,10 @@ static const char* EntityTag(const CatalogEntry& e) {
     return "OBJ";
 }
 
+static bool IsSampObjectEntry(const CatalogEntry& entry) {
+    return entry.type == EntityType::Object && entry.source == "samp_local";
+}
+
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
     for (MapEntity& e : state.entities) {
@@ -330,6 +334,43 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
     ImGui::PopID();
 }
 
+static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
+    ImGui::TextColored(kAccent, "WORLD EDITOR");
+    ImGui::TextWrapped("Pilih bangunan atau prop statis bawaan GTA yang sedang ditatap kamera. Objek mapping dan kendaraan tidak disentuh.");
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!state.worldRemovalReady || !cb.onWorldPickTarget);
+    if (TouchButton("PILIH OBJEK YANG DITATAP", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldPickTarget) cb.onWorldPickTarget();
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    if (state.worldTargetValid) {
+        ImGui::TextColored(kSuccess, "TARGET TERPILIH");
+        ImGui::Text("Model ID: %d", state.worldTargetModelId);
+        ImGui::TextDisabled("Posisi: %.2f, %.2f, %.2f",
+            state.worldTargetPos.x, state.worldTargetPos.y, state.worldTargetPos.z);
+    } else {
+        ImGui::TextDisabled("Belum ada target. Arahkan kamera ke bangunan map, lalu tekan Pilih.");
+    }
+    const float alpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
+    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), alpha));
+    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+    ImGui::BeginDisabled(!state.worldTargetValid || !cb.onWorldDeleteTarget);
+    if (TouchButton("HAPUS OBJEK", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldDeleteTarget) cb.onWorldDeleteTarget();
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(2);
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "PENGHAPUSAN TERSIMPAN");
+    ImGui::Text("%zu objek map dihapus", state.worldRemovedCount);
+    ImGui::BeginDisabled(!state.worldRemovalReady || state.worldRemovedCount == 0 || !cb.onWorldUndo);
+    if (TouchButton("URUNGKAN HAPUS TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
+        cb.onWorldUndo) cb.onWorldUndo();
+    ImGui::EndDisabled();
+    if (!state.worldRemovalReady) ImGui::TextColored(kDanger, "Penyimpanan World Editor belum tersedia.");
+    if (!state.lastStatus.empty()) ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
+}
+
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
     const float btnH = 38.0f * s;
     const float itemH = 34.0f * s;
@@ -599,44 +640,67 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         } else {
             ImGuiListClipper entityClipper;
             entityClipper.Begin(static_cast<int>(entityCache.indices.size()), itemH);
-            while (entityClipper.Step()) {
+            bool deletedFromList = false;
+            while (!deletedFromList && entityClipper.Step()) {
                 for (int rowIndex = entityClipper.DisplayStart;
                      rowIndex < entityClipper.DisplayEnd; ++rowIndex) {
                     MapEntity& entity = state.entities[
                         entityCache.indices[static_cast<size_t>(rowIndex)]];
+                    const EntityKey rowKey = entity.key;
                     const bool isEditing = state.hasSelection &&
-                                           state.selectedKey == entity.key;
+                                           state.selectedKey == rowKey;
                     char row[192];
                     if (isEditing) {
-                        std::snprintf(row, sizeof(row), "[SEDANG DIEDIT] #%llu  [%d]  %s##ent_%llu",
-                                      static_cast<unsigned long long>(entity.key.uid),
-                                      entity.modelId, entity.label.c_str(),
-                                      static_cast<unsigned long long>(entity.key.uid));
+                        std::snprintf(row, sizeof(row), "[EDIT] #%llu  [%d]  %s",
+                                      static_cast<unsigned long long>(rowKey.uid),
+                                      entity.modelId, entity.label.c_str());
                     } else {
-                        std::snprintf(row, sizeof(row), "#%llu  [%d]  %s##ent_%llu",
-                                      static_cast<unsigned long long>(entity.key.uid),
-                                      entity.modelId, entity.label.c_str(),
-                                      static_cast<unsigned long long>(entity.key.uid));
+                        std::snprintf(row, sizeof(row), "#%llu  [%d]  %s",
+                                      static_cast<unsigned long long>(rowKey.uid),
+                                      entity.modelId, entity.label.c_str());
                     }
 
+                    const float rowGap = ImGui::GetStyle().ItemSpacing.x;
+                    const float deleteWidth = std::clamp(104.0f * s, 92.0f, 124.0f);
+                    const float editWidth = std::max(40.0f,
+                        ImGui::GetContentRegionAvail().x - deleteWidth - rowGap);
+                    ImGui::PushID(static_cast<int>(rowKey.uid & 0x7fffffff));
                     if (isEditing) {
                         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, 0.82f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(kAccent, 0.96f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(kAccent, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Text, kText);
                     }
-                    if (TouchButton(row, ImVec2(-1.0f, itemH))) {
+                    if (TouchButton(row, ImVec2(editWidth, itemH))) {
                         state.hasSelection = true;
-                        state.selectedKey = entity.key;
+                        state.selectedKey = rowKey;
                         state.transformControlsVisible = true;
-                        state.backup = { true, entity.key, entity.pos, entity.rot,
+                        state.backup = { true, rowKey, entity.pos, entity.rot,
                                          entity.scale, entity.axisScale, entity.anim,
                                          entity.type, entity.modelId, entity.label,
-                                         entity.source, IsSlotDirty(state, entity.key.ownerSlot) };
+                                         entity.source, IsSlotDirty(state, rowKey.ownerSlot) };
                         state.uiMode = UiMode::Gizmo;
                         state.lastStatus = "Sedang mengedit: " + entity.label;
                     }
                     if (isEditing) ImGui::PopStyleColor(4);
+                    ImGui::SameLine(0.0f, rowGap);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        WithAlpha(ImVec4(0.30f, 0.08f, 0.11f, 1.0f),
+                                  std::clamp(state.uiOpacity + 0.16f, 0.55f, 0.96f)));
+                    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+                    if (TouchButton("Hapus mapping", ImVec2(deleteWidth, itemH))) {
+                        state.hasSelection = true;
+                        state.selectedKey = rowKey;
+                        if (cb.onDeleteSelected) {
+                            cb.onDeleteSelected();
+                            deletedFromList = true;
+                        } else {
+                            state.lastStatus = "Callback hapus objek tidak tersedia.";
+                        }
+                    }
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopID();
+                    if (deletedFromList) break;
                 }
             }
         }
@@ -713,6 +777,12 @@ static void DrawSearchKeyboard(EditorState& state, float s) {
 static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s) {
     const float tabH = 32.0f * s;
     const float btnH = 42.0f * s;
+    // Keep stock objects, vehicles, and SA-MP objects on separate pages.
+    if (state.catalogTypeFilter != 1 && state.catalogTypeFilter != 3 &&
+        state.catalogTypeFilter != 4) {
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+    }
 
     const float keyboardButtonWidth = 78.0f * s;
     ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - keyboardButtonWidth - 6.0f * s));
@@ -726,14 +796,25 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 2.0f) / 3.0f;
+    if (DrawSegTab("OBJEK GTA", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("KENDARAAN", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 3;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("SA-MP", state.catalogTypeFilter == 4, state.uiOpacity, tabH, filterW)) {
+        state.catalogTypeFilter = 4;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+        state.searchKeyboardOpen = false;
+    }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -752,7 +833,22 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter) {
-        cache.categories = catalog.Categories(state.catalogTypeFilter);
+        if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+            cache.categories.clear();
+            for (const CatalogEntry& entry : catalog.All()) {
+                const bool sourceMatches = state.catalogTypeFilter == 4
+                    ? IsSampObjectEntry(entry)
+                    : (entry.type == EntityType::Object && !IsSampObjectEntry(entry));
+                if (sourceMatches && !entry.category.empty() &&
+                    std::find(cache.categories.begin(), cache.categories.end(), entry.category) ==
+                        cache.categories.end()) {
+                    cache.categories.push_back(entry.category);
+                }
+            }
+            std::sort(cache.categories.begin(), cache.categories.end());
+        } else {
+            cache.categories = catalog.Categories(state.catalogTypeFilter);
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         // Keep typeFilter invalid until the index list below is rebuilt.
@@ -845,9 +941,17 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.typeFilter != state.catalogTypeFilter ||
         cache.query != query || cache.category != selectedCategory ||
         cache.genderFilter != state.actorGenderFilter) {
-        cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
+        const int catalogFilter = state.catalogTypeFilter == 4 ? 1 : state.catalogTypeFilter;
+        cache.indices = catalog.FilterIndices(catalogFilter,
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
+        if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
+                [&](size_t index) {
+                    const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
+                    return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
+                }), cache.indices.end());
+        }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
         cache.typeFilter = state.catalogTypeFilter;
@@ -891,18 +995,9 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     // OKE opens a compact model picker; its Previous/Next buttons spawn the
     // selected model as a live preview, rather than requiring a long list tap.
     const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
-    const char* kindLabel = "ITEM";
+    const char* kindLabel = state.catalogTypeFilter == 4 ? "OBJEK SA-MP"
+        : (state.catalogTypeFilter == 3 ? "KENDARAAN" : "OBJEK GTA SA");
     const char* openLabel = "OKE";
-    if (state.catalogTypeFilter == 1) {
-        kindLabel = "OBJEK";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 2) {
-        kindLabel = "AKTOR";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 3) {
-        kindLabel = "KENDARAAN";
-        openLabel = "OKE";
-    }
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
@@ -1019,9 +1114,17 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
-            nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
+            const int catalogFilter = state.catalogTypeFilter == 4 ? 1 : state.catalogTypeFilter;
+            nav.visible = catalog.FilterIndices(catalogFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
+            if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
+                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
+                    [&](size_t index) {
+                        const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
+                        return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
+                    }), nav.visible.end());
+            }
             if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
                 const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
                     state.actorGenderFilter - 1);
@@ -1154,6 +1257,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         if (ent->type == EntityType::Object) {
             ImGui::Spacing();
+            ImGui::TextDisabled("Pengaturan ukuran berlaku untuk objek GTA dan SA-MP.");
             ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
             ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
             TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
@@ -1235,7 +1339,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (TouchButton("Hapus", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
+        if (TouchButton("Hapus mapping", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
         ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
         ImGui::EndDisabled();
@@ -1372,10 +1476,12 @@ void DrawMapEditorUi(EditorState& state,
 
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
-            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
+            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 3.0f) / 4.0f;
             if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
+            ImGui::SameLine(0.0f, tabGap);
+            if (DrawSegTab("Dunia", state.railTab == RailTab::World, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::World;
             ImGui::SameLine(0.0f, tabGap);
             if (DrawSegTab("Pengaturan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
             ImGui::Spacing();
@@ -1385,6 +1491,8 @@ void DrawMapEditorUi(EditorState& state,
                 DrawMapsTab(state, callbacks, s);
             } else if (state.railTab == RailTab::Catalog) {
                 DrawCatalogTab(state, catalog, callbacks, s);
+            } else if (state.railTab == RailTab::World) {
+                DrawWorldTab(state, callbacks, s);
             } else {
                 DrawEditTab(state, s);
             }

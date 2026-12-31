@@ -26,6 +26,9 @@ struct EditorUiCallbacks {
     std::function<void()> onTransformOk;
     std::function<void()> onTransformCancel;
     std::function<void()> onDeleteSelected;
+    std::function<void()> onWorldPickTarget;
+    std::function<void()> onWorldDeleteTarget;
+    std::function<void()> onWorldUndo;
 };
 
 void ApplyEditorTheme(float scale = 1.35f, float opacity = 0.72f);

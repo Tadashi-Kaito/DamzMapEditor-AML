@@ -80,6 +80,44 @@ def require_order(block: str, label: str, tokens: tuple[str, ...]) -> None:
 
 def main() -> int:
     source = read_source("src/main.cpp")
+    ui = read_source("src/editor_ui.cpp")
+
+    # The catalog must expose a dedicated SA-MP object page without an actor tab.
+    require_tokens(ui, "SA-MP catalog UI", (
+        'DrawSegTab("OBJEK GTA"',
+        'DrawSegTab("KENDARAAN"',
+        'DrawSegTab("SA-MP"',
+        "IsSampObjectEntry(entry)",
+        "OBJEK SA-MP",
+        "Pengaturan ukuran berlaku untuk objek GTA dan SA-MP.",
+    ))
+    if 'DrawSegTab("Aktor"' in ui:
+        raise AssertionError("SA-MP catalog UI unexpectedly exposes an actor tab")
+
+    # Keep the built-in world-object deletion screen available independently
+    # from the mapping entity's own Hapus action.
+    require_tokens(ui, "World Editor delete menu", (
+        "DrawWorldTab(state, callbacks, s)",
+        "PILIH OBJEK YANG DITATAP",
+        "HAPUS OBJEK",
+        "URUNGKAN HAPUS TERAKHIR",
+    ))
+
+    transform = extract_braced_block(source, "static void ApplyEntityTransform(")
+    require_order(transform, "SA-MP RenderWare transform sync", (
+        "if (g_updateRwFrame) g_updateRwFrame(gameEnt);",
+        "const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);",
+    ))
+
+    transform_callback = extract_braced_block(source, "g_callbacks.onTransformChanged =")
+    require_tokens(transform_callback, "live transform callback", (
+        "WorldCmdType::UpdateTransform",
+        "ent.pos",
+        "ent.rot",
+        "ent.scale",
+        "update.axisScale = ent.axisScale;",
+        "EnqueueWorldCommand(update);",
+    ))
 
     spawn = extract_braced_block(source, "g_callbacks.onSpawnEntity =")
     require_order(spawn, "onSpawnEntity", (
@@ -140,6 +178,21 @@ def main() -> int:
         "IsRetailGtaDat(datPath)",
         "original(g_sampRuntimeDatPath.c_str());",
         "original(datPath);",
+    ))
+    game_process = extract_braced_block(source, "static void HookedGameProcess()")
+    require_order(game_process, "deferred SA-MP IDE/COL registration", (
+        "const bool hasPlayer",
+        "g_sampRuntimeDatInjected",
+        "g_origFileLoaderLoadLevel",
+        "g_sampRuntimePostDatInjected = true;",
+        "g_sampRuntimePostDatPath.c_str()",
+    ))
+    require_tokens(source, "split SA-MP runtime DAT", (
+        "DAMZ_SAMP_IMG.DAT",
+        "DAMZ_SAMP_IDE_COL.DAT",
+        "IMG registration returned; loading retail GTA.DAT",
+        "player ready; registering SA-MP IDE/COL after startup",
+        "deferred IDE/COL registration complete",
     ))
     require_tokens(source, "SA-MP runtime registration", (
         "IDE ",
