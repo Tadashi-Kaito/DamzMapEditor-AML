@@ -183,8 +183,8 @@ def main() -> int:
     require_order(game_process, "deferred SA-MP IDE/COL registration", (
         "const bool hasPlayer",
         "g_sampRuntimeDatInjected",
-        "g_sampRuntimePostDatInjected = true;",
         "g_origFileLoaderLoadLevel",
+        "g_sampRuntimePostDatInjected = true;",
         "g_sampRuntimePostDatPath.c_str()",
     ))
     require_tokens(source, "split SA-MP runtime DAT", (
