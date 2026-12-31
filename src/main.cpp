@@ -712,6 +712,7 @@ static bool PrepareSampRuntimeDat() {
     const std::string imgPath = sampRoot + "/SAMP.IMG";
     const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
     const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
+    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
 
     if (!IsNonEmptyRegularFile(idePath) ||
         !IsNonEmptyRegularFile(imgPath) ||
@@ -749,9 +750,12 @@ static bool PrepareSampRuntimeDat() {
         return false;
     }
 
-    g_sampRuntimeDatPath = datPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (IDE=%s IMG=%s COL=%s).",
-             idePath.c_str(), imgPath.c_str(), colPath.c_str());
+    // CFileMgr prepends the game's current data directory to paths without
+    // a drive/URI marker, so the game-facing path must be relative even though
+    // std::ofstream above writes through the absolute Android filesystem path.
+    g_sampRuntimeDatPath = gameRelativeDatPath;
+    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
+             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
     return true;
 }
 
