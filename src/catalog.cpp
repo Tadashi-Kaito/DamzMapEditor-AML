@@ -243,6 +243,10 @@ std::vector<size_t> EntityCatalog::FilterIndices(int32_t typeFilter,
                                                  const char* query,
                                                  const char* category) const {
     const std::string needle = query ? ToLower(query) : std::string();
+    const bool numericIdQuery = !needle.empty() &&
+        std::all_of(needle.begin(), needle.end(), [](unsigned char ch) {
+            return ch >= '0' && ch <= '9';
+        });
     const std::string selectedCategory = category ? category : std::string();
     std::vector<size_t> result;
     result.reserve(entries_.size());
@@ -254,11 +258,14 @@ std::vector<size_t> EntityCatalog::FilterIndices(int32_t typeFilter,
 
         if (!needle.empty()) {
             const std::string modelId = std::to_string(entry.modelId);
-            if (!ContainsCaseInsensitive(entry.name, needle) &&
-                !ContainsCaseInsensitive(entry.modelName, needle) &&
-                !ContainsCaseInsensitive(entry.aliases, needle) &&
-                !ContainsCaseInsensitive(entry.category, needle) &&
-                modelId.find(needle) == std::string::npos) {
+            if (numericIdQuery) {
+                // A numeric query is a model ID, not a substring. This keeps
+                // searches for 3553/3554 from also matching 13553/13554.
+                if (modelId != needle) continue;
+            } else if (!ContainsCaseInsensitive(entry.name, needle) &&
+                       !ContainsCaseInsensitive(entry.modelName, needle) &&
+                       !ContainsCaseInsensitive(entry.aliases, needle) &&
+                       !ContainsCaseInsensitive(entry.category, needle)) {
                 continue;
             }
         }
