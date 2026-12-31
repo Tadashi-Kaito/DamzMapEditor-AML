@@ -1362,7 +1362,21 @@ static void FlushWorldCommands() {
                     }
                 }
             }
-            const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
+            // Validate the source model ID before either streaming path.
+            // The no-table fallback may also queue RequestModel, so the guard
+            // must run before that branch.
+            constexpr int32_t kMaxModelInfoId = 20000;
+            const bool modelIdValid = c.modelId >= 0 && c.modelId < kMaxModelInfoId;
+            if (c.modelId < 0 || c.modelId >= kMaxModelInfoId) {
+                WriteLog("MODEL_STAGE rejected invalid model id=%d type=%d (valid range 0..%d).",
+                         c.modelId, static_cast<int>(c.type), kMaxModelInfoId - 1);
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "ID model di luar batas streaming GTA; preview dibatalkan agar tidak crash.";
+                continue;
+            }
+
             // Never call an entity constructor until the streaming table proves
             // the model is resident. The previous no-table fallback constructed
             // objects immediately after RequestModel and caused failed RW
@@ -1484,17 +1498,6 @@ static void FlushWorldCommands() {
                 // GTA SA Android 2.10 ARM64 build. Validate every catalog ID
                 // before RequestModel or any direct table access; custom SA-MP
                 // catalogs may contain sentinel/out-of-range IDs.
-                constexpr int32_t kMaxModelInfoId = 20000;
-                if (c.modelId < 0 || c.modelId >= kMaxModelInfoId) {
-                    WriteLog("MODEL_STAGE rejected invalid model id=%d type=%d (valid range 0..%d).",
-                             c.modelId, static_cast<int>(c.type), kMaxModelInfoId - 1);
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    if (g_state.hasSelection && g_state.selectedKey == c.key)
-                        g_state.modelWorldSpawned = false;
-                    g_state.lastStatus = "ID model di luar batas streaming GTA; preview dibatalkan agar tidak crash.";
-                    continue;
-                }
-
                 // Objects, vehicles and ordinary peds must be resident before
                 // their constructors run. Request once, then retry on later
                 // game ticks until CStreaming reports MODEL_LOADED.
