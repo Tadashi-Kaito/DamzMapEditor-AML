@@ -906,7 +906,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         // lookup. Do not let a stale category selection hide a valid ID.
         // Name/DFF searches continue to respect the selected category.
         const char* searchCategory = state.catalogCategoryFilter;
-        bool numericModelIdQuery = sampOnly && state.searchQuery[0] != '\\0';
+        bool numericModelIdQuery = sampOnly && state.searchQuery[0] != '\0';
         for (const char* p = state.searchQuery; numericModelIdQuery && *p; ++p) {
             if (*p < '0' || *p > '9') numericModelIdQuery = false;
         }
