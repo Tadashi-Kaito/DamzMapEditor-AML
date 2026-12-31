@@ -95,6 +95,16 @@ struct SpecialActorSlotState {
     uint32_t referenceCount = 0;
 };
 
+struct WorldRemovalRecord {
+    int32_t modelId = -1;
+    Vec3 pos {};
+};
+struct WorldUndoEntry {
+    WorldRemovalRecord record {};
+    void* entity = nullptr;
+    uint16_t randomSeed = 0;
+};
+
 struct WorldCommand {
     WorldCmdType cmd = WorldCmdType::Spawn;
     EntityKey key {};
@@ -213,6 +223,9 @@ using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
 using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
+using Find3rdPersonCamTargetVectorFn = bool (*)(void*, float, Vec3, Vec3*, Vec3*);
+using ProcessLineOfSightFn = bool (*)(const Vec3*, const Vec3*, void*, void**,
+                                      bool, bool, bool, bool, bool, bool, bool, bool);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
@@ -234,6 +247,7 @@ static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
+static void* g_origWorldAdd = nullptr;
 static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
 static void* g_origFileLoaderLoadLevel = nullptr;
@@ -253,6 +267,20 @@ static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
+static EntityPointerValidFn  g_isBuildingPointerValid = nullptr;
+static Find3rdPersonCamTargetVectorFn g_find3rdPersonCamTargetVector = nullptr;
+static ProcessLineOfSightFn g_processLineOfSight = nullptr;
+static void* g_theCamera = nullptr;
+static void** g_ignoreEntity = nullptr;
+static std::vector<WorldRemovalRecord> g_worldRemovalRecords;
+static std::vector<WorldUndoEntry> g_worldUndoStack;
+static void* g_worldSelectedBuilding = nullptr;
+static int32_t g_worldSelectedModelId = -1;
+static uint16_t g_worldSelectedRandomSeed = 0;
+static Vec3 g_worldSelectedPosition {};
+static std::atomic<bool> g_worldPickRequested{false};
+static std::atomic<bool> g_worldDeleteRequested{false};
+static std::atomic<bool> g_worldUndoRequested{false};
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
 static EntityPointerValidFn  g_isVehiclePointerValid = nullptr;
 static EntityPointerValidFn  g_isPedPointerValid = nullptr;
@@ -936,6 +964,115 @@ static Vec3 GetEntityPosition(void* gameEnt) {
         return { placeable->matrix->tx, placeable->matrix->ty, placeable->matrix->tz };
     }
     return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
+}
+
+static bool IsFinitePosition(const Vec3& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+           std::fabs(p.x) < 20000.0f && std::fabs(p.y) < 20000.0f &&
+           std::fabs(p.z) < 20000.0f;
+}
+static bool SameWorldRemoval(const WorldRemovalRecord& record, int32_t modelId, const Vec3& pos) {
+    if (record.modelId != modelId) return false;
+    const float dx = record.pos.x - pos.x, dy = record.pos.y - pos.y, dz = record.pos.z - pos.z;
+    return (dx * dx + dy * dy + dz * dz) <= 0.0225f;
+}
+static bool MatchesDeletedWorldBuilding(int32_t modelId, const Vec3& pos) {
+    for (const WorldRemovalRecord& record : g_worldRemovalRecords)
+        if (SameWorldRemoval(record, modelId, pos)) return true;
+    return false;
+}
+static std::string WorldRemovalFilePath() {
+    return g_state.dataRoot.empty() ? std::string() : g_state.dataRoot + "/world_removals.csv";
+}
+static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
+    if (outError) outError->clear();
+    const std::string path = WorldRemovalFilePath();
+    if (path.empty()) { if (outError) *outError = "Folder penyimpanan World Editor belum siap."; return false; }
+    const std::string tempPath = path + ".tmp";
+    FILE* file = std::fopen(tempPath.c_str(), "w");
+    if (!file) { if (outError) *outError = "Tidak bisa membuat daftar penghapusan."; return false; }
+    bool ok = std::fprintf(file, "# DamzMapEditor world removals v1\\n") > 0;
+    for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
+        if (!ok) break;
+        ok = std::fprintf(file, "%d,%.4f,%.4f,%.4f\\n", record.modelId,
+                          record.pos.x, record.pos.y, record.pos.z) > 0;
+    }
+    if (ok) ok = std::fflush(file) == 0;
+    if (ok) ok = ::fsync(::fileno(file)) == 0;
+    if (std::fclose(file) != 0) ok = false;
+    if (ok) ok = (::rename(tempPath.c_str(), path.c_str()) == 0);
+    if (!ok) {
+        const int error = errno; ::unlink(tempPath.c_str());
+        if (outError) *outError = "Gagal menyimpan daftar penghapusan (errno " + std::to_string(error) + ").";
+        return false;
+    }
+    return true;
+}
+static void LoadWorldRemovalRecords() {
+    g_worldRemovalRecords.clear(); g_worldSelectedBuilding = nullptr; g_worldUndoStack.clear();
+    const std::string path = WorldRemovalFilePath();
+    if (!path.empty()) {
+        FILE* file = std::fopen(path.c_str(), "r");
+        if (file) {
+            char line[256];
+            while (std::fgets(line, sizeof(line), file) && g_worldRemovalRecords.size() < 4096) {
+                int modelId = -1; Vec3 pos {};
+                if (std::sscanf(line, "%d,%f,%f,%f", &modelId, &pos.x, &pos.y, &pos.z) != 4) continue;
+                if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) continue;
+                const bool duplicate = std::any_of(g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
+                    [&](const WorldRemovalRecord& r) { return SameWorldRemoval(r, modelId, pos); });
+                if (!duplicate) g_worldRemovalRecords.push_back({modelId, pos});
+            }
+            std::fclose(file);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        g_state.worldRemovalReady = !path.empty();
+        g_state.worldRemovedCount = g_worldRemovalRecords.size();
+        g_state.worldTargetValid = false; g_state.worldTargetModelId = -1;
+    }
+    WriteLog("World Editor removal list loaded: %zu records (file=%s).",
+             g_worldRemovalRecords.size(), path.c_str());
+}
+static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
+                              Vec3* outPosition, void** outEntity) {
+    if (!outModelId || !outRandomSeed || !outPosition || !outEntity ||
+        !g_findPlayerPed || !g_findPlayerCoors || !g_theCamera ||
+        !g_find3rdPersonCamTargetVector || !g_processLineOfSight ||
+        !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove ||
+        !g_origWorldAdd || !g_worldAdd) return false;
+    void* player = g_findPlayerPed(-1);
+    if (!player) return false;
+    Vec3 rayStart {}, rayEnd {};
+    if (!g_find3rdPersonCamTargetVector(g_theCamera, 200.0f, g_findPlayerCoors(-1),
+                                        &rayStart, &rayEnd) ||
+        !IsFinitePosition(rayStart) || !IsFinitePosition(rayEnd)) return false;
+    alignas(16) uint8_t colPointStorage[0x100] {};
+    void* hitEntity = nullptr;
+    void* previousIgnore = *g_ignoreEntity;
+    *g_ignoreEntity = player;
+    const bool hit = g_processLineOfSight(&rayStart, &rayEnd, colPointStorage, &hitEntity,
+        true, false, false, false, false, false, false, false);
+    *g_ignoreEntity = previousIgnore;
+    if (!hit || !hitEntity || !g_isBuildingPointerValid(hitEntity)) return false;
+    const auto* prefix = static_cast<const EntityPrefixLayout*>(hitEntity);
+    const int32_t modelId = prefix->modelIndex;
+    const Vec3 pos = GetEntityPosition(hitEntity);
+    if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos) ||
+        MatchesDeletedWorldBuilding(modelId, pos)) return false;
+    *outModelId = modelId; *outRandomSeed = prefix->randomSeed;
+    *outPosition = pos; *outEntity = hitEntity;
+    return true;
+}
+static void HookedWorldAdd(void* entity) {
+    if (entity && g_isBuildingPointerValid && g_isBuildingPointerValid(entity)) {
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+        const Vec3 pos = GetEntityPosition(entity);
+        if (prefix->modelIndex >= 0 && prefix->modelIndex < 20000 &&
+            IsFinitePosition(pos) && MatchesDeletedWorldBuilding(prefix->modelIndex, pos)) return;
+    }
+    if (g_origWorldAdd) reinterpret_cast<CWorldAddRemoveFn>(g_origWorldAdd)(entity);
 }
 
 static bool SyncEntityRwMatrix(void* gameEnt) {
@@ -2087,6 +2224,10 @@ static void SetupCallbacks() {
             RefreshSlotList();
         }
     };
+    // UI callbacks only enqueue requests; GTA world APIs execute on the game thread.
+    g_callbacks.onWorldPickTarget = []() { g_worldPickRequested.store(true, std::memory_order_release); };
+    g_callbacks.onWorldDeleteTarget = []() { g_worldDeleteRequested.store(true, std::memory_order_release); };
+    g_callbacks.onWorldUndo = []() { g_worldUndoRequested.store(true, std::memory_order_release); };
 }
 
 #if DAMZ_HAS_IMGUI
@@ -2136,7 +2277,107 @@ static void FlushTouchQueue() {
 }
 #endif
 
+static void ProcessWorldEditorCommands() {
+    if (g_worldPickRequested.exchange(false, std::memory_order_acq_rel)) {
+        int32_t modelId = -1; uint16_t seed = 0; Vec3 pos {}; void* entity = nullptr;
+        if (PickWorldBuilding(&modelId, &seed, &pos, &entity)) {
+            g_worldSelectedBuilding = entity; g_worldSelectedModelId = modelId;
+            g_worldSelectedRandomSeed = seed; g_worldSelectedPosition = pos;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = true; g_state.worldTargetModelId = modelId;
+            g_state.worldTargetPos = pos;
+            g_state.lastStatus = "Objek bawaan GTA terpilih. Tekan Hapus Objek untuk menghapusnya.";
+            WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f ptr=%p.",
+                     modelId, seed, pos.x, pos.y, pos.z, entity);
+        } else {
+            g_worldSelectedBuilding = nullptr;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false; g_state.worldTargetModelId = -1;
+            g_state.lastStatus = "Tidak menemukan bangunan bawaan GTA yang bisa dipilih.";
+            WriteLog("World Editor raycast found no eligible static building.");
+        }
+    }
+    if (g_worldDeleteRequested.exchange(false, std::memory_order_acq_rel)) {
+        void* entity = g_worldSelectedBuilding;
+        bool valid = entity && g_isBuildingPointerValid && g_isBuildingPointerValid(entity) && g_worldRemove;
+        if (valid) {
+            const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+            const Vec3 pos = GetEntityPosition(entity);
+            valid = prefix->modelIndex == g_worldSelectedModelId &&
+                    prefix->randomSeed == g_worldSelectedRandomSeed &&
+                    IsFinitePosition(pos) &&
+                    SameWorldRemoval({g_worldSelectedModelId, g_worldSelectedPosition},
+                                     prefix->modelIndex, pos);
+        }
+        if (!valid) {
+            g_worldSelectedBuilding = nullptr;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false;
+            g_state.lastStatus = "Target sudah berubah/tidak valid. Pilih objek lagi.";
+        } else {
+            const WorldRemovalRecord record {g_worldSelectedModelId, g_worldSelectedPosition};
+            const bool duplicate = std::any_of(g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
+                [&](const WorldRemovalRecord& r) { return SameWorldRemoval(r, record.modelId, record.pos); });
+            std::string error;
+            if (!duplicate && g_worldRemovalRecords.size() >= 4096) error = "Batas 4096 penghapusan tercapai.";
+            else {
+                if (!duplicate) g_worldRemovalRecords.push_back(record);
+                if (!SaveWorldRemovalRecords(&error)) { if (!duplicate) g_worldRemovalRecords.pop_back(); }
+                else {
+                    // CBuilding is pool-owned: remove from CWorld, never destruct/free its pool slot.
+                    g_worldUndoStack.push_back({record, entity, g_worldSelectedRandomSeed});
+                    g_worldRemove(entity);
+                    {
+                        std::lock_guard<std::mutex> lock(g_stateMutex);
+                        g_state.worldTargetValid = false; g_state.worldTargetModelId = -1;
+                        g_state.worldRemovedCount = g_worldRemovalRecords.size();
+                        g_state.lastStatus = "Objek map dihapus dan tersimpan.";
+                    }
+                    WriteLog("World Editor removed building model=%d at %.2f,%.2f,%.2f.",
+                             record.modelId, record.pos.x, record.pos.y, record.pos.z);
+                    g_worldSelectedBuilding = nullptr; entity = nullptr;
+                }
+            }
+            if (entity) { std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.lastStatus = error.empty() ? "Objek tidak berhasil dihapus." : error; }
+        }
+    }
+    if (g_worldUndoRequested.exchange(false, std::memory_order_acq_rel)) {
+        if (g_worldRemovalRecords.empty()) {
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.lastStatus = "Belum ada penghapusan untuk diurungkan.";
+        } else {
+            const WorldRemovalRecord removed = g_worldRemovalRecords.back();
+            g_worldRemovalRecords.pop_back();
+            std::string error;
+            if (!SaveWorldRemovalRecords(&error)) {
+                g_worldRemovalRecords.push_back(removed);
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.lastStatus = error.empty() ? "Gagal menyimpan pembatalan penghapusan." : error;
+            } else {
+                if (!g_worldUndoStack.empty() && SameWorldRemoval(g_worldUndoStack.back().record,
+                                                                  removed.modelId, removed.pos)) {
+                    const WorldUndoEntry undo = g_worldUndoStack.back(); g_worldUndoStack.pop_back();
+                    const bool sameLive = undo.entity && g_isBuildingPointerValid &&
+                                          g_isBuildingPointerValid(undo.entity);
+                    if (sameLive) {
+                        const auto* prefix = static_cast<const EntityPrefixLayout*>(undo.entity);
+                        const Vec3 pos = GetEntityPosition(undo.entity);
+                        if (prefix->modelIndex == removed.modelId && prefix->randomSeed == undo.randomSeed &&
+                            SameWorldRemoval(removed, prefix->modelIndex, pos) && g_worldAdd) g_worldAdd(undo.entity);
+                    }
+                }
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.worldRemovedCount = g_worldRemovalRecords.size();
+                g_state.worldTargetValid = false; g_state.worldTargetModelId = -1;
+                g_state.lastStatus = "Penghapusan terakhir diurungkan.";
+            }
+        }
+    }
+}
+
 static void HookedGameProcess() {
+    if (g_origGameProcess) {static void HookedGameProcess() {
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
@@ -2158,6 +2399,7 @@ static void HookedGameProcess() {
 
     if (hasPlayer) {
         FlushWorldCommands();
+        ProcessWorldEditorCommands();
     }
 }
 
@@ -2451,6 +2693,7 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
+    LoadWorldRemovalRecords();
     const bool sampRuntimeReady = PrepareSampRuntimeDat();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
@@ -2523,6 +2766,13 @@ ON_MOD_LOAD() {
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
+        g_isBuildingPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z22IsBuildingPointerValidP9CBuilding"));
+        g_find3rdPersonCamTargetVector = reinterpret_cast<Find3rdPersonCamTargetVectorFn>(
+            aml->GetSym(gameLib, "_ZN7CCamera28Find3rdPersonCamTargetVectorEf7CVectorRS0_S1_"));
+        g_processLineOfSight = reinterpret_cast<ProcessLineOfSightFn>(
+            aml->GetSym(gameLib, "_ZN6CWorld18ProcessLineOfSightERK7CVectorS2_R9CColPointRP7CEntitybbbbbbbb"));
+        g_theCamera = reinterpret_cast<void*>(aml->GetSym(gameLib, "TheCamera"));
+        g_ignoreEntity = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CWorld13pIgnoreEntityE"));
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
         g_isPedPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z28IsPedPointerValid_NotInWorldP4CPed"));
@@ -2545,6 +2795,23 @@ ON_MOD_LOAD() {
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
+        const uintptr_t worldAddAddr = aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity");
+        if (worldAddAddr && g_isBuildingPointerValid) {
+            aml->Hook(reinterpret_cast<void*>(worldAddAddr),
+                      reinterpret_cast<void*>(&HookedWorldAdd), &g_origWorldAdd);
+            if (g_origWorldAdd) {
+                g_worldAdd = reinterpret_cast<CWorldAddRemoveFn>(g_origWorldAdd);
+                WriteLog("Hooked CWorld::Add for persistent stock-building removals.");
+            }
+        } else {
+            WriteLog("WARN: World Editor Add hook unavailable (add=%p buildingValid=%p).",
+                     reinterpret_cast<void*>(worldAddAddr), reinterpret_cast<void*>(g_isBuildingPointerValid));
+        }
+        WriteLog("World Editor symbols: buildingValid=%p cameraVector=%p lineOfSight=%p camera=%p ignoreEntity=%p.",
+                 reinterpret_cast<void*>(g_isBuildingPointerValid),
+                 reinterpret_cast<void*>(g_find3rdPersonCamTargetVector),
+                 reinterpret_cast<void*>(g_processLineOfSight), g_theCamera,
+                 reinterpret_cast<void*>(g_ignoreEntity));
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
