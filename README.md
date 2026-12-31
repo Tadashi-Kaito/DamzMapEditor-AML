@@ -25,6 +25,13 @@ Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Salin seluruh 
 
 Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjalankan tes host penyimpanan sebelum build arm64-v8a.
 
+## Katalog aset objek SA-MP
+
+- MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
+- Paket aset pendamping memakai `SA-MP/SAMP.ide`, `SA-MP/models/*.dff`, `SA-MP/textures/*.txd`, dan `SA-MP/collision/AllSAMPCOLs.col`.
+- Penting: pembacaan katalog hanya menambahkan pilihan ke UI. DAMZ MapEditor belum mendaftarkan IDE, DFF, TXD, atau COL ke tabel model/texture/collision milik GTA. Model harus lebih dulu didaftarkan oleh loader aset game yang kompatibel dengan GTA SA Android 2.10 ARM64. Tanpa registrasi itu, permintaan streaming akan gagal dan MapEditor menampilkan status khusus; nama di katalog tidak dianggap sebagai model yang sudah siap.
+- Aset harus ditempatkan di folder yang sesuai dan ID harus berhasil terdaftar sebelum spawn. Tes host dapat memeriksa katalog, tetapi hanya pengujian pada perangkat/game yang dapat mengonfirmasi hasil render dan collision.
+
 ## Katalog objek GTA SA
 
 - Katalog bawaan disimpan pada `catalog/gta_sa_objects.csv`: **14.309 object model ID unik**, **299 actor/ped stock**, dan **212 vehicle stock**. Data objek menggabungkan 9.930 ID dari MTA Map Editor object browser dengan 4.379 ID tambahan dari definisi IDE retail GTA SA.
