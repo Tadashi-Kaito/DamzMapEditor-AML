@@ -620,7 +620,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                     }
 
                     const float rowGap = ImGui::GetStyle().ItemSpacing.x;
-                    const float deleteWidth = std::clamp(66.0f * s, 58.0f, 84.0f);
+                    const float deleteWidth = std::clamp(104.0f * s, 92.0f, 124.0f);
                     const float editWidth = std::max(40.0f,
                         ImGui::GetContentRegionAvail().x - deleteWidth - rowGap);
                     ImGui::PushID(static_cast<int>(rowKey.uid & 0x7fffffff));
@@ -647,7 +647,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                         WithAlpha(ImVec4(0.30f, 0.08f, 0.11f, 1.0f),
                                   std::clamp(state.uiOpacity + 0.16f, 0.55f, 0.96f)));
                     ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-                    if (TouchButton("Hapus", ImVec2(deleteWidth, itemH))) {
+                    if (TouchButton("Hapus mapping", ImVec2(deleteWidth, itemH))) {
                         state.hasSelection = true;
                         state.selectedKey = rowKey;
                         if (cb.onDeleteSelected) {
@@ -1259,7 +1259,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), btnAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
-        if (TouchButton("Hapus", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
+        if (TouchButton("Hapus mapping", ImVec2(secondaryW, 34.0f * s)) && cb.onDeleteSelected) cb.onDeleteSelected();
         ImGui::PopStyleColor(2);
         ImGui::TextDisabled("Status: %s", state.lastStatus.c_str());
         ImGui::EndDisabled();
