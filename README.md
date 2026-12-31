@@ -48,8 +48,8 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Object stock: memakai hook streaming dan `CObject::Create`.
 - Vehicle stock: memakai `CCarCtrl::CreateCarForScript`.
 - Entri aktor dari JSON mapping lama dilewati saat pemuatan; objek/kendaraan dalam file yang sama tetap dipertahankan.
-- SA-MP simple custom objects (AddSimpleModel / 0.3.DL-style): local manifest `SA-MP/objects.csv` registers virtual object IDs `-1000..-30000`, their stock `baseModelId`, DFF and TXD basenames.
-- At spawn, MapEditor streams and creates a normal GTA `CObject` using the positive stock `baseModelId` (so collision stays with the stock base model), then replaces only its visible RenderWare atomic with a cloned DFF atomic. The custom TXD is loaded into a dedicated TXD slot.
+- SA-MP custom objects: local manifest `SA-MP/objects.csv` accepts virtual IDs `-1000..-30000` and positive SA-MP database IDs `18632..19999`, along with their stock `baseModelId`, DFF and TXD basenames.
+- At spawn, MapEditor streams and creates a normal GTA `CObject` using the positive stock `baseModelId` (so collision stays with the stock base model), then replaces only its visible RenderWare atomic with a cloned DFF atomic. The custom TXD is loaded into a dedicated TXD slot. Positive IDs from an external catalog must still be paired with a verified stock collision base; standalone COL loading is not implemented yet.
 - The install ZIP now includes one ready-to-test, MIT-licensed SA-MP 0.3.DL sample object (`tde.dff` + `tde.txd`) registered as virtual ID `-2000` with base model `19379`; its source is `dockfries/nte` and its MIT license is included as `SA-MP/ASSET-LICENSE-MIT.txt`. This is a sample asset, not a broad object collection.
 - Put DFF files in `SA-MP/models` and TXD files in `SA-MP/textures`. The manifest accepts only safe filenames (no directories or path traversal) and only exposes entries when both files exist and are non-empty.
 - The app creates `SA-MP/objects.csv` with a commented example on first launch. Example row: `object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd`.
