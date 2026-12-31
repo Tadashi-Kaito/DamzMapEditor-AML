@@ -819,8 +819,8 @@ static void EnsureSampManifestTemplate() {
     std::fputs(
         "# DamzMapEditor SA-MP simple object manifest\n"
         "# Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile\n"
-        "# modelId: SA-MP virtual object ID from -1000 to -30000\n"
-        "# baseModelId: stock GTA object used for collision and fallback\n"
+        "# modelId: SA-MP virtual ID (-1000..-30000) or positive database ID (18632..19999)\n"
+        "# baseModelId: verified stock GTA object used for collision and fallback; required\n"
         "# Place DFF in SA-MP/models and TXD in SA-MP/textures.\n"
         "# Example (uncomment after copying both files):\n"
         "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\n",
@@ -1271,14 +1271,16 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
     return g_streamingInfoArray[modelId].status == 1;
 }
 
-static bool IsSampVirtualObject(const WorldCommand& command) {
-    return command.type == EntityType::Object &&
-           command.source == "samp_local" &&
-           command.modelId <= -1000 && command.modelId >= -30000;
+static bool IsSampCustomObject(const WorldCommand& command) {
+    if (command.type != EntityType::Object || command.source != "samp_local")
+        return false;
+    const bool virtualId = command.modelId <= -1000 && command.modelId >= -30000;
+    const bool databaseId = command.modelId >= 18632 && command.modelId <= 19999;
+    return virtualId || databaseId;
 }
 
 static int32_t GetEngineModelId(const WorldCommand& command) {
-    return IsSampVirtualObject(command) ? command.baseModelId : command.modelId;
+    return IsSampCustomObject(command) ? command.baseModelId : command.modelId;
 }
 
 static bool IsSafeSampAssetName(const std::string& name, const char* extension) {
@@ -1303,7 +1305,7 @@ static void DestroyLooseSampAtomic(void* atomic, void* frame) {
 }
 
 static bool EnsureSampModelTemplate(const WorldCommand& command) {
-    if (!IsSampVirtualObject(command) ||
+    if (!IsSampCustomObject(command) ||
         command.baseModelId < 0 || command.baseModelId >= 20000 ||
         !IsSafeSampAssetName(command.dffFile, ".dff") ||
         !IsSafeSampAssetName(command.txdFile, ".txd")) {
@@ -1504,7 +1506,7 @@ static void FlushWorldCommands() {
         if (c.cmd == WorldCmdType::Spawn) {
             const bool isObject = c.type == EntityType::Object;
             const bool isVehicle = c.type == EntityType::Vehicle;
-            const bool isSampObject = IsSampVirtualObject(c);
+            const bool isSampObject = IsSampCustomObject(c);
             const int32_t engineModelId = GetEngineModelId(c);
             const bool modelIdValid =
                 engineModelId >= 0 && engineModelId < 20000 &&
@@ -2077,7 +2079,7 @@ static void SetupCallbacks() {
         const CatalogEntry chosen =
             g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
         const int32_t chosenEngineModelId =
-            chosen.source == "samp_local" && chosen.modelId < 0
+            chosen.source == "samp_local"
                 ? chosen.baseModelId : chosen.modelId;
         if (!selected->gameEntity || selected->liveType != chosen.type ||
             selected->liveModelId != chosenEngineModelId) {
