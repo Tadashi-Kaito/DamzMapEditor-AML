@@ -219,6 +219,17 @@ def main() -> int:
         'INIT_STAGE %s elapsed=%lldms.',
     ))
 
+    streaming_guard = extract_braced_block(source, "static void FlushWorldCommands()")
+    require_order(streaming_guard, "preview model ID bounds guard", (
+        "constexpr int32_t kMaxModelInfoId = 20000;",
+        "if (c.modelId < 0 || c.modelId >= kMaxModelInfoId)",
+        "g_requestModel(c.modelId, kStreamingRequestFlags);",
+    ))
+    require_tokens(streaming_guard, "preview invalid model diagnostics", (
+        "MODEL_STAGE rejected invalid model id=%d",
+        "ID model di luar batas streaming GTA; preview dibatalkan agar tidak crash.",
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
