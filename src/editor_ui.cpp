@@ -727,20 +727,47 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     static bool sampOnly = false;
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
-    ImGui::BeginDisabled(sampOnly);
-    if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::EndDisabled();
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 4.0f) / 5.0f;
 
-    if (DrawSegTab("SA-MP", sampOnly, state.uiOpacity, tabH, ImGui::GetContentRegionAvail().x)) {
-        sampOnly = !sampOnly;
-        if (sampOnly) state.catalogTypeFilter = 1;
+    // These five tabs are mutually exclusive. SA-MP replaces the Object
+    // filter instead of adding a second full-width control below the row.
+    if (DrawSegTab("Semua", !sampOnly && state.catalogTypeFilter == 0,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 0;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+        state.actorGenderFilter = 0;
+    }
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Obj", !sampOnly && state.catalogTypeFilter == 1,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 1;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Aktor", !sampOnly && state.catalogTypeFilter == 2,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 2;
+        state.actorGenderFilter = 0;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("Kend", !sampOnly && state.catalogTypeFilter == 3,
+                   state.uiOpacity, tabH, filterW)) {
+        sampOnly = false;
+        state.catalogTypeFilter = 3;
+        state.catalogCategoryFilter[0] = '\0';
+        state.searchQuery[0] = '\0';
+    }
+    ImGui::SameLine(0.0f, filterGap);
+    if (DrawSegTab("SA-MP", sampOnly, state.uiOpacity, tabH, filterW)) {
+        sampOnly = true;
+        state.catalogTypeFilter = 1;
         state.catalogCategoryFilter[0] = '\0';
         state.searchQuery[0] = '\0';
     }
@@ -940,13 +967,14 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         kindLabel = "KENDARAAN";
         openLabel = "OKE";
     }
+    if (sampOnly) kindLabel = "SA-MP";
 
     ImGui::Separator();
     ImGui::TextColored(kAccent, "KATEGORI %s", kindLabel);
     ImGui::TextDisabled("Dipilih: %s",
                         selectedCategory.empty() ? "Semua kategori" : selectedCategory.c_str());
     ImGui::TextWrapped("Tekan OKE untuk memunculkan objek pertama pada kategori ini. Gunakan Sebelumnya/Berikutnya untuk mencari objek lain.");
-    ImGui::TextDisabled("Model pertama: [%d] %s",
+    ImGui::TextDisabled(sampOnly ? "Model SA-MP pertama: [%d] %s" : "Model pertama: [%d] %s",
                         firstEntry.modelId, firstEntry.name.c_str());
 
     ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);
