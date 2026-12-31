@@ -178,6 +178,13 @@ def main() -> int:
         "IsRetailGtaDat(datPath)",
         "original(g_sampRuntimeDatPath.c_str());",
         "original(datPath);",
+        "original(g_sampRuntimePostDatPath.c_str());",
+    ))
+    require_tokens(source, "split SA-MP runtime DAT", (
+        "DAMZ_SAMP_IMG.DAT",
+        "DAMZ_SAMP_IDE_COL.DAT",
+        "IMG registration returned; loading retail GTA.DAT",
+        "retail GTA.DAT returned; registering SA-MP IDE/COL",
     ))
     require_tokens(source, "SA-MP runtime registration", (
         "IDE ",
