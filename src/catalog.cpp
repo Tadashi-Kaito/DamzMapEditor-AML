@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 namespace damz::mapedit {
 
@@ -39,6 +40,29 @@ bool MatchesType(const CatalogEntry& entry, int32_t typeFilter) {
     if (typeFilter == 2 && entry.type != EntityType::Actor) return false;
     if (typeFilter == 3 && entry.type != EntityType::Vehicle) return false;
     return true;
+}
+
+struct CatalogLookupKey {
+    EntityType type = EntityType::Object;
+    int32_t modelId = 0;
+    std::string source;
+
+    bool operator==(const CatalogLookupKey& other) const {
+        return type == other.type && modelId == other.modelId && source == other.source;
+    }
+};
+
+struct CatalogLookupKeyHash {
+    size_t operator()(const CatalogLookupKey& key) const noexcept {
+        size_t value = std::hash<int32_t>{}(static_cast<int32_t>(key.type));
+        value ^= std::hash<int32_t>{}(key.modelId) + 0x9e3779b9u + (value << 6) + (value >> 2);
+        value ^= std::hash<std::string>{}(key.source) + 0x9e3779b9u + (value << 6) + (value >> 2);
+        return value;
+    }
+};
+
+static CatalogLookupKey MakeCatalogLookupKey(const CatalogEntry& entry) {
+    return { entry.type, entry.modelId, entry.source };
 }
 
 } // namespace
@@ -87,6 +111,22 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
     std::istringstream input(content);
     std::string line;
     size_t added = 0;
+
+    // Catalog files can contain tens of thousands of rows. A vector scan for
+    // every row turns a normal load into O(n^2), and repeated vector erase/move
+    // for every SA-MP override is especially expensive on low-end Android.
+    // Keep stable vector indices and use hash indexes for duplicate detection.
+    const size_t expectedRows = static_cast<size_t>(
+        std::count(content.begin(), content.end(), '\n')) + 1u;
+    std::unordered_map<CatalogLookupKey, size_t, CatalogLookupKeyHash> exactIndex;
+    std::unordered_map<int32_t, size_t> objectModelIndex;
+    exactIndex.reserve(entries_.size() + expectedRows);
+    objectModelIndex.reserve(entries_.size() + expectedRows);
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        exactIndex.try_emplace(MakeCatalogLookupKey(entries_[i]), i);
+        if (entries_[i].type == EntityType::Object)
+            objectModelIndex.try_emplace(entries_[i].modelId, i);
+    }
 
     while (std::getline(input, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -144,26 +184,35 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
                 entry.pedType = static_cast<int32_t>(pedType);
         }
 
+        const CatalogLookupKey key = MakeCatalogLookupKey(entry);
         if (entry.source == "samp_local" && entry.type == EntityType::Object) {
-            // SA-MP uses reserved/overridden model-ID ranges. When its IDE-backed
-            // catalog is present, replace any stock catalog row with the same ID
-            // instead of presenting two choices that would spawn the same model ID.
-            entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-                [&](const CatalogEntry& current) {
-                    return current.type == entry.type && current.modelId == entry.modelId;
-                }), entries_.end());
-            entries_.push_back(std::move(entry));
-        } else {
-            const auto existing = std::find_if(entries_.begin(), entries_.end(),
-                [&](const CatalogEntry& current) {
-                    return current.type == entry.type &&
-                           current.modelId == entry.modelId &&
-                           current.source == entry.source;
-                });
-            if (existing != entries_.end()) {
-                *existing = std::move(entry);
+            // SA-MP overrides a stock object with the same ID. Replace it in
+            // place so model order stays stable without repeated full-vector
+            // erase/move operations for every imported model.
+            const auto object = objectModelIndex.find(entry.modelId);
+            if (object != objectModelIndex.end()) {
+                CatalogEntry& current = entries_[object->second];
+                exactIndex.erase(MakeCatalogLookupKey(current));
+                current = std::move(entry);
+                exactIndex.insert_or_assign(MakeCatalogLookupKey(current), object->second);
             } else {
+                const size_t index = entries_.size();
                 entries_.push_back(std::move(entry));
+                objectModelIndex.emplace(entries_[index].modelId, index);
+                exactIndex.emplace(MakeCatalogLookupKey(entries_[index]), index);
+            }
+        } else {
+            const auto existing = exactIndex.find(key);
+            if (existing != exactIndex.end()) {
+                const size_t index = existing->second;
+                entries_[index] = std::move(entry);
+                exactIndex.insert_or_assign(MakeCatalogLookupKey(entries_[index]), index);
+            } else {
+                const size_t index = entries_.size();
+                entries_.push_back(std::move(entry));
+                exactIndex.emplace(MakeCatalogLookupKey(entries_[index]), index);
+                if (entries_[index].type == EntityType::Object)
+                    objectModelIndex.try_emplace(entries_[index].modelId, index);
             }
         }
         ++added;
