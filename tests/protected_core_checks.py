@@ -197,6 +197,28 @@ def main() -> int:
     if "ImGui::BeginDisabled(sampOnly)" in catalog_ui:
         raise AssertionError("SA-MP mode still disables ordinary catalog tabs")
 
+    catalog_loader = extract_braced_block(read_source("src/catalog.cpp"), "bool EntityCatalog::LoadCatalogText(")
+    require_tokens(catalog_loader, "linear-time catalog indexes", (
+        "exactIndex.reserve(entries_.size() + expectedRows)",
+        "objectModelIndex.reserve(entries_.size() + expectedRows)",
+        "objectModelIndex.find(entry.modelId)",
+        "exactIndex.find(key)",
+        "exactIndex.insert_or_assign",
+    ))
+    if "entries_.erase(std::remove_if(entries_.begin(), entries_.end()" in catalog_loader:
+        raise AssertionError("SA-MP catalog loading still erases/moves the entire catalog per imported model")
+    if "std::find_if(entries_.begin(), entries_.end()" in catalog_loader:
+        raise AssertionError("catalog row duplicate checks still scan the full catalog")
+
+    init_load = extract_braced_block(source, "ON_MOD_LOAD()")
+    require_tokens(init_load, "startup timing diagnostics", (
+        'logInitStage("PrepareSampRuntimeDat")',
+        'logInitStage("LoadEmbeddedStockCatalog")',
+        'logInitStage("LoadCustomCatalogFile")',
+        'logInitStage("RefreshSlotList")',
+        'INIT_STAGE %s elapsed=%lldms.',
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
