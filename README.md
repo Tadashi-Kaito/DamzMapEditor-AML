@@ -29,15 +29,15 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 
 - MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
 - Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. Katalog berisi 1.435 entri (1.433 objek `objs` dan 2 model animasi `anim`); IMG berisi 1.435 DFF, 208 TXD, dan 3 IFP.
-- `SAMP.IMG` didaftarkan sebelum retail `GTA.DAT` agar DFF/TXD khusus ikut pemindaian streaming awal. Setelah retail DAT selesai mendaftarkan dictionary TXD bawaan GTA, plugin memuat `SAMP.ide` dan collision sebelum `LoadLevel` kembali ke `CGame::Initialise`.
+- Saat retail `GTA.DAT` dimuat, plugin memanggil loader engine khusus: `CFileLoader::LoadObjectTypes` untuk IDE dan `CFileLoader::LoadCollisionFile` untuk COL. Setelah pemanggilan retail selesai menginisialisasi daftar IMG, plugin menambahkan `SAMP.IMG` melalui `CStreaming::AddImageToList`, sebelum tahap `CStreaming::Init2`.
 - Jalur ini tidak memanggil `CFileLoader::LoadLevel` secara rekursif. Status runtime SA-MP baru dianggap siap setelah penambahan IMG berhasil; objek kemudian memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`.
 - Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
 ## Loader aset SA-MP Android 2.10 ARM64
 
 - Paket runtime harus menyediakan `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/collision/AllSAMPCOLs.col`, dan `SA-MP/catalog.csv`. Jangan menghapus entri IFP dari IMG karena dua model animasi menggunakannya.
-- Hook dipasang pada `CFileLoader::LoadLevel`. Plugin menambahkan `SAMP.IMG` sebelum meneruskan pemrosesan retail `GTA.DAT`, sehingga DFF/TXD khusus tersedia saat pemindaian streaming awal.
-- Setelah fungsi retail selesai mendaftarkan TXD bawaan GTA, plugin memuat `SAMP.ide` dan COL sebelum hook kembali. Urutan ini penting karena banyak entri SA-MP memakai dictionary TXD stock seperti `MatTextures`, `particle`, dan `cs_ebridge`; memuat IDE terlalu awal dapat membuat slot TXD belum terhubung dan model tampak putih.
+- Hook dipasang pada `CFileLoader::LoadLevel`. Saat retail `GTA.DAT` diproses, plugin memuat IDE dan COL menggunakan loader khusus masing-masing, lalu meneruskan pemrosesan retail ke fungsi asli.
+- Setelah fungsi asli selesai menginisialisasi daftar IMG, plugin menambahkan `SAMP.IMG` memakai `CStreaming::AddImageToList`. Penambahan dilakukan sebelum `CGame::Initialise` melanjutkan ke `CStreaming::Init2`, sehingga arsip ikut dipindai pada tahap streaming awal.
 - Pemanggilan `LoadLevel` tidak dilakukan secara rekursif. Hook, loader IDE/COL, dan fungsi registrasi IMG harus tersedia; preview SA-MP baru diteruskan setelah registrasi IMG berhasil.
 - Host tests dan build ARM64 memeriksa compile serta urutan registrasi. Render dan collision tetap memerlukan verifikasi langsung di GTA SA Android 2.10 ARM64 pada perangkat.
 
