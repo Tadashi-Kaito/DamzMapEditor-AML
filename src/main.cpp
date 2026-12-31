@@ -809,24 +809,33 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
                      reinterpret_cast<void*>(g_loadCollisionFile),
                      reinterpret_cast<void*>(g_addImageToList));
         } else {
-            // Register all three SA-MP resources before the retail GTA.DAT is
-            // processed. Its IPL directives can initialize/scan CStreaming while
-            // the DAT is being read, so appending SAMP.IMG after original() is too
-            // late: the IDE IDs exist, but their DFF/TXD archive has not joined
-            // the initial streaming image list ("No Model" on preview).
-            WriteLog("SAMP_STAGE registering IDE, COL and IMG before retail GTA.DAT.");
-            g_loadObjectTypes(g_sampIdeGamePath.c_str());
-            g_loadCollisionFile(g_sampColGamePath.c_str(), 0);
+            // Add SAMP.IMG before the retail DAT so its DFF/TXD entries are
+            // present during the first streaming image scan. Keep this order:
+            // adding it after original() caused "No Model" for SA-MP IDs.
+            WriteLog("SAMP_STAGE registering SA-MP IMG before retail GTA.DAT.");
             const int imageIndex = g_addImageToList(g_sampImgGamePath.c_str(), true);
-            if (imageIndex >= 2) {
-                g_sampRuntimeRegistered.store(true, std::memory_order_release);
+            const bool imageRegistered = imageIndex >= 2;
+            if (imageRegistered) {
                 WriteLog("SAMP_STAGE IMG registered before retail DAT; index=%d.", imageIndex);
             } else {
                 WriteLog("SAMP_STAGE IMG registration failed before retail DAT; AddImageToList returned %d.", imageIndex);
             }
-            // Always continue the original retail load. If IMG registration failed,
-            // the spawn guard stays closed and stock game loading remains intact.
+
+            // Retail GTA.DAT registers the stock TXD dictionaries. Load SAMP.ide
+            // only afterwards, while still inside LoadLevel and before the game
+            // continues to streaming Init2. Otherwise models whose third IDE field
+            // references stock dictionaries (e.g. MatTextures, particle, cs_ebridge)
+            // can retain unresolved TXD slots and render as plain white geometry.
             original(datPath);
+            if (imageRegistered) {
+                WriteLog("SAMP_STAGE registering SA-MP IDE/COL after retail TXD setup.");
+                g_loadObjectTypes(g_sampIdeGamePath.c_str());
+                g_loadCollisionFile(g_sampColGamePath.c_str(), 0);
+                g_sampRuntimeRegistered.store(true, std::memory_order_release);
+                WriteLog("SAMP_STAGE runtime registration complete; IMG index=%d, IDE and COL loaded after retail DAT.", imageIndex);
+            } else {
+                WriteLog("SAMP_STAGE runtime registration withheld because IMG registration failed.");
+            }
             return;
         }
     }
