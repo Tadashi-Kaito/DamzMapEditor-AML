@@ -131,9 +131,11 @@ int main() {
           std::any_of(availableSampObjects.begin(), availableSampObjects.end(),
               [](const CatalogEntry& entry) { return entry.modelId == 19164; }),
           "SA-MP manifest loads negative virtual and positive database IDs but hides missing assets");
-    Check(sampManifest.Categories(3).size() == 1 &&
-          sampManifest.Categories(3)[0] == "SA-MP Custom",
-          "loaded SA-MP object categories are available to the dedicated menu");
+    const auto loadedSampCategories = sampManifest.Categories(3);
+    Check(loadedSampCategories.size() == 2 &&
+          std::find(loadedSampCategories.begin(), loadedSampCategories.end(), "SA-MP Custom") != loadedSampCategories.end() &&
+          std::find(loadedSampCategories.begin(), loadedSampCategories.end(), "SA-MP Objects") != loadedSampCategories.end(),
+          "loaded positive and virtual SA-MP object categories are available to the dedicated menu");
     ::unlink((modelsDir + "/wallzzz.dff").c_str());
     ::unlink((texturesDir + "/wallzzz.txd").c_str());
     ::unlink((modelsDir + "/gtasamap1.dff").c_str());
