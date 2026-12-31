@@ -709,7 +709,7 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
 static bool PrepareSampRuntimeDat() {
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
-    const std::string imgPath = sampRoot + "/SAMPObjects.img";
+    const std::string imgPath = sampRoot + "/SAMP.IMG";
     const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
     const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
 
