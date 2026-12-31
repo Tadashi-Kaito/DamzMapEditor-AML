@@ -991,10 +991,10 @@ static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
     const std::string tempPath = path + ".tmp";
     FILE* file = std::fopen(tempPath.c_str(), "w");
     if (!file) { if (outError) *outError = "Tidak bisa membuat daftar penghapusan."; return false; }
-    bool ok = std::fprintf(file, "# DamzMapEditor world removals v1\\n") > 0;
+    bool ok = std::fprintf(file, "# DamzMapEditor world removals v1\n") > 0;
     for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
         if (!ok) break;
-        ok = std::fprintf(file, "%d,%.4f,%.4f,%.4f\\n", record.modelId,
+        ok = std::fprintf(file, "%d,%.4f,%.4f,%.4f\n", record.modelId,
                           record.pos.x, record.pos.y, record.pos.z) > 0;
     }
     if (ok) ok = std::fflush(file) == 0;
@@ -1017,7 +1017,20 @@ static void LoadWorldRemovalRecords() {
             char line[256];
             while (std::fgets(line, sizeof(line), file) && g_worldRemovalRecords.size() < 4096) {
                 int modelId = -1; Vec3 pos {};
-                if (std::sscanf(line, "%d,%f,%f,%f", &modelId, &pos.x, &pos.y, &pos.z) != 4) continue;
+                unsigned groupId = 0, seedValue = 0;
+                const int v3Fields = std::sscanf(line, "%u,%d,%u,%f,%f,%f",
+                    &groupId, &modelId, &seedValue, &pos.x, &pos.y, &pos.z);
+                if (v3Fields == 6) {
+                    if (groupId == 0 || seedValue > 65535) continue;
+                } else {
+                    groupId = 0; seedValue = 0;
+                    const int v2Fields = std::sscanf(line, "%u,%d,%f,%f,%f",
+                        &groupId, &modelId, &pos.x, &pos.y, &pos.z);
+                    if (v2Fields != 5) {
+                        if (std::sscanf(line, "%d,%f,%f,%f",
+                                        &modelId, &pos.x, &pos.y, &pos.z) != 4) continue;
+                    } else if (groupId == 0) continue;
+                }
                 if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) continue;
                 const bool duplicate = std::any_of(g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
                     [&](const WorldRemovalRecord& r) { return SameWorldRemoval(r, modelId, pos); });
