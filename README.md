@@ -21,21 +21,21 @@ Data perangkat utama: `/storage/emulated/0/Android_unprotected/data/com.rockstar
 - `SA-MP/textures/` — aset tekstur SA-MP (.txd).
 - `SA-MP/collision/` — aset collision SA-MP (.col).
 
-Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Untuk mengaktifkan objek SA-MP, salin `catalog.csv`, `SAMP.ide`, `SAMPObjects.img`, dan `collision/AllSAMPCOLs.col` dari paket ke folder `MapEditor/SA-MP/`. Berkas sumber `models/*.dff` dan `textures/*.txd` boleh ikut disimpan untuk arsip, tetapi runtime membaca pasangan DFF/TXD dari IMG agar GTA dapat menemukannya melalui streaming.
+Plugin membuat folder SA-MP beserta subfoldernya secara otomatis. Untuk mengaktifkan objek SA-MP, salin `catalog.csv`, `SAMP.ide`, `SAMP.IMG`, dan `collision/AllSAMPCOLs.col` dari paket ke folder `MapEditor/SA-MP/`. Berkas sumber `models/*.dff` dan `textures/*.txd` boleh ikut disimpan untuk arsip, tetapi runtime membaca pasangan DFF/TXD dari IMG agar GTA dapat menemukannya melalui streaming.
 
 Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjalankan tes host penyimpanan sebelum build arm64-v8a.
 
 ## Katalog aset objek SA-MP
 
 - MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
-- Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMPObjects.img`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. IMG berisi 1.104 DFF dan 152 TXD paket.
+- Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. IMG berisi 1.104 DFF dan 152 TXD paket.
 - MapEditor membuat `SA-MP/DAMZ_SAMP.DAT` saat ketiga aset runtime tersedia, lalu memanggil loader DAT standar sebelum retail `GTA.DAT`. Ini mendaftarkan IDE ke model-info table, IMG sebelum pemindaian awal streaming, dan COL melalui collision loader bawaan.
 - Objek SA-MP yang telah didaftarkan memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`. Jika hook atau aset runtime tidak tersedia, plugin mencatat alasan dan tidak menganggap katalog saja sebagai model yang siap.
 - Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
 ## Loader aset SA-MP Android 2.10 ARM64
 
-- Paket runtime harus menyediakan `SA-MP/SAMP.ide`, `SA-MP/SAMPObjects.img`, `SA-MP/collision/AllSAMPCOLs.col`, dan `SA-MP/catalog.csv`.
+- Paket runtime harus menyediakan `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/collision/AllSAMPCOLs.col`, dan `SA-MP/catalog.csv`.
 - Pada startup, plugin membuat `SA-MP/DAMZ_SAMP.DAT` lalu memasang hook `CFileLoader::LoadLevel`. Tepat sebelum game memproses retail `GTA.DAT`, plugin memuat DAT tambahan yang berisi directive standar `IDE`, `IMG`, dan `COLFILE`.
 - Dengan urutan itu, IDE membuat model info, IMG terdaftar sebelum pemindaian awal `CStreaming::Init`, dan COL dibaca melalui collision loader bawaan. ID custom kemudian memakai jalur spawn `RequestModel` + `CObject::Create` yang sudah ada.
 - Hook hanya aktif bila ketiga aset runtime tersedia. Kegagalan menemukan symbol atau file akan dicatat dan tidak mengganti jalur stock.
@@ -63,4 +63,4 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 - Object stock: memakai hook streaming dan `CObject::Create`.
 - Vehicle stock: memakai `CCarCtrl::CreateCarForScript`.
 - Actor/Ped stock: kini memakai `CPopulation::AddPed` dengan `ePedType` dari `PEDS.IDE`; ketersediaan simbol dan perilaku spawn harus diverifikasi di GTA SA Android 2.10 arm64.
-- SA-MP custom assets: runtime loader mendaftarkan IDE, IMG, dan COL sebelum pemindaian awal streaming GTA melalui DAT tambahan. DFF/TXD dikemas dalam `SAMPObjects.img`; collision dibaca dari `AllSAMPCOLs.col`. Render dan collision tetap memerlukan verifikasi perangkat.
+- SA-MP custom assets: runtime loader mendaftarkan IDE, IMG, dan COL sebelum pemindaian awal streaming GTA melalui DAT tambahan. DFF/TXD dikemas dalam `SAMP.IMG`; collision dibaca dari `AllSAMPCOLs.col`. Render dan collision tetap memerlukan verifikasi perangkat.
