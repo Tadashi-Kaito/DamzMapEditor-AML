@@ -169,10 +169,20 @@ def main() -> int:
     runtime_prepare = extract_braced_block(source, "static bool PrepareSampRuntimeDat()")
     require_order(runtime_prepare, "SA-MP DAT collision safety", (
         "PrepareSafeCollisionFile(",
-        "if (g_sampCollisionReady)",
-        'out << "COLFILE 0 "',
+        "if (safeColAliasReady)",
+        'out << "COLFILE 0 DMSAMP.COL\\n";',
         'out << "EXIT\\n";',
     ))
+    require_tokens(source, "SA-MP short relative asset aliases", (
+        "EnsureGameRootAlias",
+        '"DMSAMP.IDE"',
+        '"DMSAMP.IMG"',
+        '"DMSAMP.COL"',
+        'out << "IDE DMSAMP.IDE\\n";',
+        'out << "IMG DMSAMP.IMG\\n";',
+    ))
+    if 'out << "IMG " << imgPath' in runtime_prepare or 'out << "IDE " << idePath' in runtime_prepare:
+        raise AssertionError("SA-MP DAT still contains a long absolute IDE/IMG path")
 
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
