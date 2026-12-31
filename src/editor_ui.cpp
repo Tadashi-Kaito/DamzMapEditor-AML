@@ -784,6 +784,23 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         if (DrawSegTab("Spesial", state.actorGenderFilter == 3, state.uiOpacity, tabH, genderW))
             state.actorGenderFilter = 3;
     } else {
+        // Keep a one-tap SA-MP category shortcut visible beside the normal
+        // category picker. This restores the dedicated SA-MP entry point
+        // without changing the stock catalog or its existing category list.
+        const float categoryGap = ImGui::GetStyle().ItemSpacing.x;
+        const float categoryWidth = ImGui::GetContentRegionAvail().x;
+        const float sampShortcutWidth = std::min(92.0f * s,
+            std::max(72.0f * s, categoryWidth * 0.30f));
+        const bool sampSelected = state.catalogTypeFilter == 1 &&
+            std::strcmp(state.catalogCategoryFilter, "SA-MP") == 0;
+        if (DrawSegTab("SA-MP", sampSelected, state.uiOpacity, btnH, sampShortcutWidth)) {
+            state.catalogTypeFilter = 1;
+            state.catalogCategoryFilter[0] = '\\0';
+            std::snprintf(state.catalogCategoryFilter,
+                          sizeof(state.catalogCategoryFilter), "%s", "SA-MP");
+            state.searchQuery[0] = '\\0';
+        }
+        ImGui::SameLine(0.0f, categoryGap);
         ImGui::SetNextItemWidth(-1.0f);
         const char* categoryPreview = state.catalogCategoryFilter[0]
             ? state.catalogCategoryFilter : "Semua kategori";

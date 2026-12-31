@@ -156,6 +156,15 @@ def main() -> int:
         "g_catalog.LoadCustomCatalogFile(",
     ))
 
+    # The object catalog must expose a visible SA-MP shortcut in addition
+    # to the ordinary category picker; keep the stock Obj/Actor/Vehicle tabs.
+    require_tokens(source, "visible SA-MP category shortcut", (
+        'DrawSegTab("SA-MP", sampSelected',
+        'state.catalogCategoryFilter, "SA-MP"',
+        'state.catalogTypeFilter = 1;',
+        'state.searchQuery[0] = \\'\\0\\';',
+    ))
+
     print("protected_core_checks: PASS")
     return 0
 
