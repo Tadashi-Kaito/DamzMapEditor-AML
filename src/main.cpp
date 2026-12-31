@@ -744,6 +744,13 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
 }
 
 static bool PrepareSampRuntimeDat() {
+    // Fail closed until the SA-MP runtime DAT/IDE/IMG/COL chain is validated on GTA SA Android 2.10.
+    // The manifest code is retained for regression checks and later controlled re-enablement.
+    static constexpr bool kEnableSampRuntimeRegistration = false;
+    if (!kEnableSampRuntimeRegistration) {
+        WriteLog("SAMP_STAGE runtime registration disabled for load safety; catalog-only mode.");
+        return false;
+    }
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
     const std::string imgPath = sampRoot + "/SAMP.IMG";
@@ -1649,6 +1656,15 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        // SA-MP catalog entries are metadata only while the custom IDE/IMG/COL
+        // runtime registration is gated off. Never pass their IDs into the
+        // stock GTA streaming/constructor path: this can crash on OKE.
+        if (entry.type == EntityType::Object && entry.source == "samp_local") {
+            g_state.lastStatus = "Preview SA-MP belum tersedia: runtime model belum terdaftar.";
+            WriteLog("SAMP_STAGE blocked preview request for unregistered custom model id=%d name=%s.",
+                     entry.modelId, entry.name.c_str());
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
