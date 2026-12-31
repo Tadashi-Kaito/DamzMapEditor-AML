@@ -809,22 +809,24 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
                      reinterpret_cast<void*>(g_loadCollisionFile),
                      reinterpret_cast<void*>(g_addImageToList));
         } else {
-            // Avoid recursively calling CFileLoader::LoadLevel from inside itself.
-            // Load IDE and collision data through their dedicated engine loaders.
-            WriteLog("SAMP_STAGE registering IDE and COL before retail GTA.DAT.");
+            // Register all three SA-MP resources before the retail GTA.DAT is
+            // processed. Its IPL directives can initialize/scan CStreaming while
+            // the DAT is being read, so appending SAMP.IMG after original() is too
+            // late: the IDE IDs exist, but their DFF/TXD archive has not joined
+            // the initial streaming image list ("No Model" on preview).
+            WriteLog("SAMP_STAGE registering IDE, COL and IMG before retail GTA.DAT.");
             g_loadObjectTypes(g_sampIdeGamePath.c_str());
             g_loadCollisionFile(g_sampColGamePath.c_str(), 0);
-            original(datPath);
-
-            // LoadLevel completes CStreaming::InitImageList. Append the SA-MP IMG
-            // afterwards, but before CGame::Initialise runs CStreaming::Init2.
             const int imageIndex = g_addImageToList(g_sampImgGamePath.c_str(), true);
             if (imageIndex >= 2) {
                 g_sampRuntimeRegistered.store(true, std::memory_order_release);
-                WriteLog("SAMP_STAGE registration complete; IMG index=%d.", imageIndex);
+                WriteLog("SAMP_STAGE IMG registered before retail DAT; index=%d.", imageIndex);
             } else {
-                WriteLog("SAMP_STAGE IMG registration failed; AddImageToList returned %d.", imageIndex);
+                WriteLog("SAMP_STAGE IMG registration failed before retail DAT; AddImageToList returned %d.", imageIndex);
             }
+            // Always continue the original retail load. If IMG registration failed,
+            // the spawn guard stays closed and stock game loading remains intact.
+            original(datPath);
             return;
         }
     }
