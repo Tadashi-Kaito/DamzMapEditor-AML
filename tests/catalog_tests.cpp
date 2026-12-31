@@ -87,8 +87,10 @@ int main() {
           gtastuffSamp[0].txdFile == "gtamap.txd",
           "positive GTAStuff-style SA-MP IDs preserve DFF/TXD and collision base metadata");
     const auto sampCategories = custom.Categories(3);
-    Check(sampCategories.size() == 1 && sampCategories[0] == "SA-MP Custom",
-          "every SA-MP catalogue object is exposed under its assigned category");
+    Check(sampCategories.size() == 2 &&
+          std::find(sampCategories.begin(), sampCategories.end(), "SA-MP Custom") != sampCategories.end() &&
+          std::find(sampCategories.begin(), sampCategories.end(), "SA-MP Objects") != sampCategories.end(),
+          "SA-MP objects retain their separate assigned categories");
     Check(custom.Filter(1, "wallzzz").empty(),
           "SA-MP custom models do not leak into the stock GTA SA object tab");
     Check(custom.Filter(3, "-30001").empty() && custom.Filter(3, "-2001").empty() &&
