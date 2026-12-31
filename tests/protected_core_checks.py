@@ -152,8 +152,8 @@ def main() -> int:
         "g_sampRuntimeRegistered",
         "modelIdValid",
     ))
-    require("sampRuntimeSpawnSupported" not in read_source("src/editor_ui.cpp"),
-            "SA-MP picker must not be hard-disabled in the UI")
+    if "sampRuntimeSpawnSupported" in read_source("src/editor_ui.cpp"):
+        raise AssertionError("SA-MP picker must not be hard-disabled in the UI")
 
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
