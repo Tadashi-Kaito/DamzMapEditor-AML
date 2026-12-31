@@ -68,3 +68,24 @@ Tes statis dan host tidak dapat mensimulasikan seluruh engine GTA. Perubahan yan
 - Jangan menghapus tes hanya untuk membuat workflow hijau.
 
 Aturan ini mengurangi risiko regresi dan membantu pemulihan; tidak ada proses yang dapat menjamin bug tidak akan pernah muncul.
+
+
+## Penanda pilihan dan animasi aktor
+
+- Penanda pilihan dirender melalui marker dunia GTA dengan satu identifier stabil. Marker hanya diperbarui pada game thread dan disembunyikan ketika tidak ada entitas terpilih yang hidup.
+- Jangan membuat marker dengan identifier baru setiap frame; marker harus memakai identifier yang sama agar tidak memenuhi pool marker.
+- `CEntity::UpdateRwMatrix()` bersifat inline pada build Android 2.10, bukan simbol ekspor untuk `GetSym`. Setelah mengubah rotasi aktor, salin basis dan posisi `CMatrix` ke `RwFrame::modelling`, invalidasi flag identitas/orthonormal RenderWare, lalu panggil `CEntity::UpdateRwFrame()`.
+- Saat rotasi pertama mengubah aktor dari simple transform ke full matrix, pertahankan posisi dari root `RwFrame::modelling` yang sedang dirender (gunakan simple transform hanya sebagai fallback). Setelah API orientasi dipanggil, pulihkan koordinat posisi sebelum sinkronisasi RenderWare; rotasi tidak boleh menggeser aktor, termasuk sumbu Z.
+- Animasi aktor disimpan sebagai metadata pada entitas mapping. UI hanya mengubah pilihan; penerapan animasi dilakukan pada game thread setelah actor memiliki RenderWare clump yang valid.
+- Daftar animasi menggunakan pasangan animation group dan animation ID stock yang sudah diverifikasi dari definisi GTA SA Android. Jangan memasukkan ID animasi tebakan.
+- Jika menambah animasi atau kategori, pastikan group/ID cocok dan periksa perilaku pada beberapa model aktor. Tidak semua animasi cocok untuk semua rig.
+- Penghapusan entitas harus membersihkan cache animasi runtime. Jangan memanggil fungsi animasi GTA langsung dari thread render/UI.
+
+
+## Pemeriksaan katalog dan streaming model
+
+- Sebelum memanggil CStreaming::RequestModel untuk model biasa, periksa entri streaming model yang bersangkutan.
+- Jika status model sudah loaded, jangan kirim RequestModel ulang; lanjutkan ke jalur resident yang sudah ada.
+- Model non-resident dengan CD size nol harus ditolak sebelum masuk ke CStreaming, dan alasan penolakan harus dicatat di log.
+- Log sebelum dan sesudah RequestModel harus membedakan apakah crash terjadi di dalam panggilan engine atau pada pemeriksaan status setelahnya. Jangan menganggap log "before-RequestModel" saja membuktikan bahwa seluruh request telah diproses.
+- Saat mengubah pemeriksaan ini, pertahankan generasi preview, antrean perintah, dan lifecycle spawn/replace yang sudah dilindungi.

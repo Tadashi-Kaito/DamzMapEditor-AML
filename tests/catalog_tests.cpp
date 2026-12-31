@@ -1,12 +1,11 @@
 #include "catalog.h"
-
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <string>
 #include <set>
+#include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace damz::mapedit;
@@ -24,173 +23,157 @@ int main() {
     EntityCatalog catalog;
     catalog.LoadBuiltInDefaults();
     Check(catalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
-          "load bundled stock object categories");
+          "load bundled stock object and vehicle catalogue");
 
     const auto all = catalog.Filter(0, "");
-    Check(all.size() == catalog.All().size(), "empty query returns the full built-in catalog");
-
     const auto objects = catalog.Filter(1, "");
-    const auto actors = catalog.Filter(2, "");
-    const auto vehicles = catalog.Filter(3, "");
-    Check(objects.size() == 14309, "complete stock object catalog has 14,309 unique model IDs");
-    Check(actors.size() == 299, "complete stock PEDS.IDE catalog has 299 model IDs");
-    Check(vehicles.size() == 212, "complete stock vehicle catalog has 212 model IDs");
-    Check(!objects.empty() && !actors.empty() && !vehicles.empty(),
-          "all three entity categories are present after loading the stock data");
+    const auto vehicles = catalog.Filter(2, "");
+    Check(objects.size() == 14309, "all stock object entries remain available");
+    Check(std::any_of(objects.begin(), objects.end(), [](const CatalogEntry& entry) {
+              return entry.modelId == 1225;
+          }), "stock fallback collision model 1225 exists in the embedded catalogue");
+    Check(vehicles.size() == 212, "all stock vehicle entries remain available");
+    Check(all.size() == 14521, "combined catalogue contains objects and vehicles only");
+    Check(catalog.Filter(3, "").empty(), "stock object catalogue has no SA-MP-only entries");
 
-    std::set<int32_t> actorIds;
-    for (const CatalogEntry& entry : actors) {
-        Check(entry.type == EntityType::Actor && entry.source == "sa_stock",
-              "stock ped catalog contains stock actor rows only");
-        Check(entry.pedType >= 0 && entry.pedType <= 31,
-              "ped type metadata is present and within GTA's ePedType range");
-        Check(actorIds.insert(entry.modelId).second, "stock ped model IDs are unique");
+    std::set<int32_t> objectIds;
+    for (const CatalogEntry& entry : objects) {
+        Check(entry.type == EntityType::Object, "object filter returns objects only");
+        Check(!entry.name.empty() && !entry.category.empty() && !entry.modelName.empty(),
+              "object metadata remains intact");
+        Check(objectIds.insert(entry.modelId).second, "object model IDs remain unique");
     }
-    Check(actorIds.count(0) == 1 && actorIds.count(299) == 1,
-          "stock ped catalog includes CJ and Claude endpoints");
-    int maleActors = 0;
-    int femaleActors = 0;
-    int specialActors = 0;
-    bool foundFemaleWfyri = false;
-    bool foundSpecialMaccer = false;
-    for (const CatalogEntry& entry : actors) {
-        switch (GetActorGenderCategory(entry)) {
-            case ActorGenderCategory::Male: ++maleActors; break;
-            case ActorGenderCategory::Female:
-                ++femaleActors;
-                if (entry.modelId == 91) foundFemaleWfyri = true;
-                break;
-            case ActorGenderCategory::Special:
-                ++specialActors;
-                if (entry.modelId == 2) foundSpecialMaccer = true;
-                break;
-        }
-    }
-    Check(maleActors == 217 && femaleActors == 79 && specialActors == 3,
-          "all 299 stock actors are partitioned into male, female, and special groups");
-    Check(foundFemaleWfyri && foundSpecialMaccer,
-          "WFYRI is female and Maccer is special");
-    Check(actorIds.count(74) == 0,
-          "undefined PEDS.IDE model ID 74 is not fabricated");
-    for (int32_t id = 0; id <= 299; ++id) {
-        if (id == 74) continue;
-        Check(actorIds.count(id) == 1,
-              "every defined PEDS.IDE model ID is present exactly once");
-    }
+    Check(catalog.Categories(1).size() >= 45, "object categories remain available");
 
     std::set<int32_t> vehicleIds;
     for (const CatalogEntry& entry : vehicles) {
-        Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
-              "all stock vehicle classes are available");
-        Check(vehicleIds.insert(entry.modelId).second, "stock vehicle IDs are unique");
-        Check(entry.modelId >= 400 && entry.modelId <= 611,
-              "stock vehicle IDs remain in the GTA SA range 400-611");
+        Check(entry.type == EntityType::Vehicle, "vehicle filter returns vehicles only");
+        Check(!entry.name.empty() && !entry.category.empty() && !entry.modelName.empty(),
+              "vehicle metadata remains intact");
+        Check(IsAllowedVehicleClass(entry.vehicleClass), "vehicle class filtering remains valid");
+        Check(vehicleIds.insert(entry.modelId).second, "vehicle model IDs remain unique");
     }
-    Check(vehicleIds.size() == 212 && *vehicleIds.begin() == 400 && *vehicleIds.rbegin() == 611,
-          "all 212 stock vehicle IDs are represented");
+    Check(!catalog.Categories(2).empty(), "vehicle categories remain available");
+    Check(!catalog.Filter(1, "trafficcone").empty(), "object model search works");
+    Check(!catalog.Filter(1, "", "Transportation / Roads & Bridges & Tunnels").empty(),
+          "object category search works");
+    const auto infernus = catalog.Filter(2, "infernus");
+    Check(!infernus.empty() && std::all_of(infernus.begin(), infernus.end(),
+          [](const CatalogEntry& entry) { return entry.type == EntityType::Vehicle; }),
+          "vehicle search works");
 
-    for (const CatalogEntry& entry : vehicles) {
-        Check(entry.type == EntityType::Vehicle && IsAllowedVehicleClass(entry.vehicleClass),
-              "all stock vehicle classes are available");
-    }
+    EntityCatalog custom;
+    const std::string csv =
+        "object,1234,Test Object,Props,sa_stock,land,test_object,prop\n"
+        "actor,280,Old Ped,Ped,sa_stock,land,cop,cop,6\n"
+        "vehicle,411,Test Vehicle,Cars,sa_stock,land,infernus,car\n"
+        "object,-2000,SA-MP Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\n"
+        "object,19164,GTA SA Map 1,SA-MP Objects,samp_local,land,gtasamap1,gtasamap,19379,gtasamap1.dff,gtamap.txd\n"
+        "object,-2002,Auto Base,SA-MP Custom,samp_local,land,auto_base,auto,,auto_base.dff,auto_base.txd\n"
+        "object,-30001,Out Of Range,SA-MP Custom,samp_local,land,bad,bad,19379,bad.dff,bad.txd\n"
+        "object,20000,Invalid Positive ID,SA-MP Objects,samp_local,land,bad,bad,19379,bad.dff,bad.txd\n"
+        "object,-2001,Unsafe Path,SA-MP Custom,samp_local,land,bad,bad,19379,../bad.dff,bad.txd\n";
+    Check(custom.LoadCatalogText(csv), "custom catalogue accepts supported rows");
+    Check(custom.Filter(0, "").size() == 2 &&
+          custom.Filter(1, "").size() == 1 &&
+          custom.Filter(2, "").size() == 1 &&
+          custom.Filter(3, "").size() == 3,
+          "stock filters exclude SA-MP objects while the dedicated SA-MP filter retains them");
+    const auto samp = custom.Filter(3, "wallzzz");
+    Check(samp.size() == 1 && samp[0].modelId == -2000 &&
+          samp[0].source == "samp_local" && samp[0].baseModelId == 19379 &&
+          samp[0].dffFile == "wallzzz.dff" && samp[0].txdFile == "wallzzz.txd",
+          "SA-MP virtual object manifest preserves negative ID, base ID and asset files");
+    const auto defaultBase = custom.Filter(3, "Auto Base");
+    Check(defaultBase.size() == 1 && defaultBase[0].baseModelId == 1225,
+          "SA-MP rows without a base ID receive the verified stock fallback");
+    const auto gtastuffSamp = custom.Filter(3, "19164");
+    Check(gtastuffSamp.size() == 1 && gtastuffSamp[0].name == "GTA SA Map 1" &&
+          gtastuffSamp[0].baseModelId == 19379 &&
+          gtastuffSamp[0].dffFile == "gtasamap1.dff" &&
+          gtastuffSamp[0].txdFile == "gtamap.txd",
+          "positive GTAStuff-style SA-MP IDs preserve DFF/TXD and collision base metadata");
+    const auto sampCategories = custom.Categories(3);
+    Check(sampCategories.size() == 2 &&
+          std::find(sampCategories.begin(), sampCategories.end(), "SA-MP Custom") != sampCategories.end() &&
+          std::find(sampCategories.begin(), sampCategories.end(), "SA-MP Objects") != sampCategories.end(),
+          "SA-MP objects retain their separate assigned categories");
+    Check(custom.Filter(1, "wallzzz").empty(),
+          "SA-MP custom models do not leak into the stock GTA SA object tab");
+    Check(custom.Filter(3, "-30001").empty() && custom.Filter(3, "-2001").empty() &&
+          custom.Filter(3, "20000").empty(),
+          "SA-MP virtual and positive database ID ranges plus asset filenames are validated");
 
-    const auto byName = catalog.Filter(3, "infernus");
-    Check(byName.size() == 1 && byName[0].modelId == 411,
-          "catalog search is case-insensitive");
-    const auto byId = catalog.Filter(3, "596");
-    Check(byId.size() == 1 && byId[0].modelName == "copcarla",
-          "catalog search matches model IDs");
-
-    char path[] = "/tmp/damz-catalog-XXXXXX";
-    const int fd = ::mkstemp(path);
-    Check(fd >= 0, "create temporary custom catalog");
-    ::close(fd);
+    char sampRootTemplate[] = "/tmp/damz-samp-catalog-XXXXXX";
+    char* sampRootRaw = ::mkdtemp(sampRootTemplate);
+    Check(sampRootRaw != nullptr, "create temporary SA-MP asset directory");
+    const std::string sampRoot = sampRootRaw;
+    const std::string modelsDir = sampRoot + "/models";
+    const std::string texturesDir = sampRoot + "/textures";
+    Check(::mkdir(modelsDir.c_str(), 0775) == 0 &&
+          ::mkdir(texturesDir.c_str(), 0775) == 0,
+          "create temporary SA-MP models and textures folders");
     {
-        std::ofstream csv(path);
-        csv << "vehicle,400,Landstalker,Off Road,sa_stock,land\n";
-        csv << "vehicle,452,Speeder,Boat,samp_local,boat\n";
-        csv << "vehicle,593,Dodo,Plane,samp_local,plane\n";
-        csv << "vehicle,487,Maverick,Heli,samp_local,heli\n";
-        csv << "object,19000,SA-MP Test Object,Custom,samp_local,land\n";
+        std::ofstream dff(modelsDir + "/wallzzz.dff", std::ios::binary);
+        dff << "dff";
+        std::ofstream txd(texturesDir + "/wallzzz.txd", std::ios::binary);
+        txd << "txd";
+        std::ofstream sampDff(modelsDir + "/gtasamap1.dff", std::ios::binary);
+        sampDff << "dff";
+        std::ofstream sampTxd(texturesDir + "/gtamap.txd", std::ios::binary);
+        sampTxd << "txd";
+        std::ofstream autoDff(modelsDir + "/auto_dock.dff", std::ios::binary);
+        autoDff << "dff";
+        std::ofstream autoTxd(texturesDir + "/auto_dock.txd", std::ios::binary);
+        autoTxd << "txd";
+        std::ofstream orphanDff(modelsDir + "/orphan.dff", std::ios::binary);
+        orphanDff << "dff";
+        std::ofstream manifest(sampRoot + "/objects.csv");
+        manifest << "object,-2000,Wall,SA-MP Custom,samp_local,land,wall,wall,19379,wallzzz.dff,wallzzz.txd\n"
+                 << "object,19164,Map 1,SA-MP Objects,samp_local,land,gtasamap1,gtasamap,19379,gtasamap1.dff,gtamap.txd\n"
+                 << "object,-2001,Missing,SA-MP Custom,samp_local,land,missing,missing,19379,missing.dff,missing.txd\n";
     }
-
-    Check(catalog.LoadCustomCatalogFile(path), "load valid custom catalog entries");
-    std::remove(path);
-
-    const auto allAfterCustom = catalog.Filter(0, "");
-    const auto vehicleAfterCustom = catalog.Filter(3, "");
-    bool foundSampObject = false;
-    bool foundBoat = false;
-    bool foundPlane = false;
-    bool foundHeli = false;
-    for (const CatalogEntry& entry : allAfterCustom) {
-        if (entry.name == "SA-MP Test Object" && entry.source == "samp_local") foundSampObject = true;
-        if (entry.name == "Speeder") foundBoat = true;
-        if (entry.name == "Dodo") foundPlane = true;
-        if (entry.name == "Maverick") foundHeli = true;
-    }
-    Check(foundSampObject, "custom samp_local objects are supported");
-    Check(foundBoat && foundPlane && foundHeli,
-          "custom boat, plane, and heli vehicles are included");
-    Check(vehicleAfterCustom.size() == vehicles.size() + 4,
-          "all custom vehicle classes are added to the vehicle filter");
-    Check(vehicles.size() == 212, "all 212 stock vehicle IDE entries (IDs 400-611) are present");
-    std::set<int32_t> uniqueVehicleIds;
-    for (const CatalogEntry& entry : vehicles) {
-        Check(uniqueVehicleIds.insert(entry.modelId).second,
-              "stock vehicle model IDs are unique");
-    }
-
-    Check(actors.size() == 299, "all 299 defined stock ped IDE entries (IDs 0-299, excluding undefined ID 74) are present");
-    std::set<int32_t> uniqueActorIds;
-    for (const CatalogEntry& entry : actors) {
-        Check(entry.type == EntityType::Actor && !entry.modelName.empty() && entry.pedType >= 0 && entry.pedType <= 31,
-              "stock ped entries include a model identifier");
-        Check(uniqueActorIds.insert(entry.modelId).second,
-              "stock ped model IDs are unique");
-    }
-    const auto pedSearch = catalog.Filter(2, "bfyst");
-    Check(!pedSearch.empty() && std::any_of(pedSearch.begin(), pedSearch.end(),
-              [](const CatalogEntry& entry) { return entry.modelId == 13; }),
-          "ped search matches the original model/DFF identifier");
-    const auto copPed = catalog.Filter(2, "280");
-    Check(copPed.size() == 1 && copPed[0].pedType == 6,
-          "police ped keeps the COP population type");
-    const auto firePed = catalog.Filter(2, "277");
-    Check(firePed.size() == 1 && firePed[0].pedType == 19,
-          "firefighter ped keeps the FIREMAN population type");
-    const auto pedCategories = catalog.Categories(2);
-    Check(pedCategories.size() >= 6,
-          "ped catalog is separated into civilian, police, gang, and emergency categories");
-
-
-    // Full stock GTA SA placeable-object catalog: one row per unique model ID.
-    EntityCatalog stockObjects;
-    stockObjects.LoadBuiltInDefaults();
-    Check(stockObjects.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
-          "load the bundled GTA SA object catalog");
-    const auto allStockObjects = stockObjects.Filter(1, "");
-    Check(allStockObjects.size() >= 14000,
-          "stock object catalog includes the MTA browser and retail IDE model definitions");
-
-    std::set<int32_t> uniqueObjectIds;
-    for (const CatalogEntry& entry : allStockObjects) {
-        Check(entry.type == EntityType::Object &&
-                  (entry.source == "sa_stock" || entry.source.rfind("gta_sa_ide_", 0) == 0),
-              "bundled object catalog contains only stock MTA/retail IDE entries");
-        Check(!entry.category.empty() && !entry.modelName.empty(),
-              "stock object entries include category and model identifier");
-        Check(uniqueObjectIds.insert(entry.modelId).second,
-              "stock object model IDs are unique");
-    }
-    Check(stockObjects.Categories(1).size() >= 45,
-          "object catalog is separated into many distinct categories");
-    const auto modelSearch = stockObjects.Filter(1, "trafficcone");
-    Check(!modelSearch.empty(),
-          "search matches the original model/DFF identifier");
-    const auto categorySearch = stockObjects.Filter(1, "", "Transportation / Roads & Bridges & Tunnels");
-    Check(!categorySearch.empty(),
-          "category filter returns only entries from the selected group");
+    EntityCatalog sampManifest;
+    Check(sampManifest.LoadSampObjectManifest(sampRoot + "/objects.csv",
+                                               modelsDir, texturesDir),
+          "load SA-MP manifest when its DFF and TXD assets exist");
+    const auto availableSampObjects = sampManifest.Filter(3, "");
+    Check(availableSampObjects.size() == 3 &&
+          std::any_of(availableSampObjects.begin(), availableSampObjects.end(),
+              [](const CatalogEntry& entry) { return entry.modelId == -2000; }) &&
+          std::any_of(availableSampObjects.begin(), availableSampObjects.end(),
+              [](const CatalogEntry& entry) { return entry.modelId == 19164; }) &&
+          std::any_of(availableSampObjects.begin(), availableSampObjects.end(),
+              [](const CatalogEntry& entry) {
+                  return entry.name == "auto_dock" && entry.source == "samp_local" &&
+                         entry.baseModelId == 1225 && entry.dffFile == "auto_dock.dff" &&
+                         entry.txdFile == "auto_dock.txd";
+              }),
+          "manifest entries and automatically discovered matching DFF/TXD pairs are listed; orphan DFFs remain hidden");
+    EntityCatalog repeatedScan;
+    Check(repeatedScan.LoadSampObjectManifest(sampRoot + "/objects.csv", modelsDir, texturesDir),
+          "repeat SA-MP asset discovery");
+    const auto repeatedAuto = repeatedScan.Filter(3, "auto_dock");
+    const auto firstAuto = sampManifest.Filter(3, "auto_dock");
+    Check(firstAuto.size() == 1 && repeatedAuto.size() == 1 &&
+          firstAuto[0].modelId == repeatedAuto[0].modelId,
+          "automatically discovered virtual model IDs are stable between launches");
+    const auto loadedSampCategories = sampManifest.Categories(3);
+    Check(loadedSampCategories.size() == 2 &&
+          std::find(loadedSampCategories.begin(), loadedSampCategories.end(), "SA-MP Custom") != loadedSampCategories.end() &&
+          std::find(loadedSampCategories.begin(), loadedSampCategories.end(), "SA-MP Objects") != loadedSampCategories.end(),
+          "loaded positive and virtual SA-MP object categories are available to the dedicated menu");
+    ::unlink((modelsDir + "/wallzzz.dff").c_str());
+    ::unlink((texturesDir + "/wallzzz.txd").c_str());
+    ::unlink((modelsDir + "/gtasamap1.dff").c_str());
+    ::unlink((texturesDir + "/gtamap.txd").c_str());
+    ::unlink((modelsDir + "/auto_dock.dff").c_str());
+    ::unlink((texturesDir + "/auto_dock.txd").c_str());
+    ::unlink((modelsDir + "/orphan.dff").c_str());
+    ::unlink((sampRoot + "/objects.csv").c_str());
+    ::rmdir(modelsDir.c_str());
+    ::rmdir(texturesDir.c_str());
+    ::rmdir(sampRoot.c_str());
 
     std::cout << "catalog_tests: PASS\n";
     return 0;

@@ -18,6 +18,22 @@
 namespace damz::mapedit {
 namespace {
 
+bool IsSafeAssetBasename(const std::string& name, const char* extension) {
+    if (name.empty() || name.find('/') != std::string::npos ||
+        name.find(char(92)) != std::string::npos || name.find("..") != std::string::npos)
+        return false;
+    for (unsigned char ch : name) {
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    const std::string suffix(extension);
+    return lower.size() > suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 std::string EscapeJson(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -271,26 +287,6 @@ public:
         return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
     }
 
-    bool ReadAnim(AnimMetadata& anim) {
-        if (!Consume('{')) return false;
-        while (pos_ < s_.size()) {
-            SkipWs();
-            if (Consume('}')) return true;
-            std::string k;
-            if (!ReadString(k) || !Consume(':')) return false;
-            if (k == "dict") {
-                if (!ReadString(anim.dict)) return false;
-            } else if (k == "name") {
-                if (!ReadString(anim.name)) return false;
-            } else if (k == "loop") {
-                if (!ReadBool(anim.loop)) return false;
-            } else {
-                SkipValue();
-            }
-            Consume(',');
-        }
-        return false;
-    }
 
     bool ReadInteger(int32_t& out) {
         double value = 0.0;
@@ -313,9 +309,20 @@ public:
             SkipWs();
             if (Consume('}')) {
                 // Position and model are essential to reconstruct a live entity.
-                // Scale remains optional for compatibility with older mapping files.
+                // SA-MP simple-object IDs are virtual negative IDs and must
+                // retain their stock base model plus local DFF/TXD metadata.
+                const bool sampVirtualObject =
+                    ent.type == EntityType::Object &&
+                    ent.source == "samp_local" &&
+                    ent.modelId <= -1000 && ent.modelId >= -30000 &&
+                    ent.baseModelId >= 0 && ent.baseModelId < 20000 &&
+                    IsSafeAssetBasename(ent.dffFile, ".dff") &&
+                    IsSafeAssetBasename(ent.txdFile, ".txd");
+                const bool validModelId =
+                    (ent.modelId >= 0 && ent.modelId <= 100000) ||
+                    sampVirtualObject;
                 return haveUid && haveType && haveModelId && havePos && haveRot &&
-                       ent.key.uid != 0;
+                       ent.key.uid != 0 && validModelId;
             }
             std::string k;
             if (!ReadString(k) || !Consume(':')) return false;
@@ -335,13 +342,23 @@ public:
                 ent.type = EntityTypeFromString(type);
                 haveType = true;
             } else if (k == "model_id") {
-                if (haveModelId || !ReadInteger(ent.modelId) || ent.modelId < 0 ||
-                    ent.modelId > 100000) return false;
+                // Negative IDs are provisionally read here; the full entity is
+                // validated at the closing brace after source/base/DFF/TXD fields
+                // have been parsed, so only valid SA-MP virtual objects survive.
+                if (haveModelId || !ReadInteger(ent.modelId) ||
+                    ent.modelId < -30000 || ent.modelId > 100000) return false;
                 haveModelId = true;
             } else if (k == "label") {
                 if (!ReadString(ent.label)) return false;
             } else if (k == "source") {
                 if (!ReadString(ent.source)) return false;
+            } else if (k == "base_model_id") {
+                if (!ReadInteger(ent.baseModelId) ||
+                    ent.baseModelId < 0 || ent.baseModelId >= 20000) return false;
+            } else if (k == "dff_file") {
+                if (!ReadString(ent.dffFile)) return false;
+            } else if (k == "txd_file") {
+                if (!ReadString(ent.txdFile)) return false;
             } else if (k == "pos") {
                 if (havePos || !ReadVec3(ent.pos)) return false;
                 havePos = true;
@@ -360,7 +377,8 @@ public:
                     value.z < 0.1f || value.z > 10.0f) return false;
                 ent.axisScale = value;
             } else if (k == "anim") {
-                if (!ReadAnim(ent.anim)) return false;
+                // Legacy actor animation metadata is consumed but never applied.
+                SkipValue();
             } else {
                 SkipValue();
             }
@@ -397,7 +415,8 @@ public:
                     if (Consume(']')) break;
                     MapEntity ent;
                     if (!ReadEntity(ent, defaultSlot)) return false;
-                    outEntities.push_back(std::move(ent));
+                    if (ent.type != EntityType::LegacyActor)
+                        outEntities.push_back(std::move(ent));
                     Consume(',');
                 }
             } else {
@@ -542,7 +561,8 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
 
     bool first = true;
     for (const MapEntity& e : allEntities) {
-        if (e.key.ownerSlot != slot) continue;
+        if (e.key.ownerSlot != slot ||
+            (e.type != EntityType::Object && e.type != EntityType::Vehicle)) continue;
         if (!first) oss << ",\n";
         first = false;
         oss << "    {\n";
@@ -552,16 +572,16 @@ bool WriteSlotFileAtomic(const std::string& targetPath, const std::string& mapsD
         oss << "      \"model_id\": " << e.modelId << ",\n";
         oss << "      \"label\": \"" << EscapeJson(e.label) << "\",\n";
         oss << "      \"source\": \"" << EscapeJson(e.source) << "\",\n";
+        if (e.source == "samp_local" && e.modelId < 0) {
+            oss << "      \"base_model_id\": " << e.baseModelId << ",\n";
+            oss << "      \"dff_file\": \"" << EscapeJson(e.dffFile) << "\",\n";
+            oss << "      \"txd_file\": \"" << EscapeJson(e.txdFile) << "\",\n";
+        }
         oss << "      \"pos\": [" << e.pos.x << ", " << e.pos.y << ", " << e.pos.z << "],\n";
         oss << "      \"rot\": [" << e.rot.x << ", " << e.rot.y << ", " << e.rot.z << "],\n";
         oss << "      \"scale\": " << e.scale << ",\n";
         oss << "      \"axis_scale\": [" << e.axisScale.x << ", "
             << e.axisScale.y << ", " << e.axisScale.z << "]";
-        if (e.type == EntityType::Actor) {
-            oss << ",\n      \"anim\": { \"dict\": \"" << EscapeJson(e.anim.dict)
-                << "\", \"name\": \"" << EscapeJson(e.anim.name)
-                << "\", \"loop\": " << (e.anim.loop ? "true" : "false") << " }";
-        }
         oss << "\n    }";
     }
     oss << "\n  ]\n}\n";

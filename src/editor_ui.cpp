@@ -4,6 +4,7 @@
 #if DAMZ_HAS_IMGUI
 #include "imgui.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -31,7 +32,6 @@ static const char* VehicleClassTag(VehicleClass cls) {
 }
 
 static const char* EntityTag(const CatalogEntry& e) {
-    if (e.type == EntityType::Actor) return "ACT";
     if (e.type == EntityType::Vehicle) return VehicleClassTag(e.vehicleClass);
     return "OBJ";
 }
@@ -328,6 +328,61 @@ static void DrawMappingKeyboard(EditorState& state, float s) {
         state.newMappingName[0] = '\0';
     }
     ImGui::PopID();
+}
+
+static void DrawWorldTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
+    ImGui::TextColored(kAccent, "WORLD EDITOR");
+    ImGui::TextWrapped("Pilih bangunan atau prop statis bawaan GTA yang sedang ditatap kamera. Objek mapping dan kendaraan tidak disentuh.");
+    ImGui::Spacing();
+
+    ImGui::BeginDisabled(!state.worldRemovalReady || !cb.onWorldPickTarget);
+    if (TouchButton("PILIH OBJEK YANG DITATAP", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldPickTarget) {
+        cb.onWorldPickTarget();
+    }
+    ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    if (state.worldTargetValid) {
+        ImGui::TextColored(kSuccess, "TARGET TERPILIH");
+        ImGui::Text("Model ID: %d", state.worldTargetModelId);
+        ImGui::TextDisabled("Posisi: %.2f, %.2f, %.2f",
+                            state.worldTargetPos.x, state.worldTargetPos.y,
+                            state.worldTargetPos.z);
+    } else {
+        ImGui::TextDisabled("Belum ada target. Arahkan kamera ke bangunan map, lalu tekan Pilih.");
+    }
+
+    const float alpha = std::clamp(state.uiOpacity + 0.18f, 0.55f, 0.96f);
+    ImGui::PushStyleColor(ImGuiCol_Button,
+        WithAlpha(ImVec4(0.28f, 0.10f, 0.13f, 1.0f), alpha));
+    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+    ImGui::BeginDisabled(!state.worldTargetValid || !cb.onWorldDeleteTarget);
+    if (TouchButton("HAPUS OBJEK", ImVec2(-1.0f, 44.0f * s)) &&
+        cb.onWorldDeleteTarget) {
+        cb.onWorldDeleteTarget();
+    }
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(2);
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "PENGHAPUSAN TERSIMPAN");
+    ImGui::Text("%zu objek map dihapus", state.worldRemovedCount);
+    ImGui::BeginDisabled(!state.worldRemovalReady ||
+                         state.worldRemovedCount == 0 || !cb.onWorldUndo);
+    if (TouchButton("URUNGKAN HAPUS TERAKHIR", ImVec2(-1.0f, 40.0f * s)) &&
+        cb.onWorldUndo) {
+        cb.onWorldUndo();
+    }
+    ImGui::EndDisabled();
+
+    if (!state.worldRemovalReady) {
+        ImGui::TextColored(kDanger, "Penyimpanan World Editor belum tersedia.");
+    }
+    if (!state.lastStatus.empty()) {
+        ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
+    }
 }
 
 static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s) {
@@ -630,7 +685,7 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
                         state.selectedKey = entity.key;
                         state.transformControlsVisible = true;
                         state.backup = { true, entity.key, entity.pos, entity.rot,
-                                         entity.scale, entity.axisScale, entity.anim,
+                                         entity.scale, entity.axisScale,
                                          entity.type, entity.modelId, entity.label,
                                          entity.source, IsSlotDirty(state, entity.key.ownerSlot) };
                         state.uiMode = UiMode::Gizmo;
@@ -726,14 +781,12 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
 
     const float filterGap = ImGui::GetStyle().ItemSpacing.x;
-    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 3.0f) / 4.0f;
+    const float filterW = (ImGui::GetContentRegionAvail().x - filterGap * 2.0f) / 3.0f;
     if (DrawSegTab("Semua", state.catalogTypeFilter == 0, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Obj", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Objek", state.catalogTypeFilter == 1, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 1; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
     ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Aktor", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.actorGenderFilter = 0; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
-    ImGui::SameLine(0.0f, filterGap);
-    if (DrawSegTab("Kend", state.catalogTypeFilter == 3, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 3; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
+    if (DrawSegTab("Kendaraan", state.catalogTypeFilter == 2, state.uiOpacity, tabH, filterW)) { state.catalogTypeFilter = 2; state.catalogCategoryFilter[0] = '\0'; state.searchQuery[0] = '\0'; }
 
     // Keep category choices cached too; there are roughly fifty stock object groups.
     struct CatalogFilterCache {
@@ -742,7 +795,6 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         int typeFilter = -1;
         std::string query;
         std::string category;
-        int genderFilter = -1;
         std::vector<std::string> categories;
         std::vector<size_t> indices;
     };
@@ -768,23 +820,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
     static bool categoryPickerOpen = false;
     static TouchScrollState categoryTouchScroll;
-    if (state.catalogTypeFilter == 2) {
-        // Actor-only gender filter: male models, female models, and special peds.
-        const float genderGap = ImGui::GetStyle().ItemSpacing.x;
-        const float genderW = (ImGui::GetContentRegionAvail().x - genderGap * 3.0f) / 4.0f;
-        if (DrawSegTab("Semua", state.actorGenderFilter == 0, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 0;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Male", state.actorGenderFilter == 1, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 1;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Female", state.actorGenderFilter == 2, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 2;
-        ImGui::SameLine(0.0f, genderGap);
-        if (DrawSegTab("Spesial", state.actorGenderFilter == 3, state.uiOpacity, tabH, genderW))
-            state.actorGenderFilter = 3;
-    } else {
-        ImGui::SetNextItemWidth(-1.0f);
+    ImGui::SetNextItemWidth(-1.0f);
         const char* categoryPreview = state.catalogCategoryFilter[0]
             ? state.catalogCategoryFilter : "Semua kategori";
         if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
@@ -838,13 +874,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             ImGui::End();
         }
     
-    }
-
     const std::string selectedCategory(state.catalogCategoryFilter);
     if (cache.source != &catalog || cache.sourceSize != sourceSize ||
         cache.typeFilter != state.catalogTypeFilter ||
-        cache.query != query || cache.category != selectedCategory ||
-        cache.genderFilter != state.actorGenderFilter) {
+        cache.query != query || cache.category != selectedCategory) {
         cache.indices = catalog.FilterIndices(state.catalogTypeFilter,
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
@@ -853,15 +886,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         cache.typeFilter = state.catalogTypeFilter;
         cache.query = query;
         cache.category = selectedCategory;
-        cache.genderFilter = state.actorGenderFilter;
-        if (state.catalogTypeFilter == 2 && state.actorGenderFilter != 0) {
-            const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
-                state.actorGenderFilter - 1);
-            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
-                [&](size_t index) {
-                    return GetActorGenderCategory(catalog.All()[index]) != wanted;
-                }), cache.indices.end());
-        }
+        // Only object and vehicle catalogue entries are retained.
     }
 
     const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
@@ -878,8 +903,8 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
     if (cache.indices.empty()) {
         ImGui::TextWrapped("Tidak ada model yang cocok. Pilih kategori lain atau atur ulang pencarian.");
         if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
-            state.catalogCategoryFilter[0] = '\\0';
-            state.searchQuery[0] = '\\0';
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
             cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
             cache.query.clear();
             cache.category.clear();
@@ -897,9 +922,6 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         kindLabel = "OBJEK";
         openLabel = "OKE";
     } else if (state.catalogTypeFilter == 2) {
-        kindLabel = "AKTOR";
-        openLabel = "OKE";
-    } else if (state.catalogTypeFilter == 3) {
         kindLabel = "KENDARAAN";
         openLabel = "OKE";
     }
@@ -921,6 +943,151 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
 
 }
 
+static void DrawSampTab(EditorState& state, const EntityCatalog& catalog,
+                           const EditorUiCallbacks& cb, float s) {
+    const float btnH = 42.0f * s;
+    const float keyboardButtonWidth = 78.0f * s;
+
+    ImGui::TextColored(kAccent, "OBJEK SA-MP");
+    ImGui::TextDisabled("Khusus model custom SA-MP dengan aset DFF dan TXD lokal.");
+
+    ImGui::SetNextItemWidth(std::max(80.0f,
+        ImGui::GetContentRegionAvail().x - keyboardButtonWidth - 6.0f * s));
+    TouchInputTextWithHint("##samp_search", "Cari ID / nama / model DFF...", state.searchQuery,
+                           sizeof(state.searchQuery));
+    if (ImGui::IsItemActivated()) state.searchKeyboardOpen = true;
+    ImGui::SameLine(0.0f, 6.0f * s);
+    if (TouchButton(state.searchKeyboardOpen ? "TUTUP" : "KEYS",
+                    ImVec2(keyboardButtonWidth, 36.0f * s))) {
+        state.searchKeyboardOpen = !state.searchKeyboardOpen;
+    }
+    if (state.searchKeyboardOpen) DrawSearchKeyboard(state, s);
+
+    struct SampCatalogFilterCache {
+        const EntityCatalog* source = nullptr;
+        size_t sourceSize = 0;
+        std::string query;
+        std::string category;
+        std::vector<std::string> categories;
+        std::vector<size_t> indices;
+    };
+    static SampCatalogFilterCache cache;
+    const size_t sourceSize = catalog.All().size();
+    const std::string query(state.searchQuery);
+
+    if (cache.source != &catalog || cache.sourceSize != sourceSize) {
+        cache.categories = catalog.Categories(3);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        const std::string selected = state.catalogCategoryFilter;
+        if (!selected.empty() &&
+            std::find(cache.categories.begin(), cache.categories.end(), selected) == cache.categories.end()) {
+            state.catalogCategoryFilter[0] = '\0';
+        }
+    }
+
+    static bool categoryPickerOpen = false;
+    static TouchScrollState categoryTouchScroll;
+    ImGui::SetNextItemWidth(-1.0f);
+    const char* categoryPreview = state.catalogCategoryFilter[0]
+        ? state.catalogCategoryFilter : "Semua kategori SA-MP";
+    if (TouchButton(categoryPreview, ImVec2(-1.0f, btnH))) {
+        categoryPickerOpen = !categoryPickerOpen;
+        categoryTouchScroll = TouchScrollState{};
+    }
+
+    if (categoryPickerOpen) {
+        const ImVec2 anchor = ImGui::GetItemRectMin();
+        const ImVec2 anchorMax = ImGui::GetItemRectMax();
+        const float popupW = anchorMax.x - anchor.x;
+        const float availableBelow = ImGui::GetIO().DisplaySize.y - anchorMax.y - 12.0f * s;
+        const float availableAbove = anchor.y - 12.0f * s;
+        const bool placeAbove = availableBelow < 140.0f * s && availableAbove > availableBelow;
+        const float popupH = std::max(120.0f * s, std::min(260.0f * s,
+            placeAbove ? availableAbove : availableBelow));
+        ImGui::SetNextWindowPos(
+            ImVec2(anchor.x, placeAbove ? anchor.y - popupH - 4.0f * s : anchorMax.y + 4.0f * s),
+            ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(popupW, std::max(120.0f * s, popupH)), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.98f);
+        const ImGuiWindowFlags popupFlags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (ImGui::Begin("##DamzSampCategoryPicker", &categoryPickerOpen, popupFlags)) {
+            TouchBeginChild("##DamzSampCategoryPickerList", ImVec2(0, 0), false,
+                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            const bool categorySwipeActive = ApplyTouchDragScroll(categoryTouchScroll);
+            ImGui::BeginDisabled(categorySwipeActive);
+            const bool allSelected = state.catalogCategoryFilter[0] == '\0';
+            if (TouchSelectable("Semua kategori SA-MP", allSelected, 0, ImVec2(0, btnH))) {
+                state.catalogCategoryFilter[0] = '\0';
+                state.searchQuery[0] = '\0';
+                categoryPickerOpen = false;
+            }
+            for (const std::string& category : cache.categories) {
+                const bool selected = category == state.catalogCategoryFilter;
+                if (TouchSelectable(category.c_str(), selected, 0, ImVec2(0, btnH))) {
+                    std::snprintf(state.catalogCategoryFilter, sizeof(state.catalogCategoryFilter),
+                                  "%s", category.c_str());
+                    state.searchQuery[0] = '\0';
+                    categoryPickerOpen = false;
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::EndChild();
+        }
+        ImGui::End();
+    }
+
+    const std::string selectedCategory(state.catalogCategoryFilter);
+    if (cache.source != &catalog || cache.sourceSize != sourceSize ||
+        cache.query != query || cache.category != selectedCategory) {
+        cache.indices = catalog.FilterIndices(3, state.searchQuery, state.catalogCategoryFilter);
+        cache.source = &catalog;
+        cache.sourceSize = sourceSize;
+        cache.query = query;
+        cache.category = selectedCategory;
+    }
+
+    const bool canSpawn = IsSlotLoaded(state, state.activeSlot);
+    ImGui::TextDisabled("%zu objek SA-MP cocok dengan kategori/filter", cache.indices.size());
+    if (!canSpawn) {
+        ImGui::TextColored(kMuted, "Muat mapping terlebih dahulu untuk mulai spawn.");
+    }
+
+    if (cache.indices.empty()) {
+        ImGui::TextWrapped(
+            "Belum ada objek SA-MP yang siap dipakai. Pastikan objects.csv memiliki kategori, "
+            "virtual ID, base model ID, serta file DFF dan TXD yang tersedia di folder SA-MP.");
+        if (TouchButton("Atur ulang filter SA-MP", ImVec2(-1.0f, 38.0f * s))) {
+            state.catalogCategoryFilter[0] = '\0';
+            state.searchQuery[0] = '\0';
+            cache.indices = catalog.FilterIndices(3, "", "");
+            cache.query.clear();
+            cache.category.clear();
+        }
+        return;
+    }
+
+    const CatalogEntry& firstEntry = catalog.All()[cache.indices.front()];
+    ImGui::Separator();
+    ImGui::TextColored(kAccent, "KATEGORI OBJEK SA-MP");
+    ImGui::TextDisabled("Dipilih: %s",
+        selectedCategory.empty() ? "Semua kategori SA-MP" : selectedCategory.c_str());
+    ImGui::TextWrapped(
+        "Tekan OKE untuk memunculkan objek pertama pada kategori ini. Gunakan Sebelumnya/Berikutnya "
+        "untuk mencari objek lain.");
+    ImGui::TextDisabled("Model pertama: [%d] %s", firstEntry.modelId, firstEntry.name.c_str());
+
+    ImGui::BeginDisabled(!canSpawn || !cb.onSpawnEntity);
+    if (TouchButton("OKE", ImVec2(-1.0f, 48.0f * s)) && cb.onSpawnEntity) {
+        cb.onSpawnEntity(firstEntry);
+        state.selectedCatalogIndex = -1;
+    }
+    ImGui::EndDisabled();
+}
+
 static void DrawEditTab(EditorState& state, float s) {
     ImGui::TextColored(kAccent, "TAMPILAN");
     ImGui::TextDisabled("Atur tampilan panel editor.");
@@ -939,7 +1106,7 @@ static void DrawEditTab(EditorState& state, float s) {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(kAccent, "TRANSFORMASI");
-    ImGui::TextDisabled("Kecepatan geser dan rotasi objek.");
+    ImGui::TextDisabled("Kecepatan geser dan rotasi objek/kendaraan.");
     ImGui::SetNextItemWidth(-1.0f);
     TouchSliderFloat("##speed", &state.gizmoSpeed, 0.1f, 5.0f, "%.1fx");
 
@@ -972,11 +1139,9 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
     }
 
     const float s = std::clamp(state.uiScale, 0.85f, 2.20f);
-    const bool isActor = (ent->type == EntityType::Actor);
     const float w = std::clamp(350.0f * s, 292.0f, displayW * 0.72f);
-    const float panelBaseHeight = state.transformControlsVisible
-        ? (isActor ? 640.0f : 560.0f)
-        : 250.0f;
+    const float panelBaseHeight = state.transformControlsVisible ? 560.0f :
+        (ent->source == "samp_local" ? 320.0f : 250.0f);
     const float h = std::min(panelBaseHeight * s, displayH - 18.0f);
     ImGui::SetNextWindowPos(ImVec2(displayW - w - 10.0f, displayH - h - 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
@@ -1000,7 +1165,6 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             const EntityCatalog* catalog = nullptr;
             size_t catalogSize = 0;
             int typeFilter = -1;
-            int genderFilter = -1;
             std::string query;
             std::string category;
             EntityType entityType = EntityType::Object;
@@ -1013,23 +1177,19 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         static NavigationCache nav;
         const std::string navQuery(state.searchQuery);
         const std::string navCategory(state.catalogCategoryFilter);
+        // The live picker must use the same source partition as the selected entity.
+        // SA-MP virtual objects are intentionally excluded from stock filter 0/1.
+        const int32_t navigationTypeFilter =
+            ent->source == "samp_local" ? 3 : state.catalogTypeFilter;
         if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
-            nav.typeFilter != state.catalogTypeFilter ||
-            nav.genderFilter != state.actorGenderFilter || nav.query != navQuery ||
+            nav.typeFilter != navigationTypeFilter ||
+            nav.query != navQuery ||
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
-            nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
+            nav.visible = catalog.FilterIndices(navigationTypeFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
-            if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
-                const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(
-                    state.actorGenderFilter - 1);
-                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
-                    [&](size_t index) {
-                        return GetActorGenderCategory(catalog.All()[index]) != wanted;
-                    }), nav.visible.end());
-            }
             nav.current = -1;
             if (state.pendingCatalogIndex >= 0) {
                 for (size_t i = 0; i < nav.visible.size(); ++i) {
@@ -1051,8 +1211,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             }
             nav.catalog = &catalog;
             nav.catalogSize = catalog.All().size();
-            nav.typeFilter = state.catalogTypeFilter;
-            nav.genderFilter = state.actorGenderFilter;
+            nav.typeFilter = navigationTypeFilter;
             nav.query = navQuery;
             nav.category = navCategory;
             nav.entityType = ent->type;
@@ -1073,8 +1232,26 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 ImGui::TextWrapped("%s", candidate->name.c_str());
                 ImGui::TextDisabled("Model ID: %d  |  %d / %zu",
                                     candidate->modelId, current + 1, visible.size());
+                if (candidate->source == "samp_local") {
+                    ImGui::TextDisabled("SA-MP Model ID | Base GTA: %d",
+                                        candidate->baseModelId);
+                    ImGui::TextDisabled("DFF: %s | TXD: %s",
+                                        candidate->dffFile.c_str(),
+                                        candidate->txdFile.c_str());
+                    if (candidate->dffFile == "tde.dff" ||
+                        candidate->txdFile == "tde.txd") {
+                        ImGui::TextWrapped(
+                            "Catatan: aset ini adalah sprite HUD/TextDraw, "
+                            "bukan contoh properti 3D biasa.");
+                    }
+                }
             } else {
                 ImGui::TextDisabled("Tidak ada model yang cocok dengan kategori ini.");
+            }
+
+            if (!state.lastStatus.empty()) {
+                ImGui::Separator();
+                ImGui::TextWrapped("Status: %s", state.lastStatus.c_str());
             }
 
             const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -1115,7 +1292,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
 
         // Stage 2 contains transform controls only; model browsing stays on
         // the preceding dedicated picker screen.
-        ImGui::TextColored(kAccent, "ATUR OBJEK");
+        ImGui::TextColored(kAccent, "ATUR ENTITAS");
         ImGui::Text("%s", ent->label.c_str());
         ImGui::TextDisabled("Model ID: %d", ent->modelId);
         ImGui::Separator();
@@ -1127,96 +1304,92 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         const float dimensionStep = 0.05f * state.dimensionSpeed;
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float halfW = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-
         const ImVec2 axisButton(halfW, 38.0f * s);
-        ImGui::TextColored(kAccent, "GERAKAN");
-        ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
-        TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
-        ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek.");
-        if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
-        if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Maju", axisButton)) { ent->pos.y += moveStep; changed = true; }
-        if (TouchRepeatButton("Turun", axisButton)) { ent->pos.z -= moveStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Naik", axisButton)) { ent->pos.z += moveStep; changed = true; }
 
-        ImGui::Spacing();
-        ImGui::TextColored(kAccent, "ROTASI");
-        ImGui::TextDisabled("Kecepatan rotasi: %.1fx (0.1–20.0x)", state.rotateSpeed);
-        TouchSliderFloat("##rotate_speed", &state.rotateSpeed, 0.1f, 20.0f, "%.1fx");
-        ImGui::TextDisabled("Tekan dan tahan untuk memutar objek.");
-        if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
-        if (TouchRepeatButton("Miring kiri", axisButton)) { ent->rot.y -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Miring kanan", axisButton)) { ent->rot.y += rotateStep; changed = true; }
-        if (TouchRepeatButton("Putar kiri", axisButton)) { ent->rot.z -= rotateStep; changed = true; }
-        ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
+        const auto drawMovementControls = [&]() {
+            ImGui::TextColored(kAccent, "GERAKAN");
+            ImGui::TextDisabled("Kecepatan gerak: %.1fx (0.1–20.0x)", state.moveSpeed);
+            TouchSliderFloat("##move_speed", &state.moveSpeed, 0.1f, 20.0f, "%.1fx");
+            ImGui::TextDisabled("Tekan dan tahan untuk menggeser objek/kendaraan.");
+            if (TouchRepeatButton("Kiri", axisButton)) { ent->pos.x -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Kanan", axisButton)) { ent->pos.x += moveStep; changed = true; }
+            if (TouchRepeatButton("Mundur", axisButton)) { ent->pos.y -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Maju", axisButton)) { ent->pos.y += moveStep; changed = true; }
+            if (TouchRepeatButton("Turun", axisButton)) { ent->pos.z -= moveStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Naik", axisButton)) { ent->pos.z += moveStep; changed = true; }
+        };
+
+        const auto drawRotationControls = [&]() {
+            ImGui::Spacing();
+            ImGui::TextColored(kAccent, "ROTASI");
+            ImGui::TextDisabled("Kecepatan rotasi: %.1fx (0.1–20.0x)", state.rotateSpeed);
+            TouchSliderFloat("##rotate_speed", &state.rotateSpeed, 0.1f, 20.0f, "%.1fx");
+            ImGui::TextDisabled("Tekan dan tahan untuk mengubah arah hadap.");
+            if (TouchRepeatButton("Tunduk", axisButton)) { ent->rot.x -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Tengadah", axisButton)) { ent->rot.x += rotateStep; changed = true; }
+            if (TouchRepeatButton("Miring kiri", axisButton)) { ent->rot.y -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Miring kanan", axisButton)) { ent->rot.y += rotateStep; changed = true; }
+            if (TouchRepeatButton("Putar kiri", axisButton)) { ent->rot.z -= rotateStep; changed = true; }
+            ImGui::SameLine(); if (TouchRepeatButton("Putar kanan", axisButton)) { ent->rot.z += rotateStep; changed = true; }
+        };
+
+        drawMovementControls();
+        drawRotationControls();
 
         if (ent->type == EntityType::Object) {
-            ImGui::Spacing();
-            ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
-            ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
-            TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
-            ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
-            if (TouchRepeatButton("Perkecil", axisButton)) {
-                ent->scale = std::max(0.1f, ent->scale - scaleStep);
-                changed = true;
-            }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Perbesar", axisButton)) {
-                ent->scale = std::min(10.0f, ent->scale + scaleStep);
-                changed = true;
-            }
+                ImGui::Spacing();
+                ImGui::TextColored(kAccent, "SKALA KESELURUHAN");
+                ImGui::TextDisabled("Kecepatan skala: %.1fx (0.1–20.0x)", state.scaleSpeed);
+                TouchSliderFloat("##scale_speed", &state.scaleSpeed, 0.1f, 20.0f, "%.1fx");
+                ImGui::TextDisabled("Mengubah semua dimensi dengan proporsi yang sama.");
+                if (TouchRepeatButton("Perkecil", axisButton)) {
+                    ent->scale = std::max(0.1f, ent->scale - scaleStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Perbesar", axisButton)) {
+                    ent->scale = std::min(10.0f, ent->scale + scaleStep);
+                    changed = true;
+                }
 
-            ImGui::Spacing();
-            ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
-            ImGui::TextDisabled("Kecepatan dimensi: %.1fx (0.1–20.0x)", state.dimensionSpeed);
-            TouchSliderFloat("##dimension_speed", &state.dimensionSpeed, 0.1f, 20.0f, "%.1fx");
-            ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
-            ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
-                                ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
+                ImGui::Spacing();
+                ImGui::TextColored(kAccent, "DIMENSI TERPISAH");
+                ImGui::TextDisabled("Kecepatan dimensi: %.1fx (0.1–20.0x)", state.dimensionSpeed);
+                TouchSliderFloat("##dimension_speed", &state.dimensionSpeed, 0.1f, 20.0f, "%.1fx");
+                ImGui::TextDisabled("Panjang, lebar, dan tinggi dapat diatur sendiri.");
+                ImGui::TextDisabled("Panjang: %.2fx   Lebar: %.2fx   Tinggi: %.2fx",
+                                    ent->axisScale.y, ent->axisScale.x, ent->axisScale.z);
 
-            if (TouchRepeatButton("Panjang -", axisButton)) {
-                ent->axisScale.y = std::max(0.1f, ent->axisScale.y - dimensionStep);
-                changed = true;
+                if (TouchRepeatButton("Panjang -", axisButton)) {
+                    ent->axisScale.y = std::max(0.1f, ent->axisScale.y - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Panjang +", axisButton)) {
+                    ent->axisScale.y = std::min(10.0f, ent->axisScale.y + dimensionStep);
+                    changed = true;
+                }
+                if (TouchRepeatButton("Lebar -", axisButton)) {
+                    ent->axisScale.x = std::max(0.1f, ent->axisScale.x - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Lebar +", axisButton)) {
+                    ent->axisScale.x = std::min(10.0f, ent->axisScale.x + dimensionStep);
+                    changed = true;
+                }
+                if (TouchRepeatButton("Tinggi -", axisButton)) {
+                    ent->axisScale.z = std::max(0.1f, ent->axisScale.z - dimensionStep);
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (TouchRepeatButton("Tinggi +", axisButton)) {
+                    ent->axisScale.z = std::min(10.0f, ent->axisScale.z + dimensionStep);
+                    changed = true;
+                }
             }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Panjang +", axisButton)) {
-                ent->axisScale.y = std::min(10.0f, ent->axisScale.y + dimensionStep);
-                changed = true;
-            }
-            if (TouchRepeatButton("Lebar -", axisButton)) {
-                ent->axisScale.x = std::max(0.1f, ent->axisScale.x - dimensionStep);
-                changed = true;
-            }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Lebar +", axisButton)) {
-                ent->axisScale.x = std::min(10.0f, ent->axisScale.x + dimensionStep);
-                changed = true;
-            }
-            if (TouchRepeatButton("Tinggi -", axisButton)) {
-                ent->axisScale.z = std::max(0.1f, ent->axisScale.z - dimensionStep);
-                changed = true;
-            }
-            ImGui::SameLine();
-            if (TouchRepeatButton("Tinggi +", axisButton)) {
-                ent->axisScale.z = std::min(10.0f, ent->axisScale.z + dimensionStep);
-                changed = true;
-            }
-        }
 
         if (changed && cb.onTransformChanged) cb.onTransformChanged(*ent);
-
-        if (isActor) {
-            ImGui::Separator();
-            char dictBuf[64] = {};
-            char nameBuf[64] = {};
-            std::strncpy(dictBuf, ent->anim.dict.c_str(), sizeof(dictBuf) - 1);
-            std::strncpy(nameBuf, ent->anim.name.c_str(), sizeof(nameBuf) - 1);
-            if (TouchInputText("Grup Animasi", dictBuf, sizeof(dictBuf))) ent->anim.dict = dictBuf;
-            if (TouchInputText("Nama Animasi", nameBuf, sizeof(nameBuf))) ent->anim.name = nameBuf;
-            TouchCheckbox("Ulangi animasi", &ent->anim.loop);
-        }
 
         ImGui::Spacing();
         const float btnH = 42.0f * s;
@@ -1372,12 +1545,36 @@ void DrawMapEditorUi(EditorState& state,
 
             const float tabH = 36.0f * s;
             const float tabGap = ImGui::GetStyle().ItemSpacing.x;
-            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 2.0f) / 3.0f;
-            if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Maps;
+            const float tabW = (ImGui::GetContentRegionAvail().x - tabGap * 4.0f) / 5.0f;
+            if (DrawSegTab("Peta", state.railTab == RailTab::Maps, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::Maps;
+            }
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Catalog;
+            if (DrawSegTab("Katalog", state.railTab == RailTab::Catalog, state.uiOpacity, tabH, tabW)) {
+                if (state.railTab != RailTab::Catalog) {
+                    state.searchQuery[0] = '\0';
+                    state.catalogCategoryFilter[0] = '\0';
+                    state.searchKeyboardOpen = false;
+                }
+                state.railTab = RailTab::Catalog;
+            }
             ImGui::SameLine(0.0f, tabGap);
-            if (DrawSegTab("Pengaturan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) state.railTab = RailTab::Edit;
+            if (DrawSegTab("SA-MP", state.railTab == RailTab::Samp, state.uiOpacity, tabH, tabW)) {
+                if (state.railTab != RailTab::Samp) {
+                    state.searchQuery[0] = '\0';
+                    state.catalogCategoryFilter[0] = '\0';
+                    state.searchKeyboardOpen = false;
+                }
+                state.railTab = RailTab::Samp;
+            }
+            ImGui::SameLine(0.0f, tabGap);
+            if (DrawSegTab("Dunia", state.railTab == RailTab::World, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::World;
+            }
+            ImGui::SameLine(0.0f, tabGap);
+            if (DrawSegTab("Setelan", state.railTab == RailTab::Edit, state.uiOpacity, tabH, tabW)) {
+                state.railTab = RailTab::Edit;
+            }
             ImGui::Spacing();
             ImGui::Separator();
 
@@ -1385,6 +1582,10 @@ void DrawMapEditorUi(EditorState& state,
                 DrawMapsTab(state, callbacks, s);
             } else if (state.railTab == RailTab::Catalog) {
                 DrawCatalogTab(state, catalog, callbacks, s);
+            } else if (state.railTab == RailTab::Samp) {
+                DrawSampTab(state, catalog, callbacks, s);
+            } else if (state.railTab == RailTab::World) {
+                DrawWorldTab(state, callbacks, s);
             } else {
                 DrawEditTab(state, s);
             }

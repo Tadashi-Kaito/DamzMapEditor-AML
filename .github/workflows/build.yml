@@ -42,6 +42,9 @@ jobs:
       - name: Run protected core lifecycle checks
         run: python3 tests/protected_core_checks.py
 
+      - name: Verify mapping-only feature boundary
+        run: python3 tests/mapping_only_boundary_tests.py
+
       - name: Setup Android NDK r26d
         uses: nttld/setup-ndk@v1
         id: setup-ndk
@@ -68,20 +71,14 @@ jobs:
 
       - name: Package plugin ZIP
         run: |
-          mkdir -p dist/package/catalog
+          mkdir -p dist/package/SA-MP/models dist/package/SA-MP/textures dist/package/SA-MP/collision
           install -m 0644 build/arm64-v8a/libDamzMapEditor64.so dist/package/libDamzMapEditor64.so
-          install -m 0644 catalog/gta_sa_objects.csv dist/package/catalog/gta_sa_objects.csv
-          cat > dist/package/INSTALL.txt <<'EOF'
-          DamzMapEditor AML - Android ARM64
-
-          1. Copy libDamzMapEditor64.so to your Android Mod Loader mod folder.
-          2. Launch GTA San Andreas Android 2.10 (64-bit).
-
-          The full stock object, vehicle, and actor/ped catalog is embedded in the plugin.
-          The included catalog/gta_sa_objects.csv contains all stock entity catalog rows and is provided as a reference/backup;
-          it is not required to be copied to the game data folder.
-          This build targets arm64-v8a only.
-          EOF
+          # The stock GTA object catalog is embedded in the plugin at build time; do not ship a duplicate CSV.
+          # Ship the SA-MP manifest template and asset instructions only.
+          # Third-party game model binaries are not redistributed by this project.
+          install -m 0644 catalog/samp_objects.example.csv dist/package/SA-MP/objects.csv.example
+          install -m 0644 catalog/SA-MP-ASSET-GUIDE.md dist/package/SA-MP/README.txt
+          # Keep the ZIP focused on the plugin and runtime SA-MP assets.
           (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
           unzip -l dist/DamzMapEditor64.zip
           unzip -t dist/DamzMapEditor64.zip
@@ -94,3 +91,12 @@ jobs:
           path: dist/DamzMapEditor64.zip
           if-no-files-found: error
           compression-level: 0
+
+      - name: Upload complete GTA SA stock object catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA-SA-Complete-Object-Catalog
+          path: catalog/gta_sa_objects.csv
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

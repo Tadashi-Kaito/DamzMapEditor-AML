@@ -8,11 +8,13 @@
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdarg>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <dlfcn.h>
 #include <deque>
@@ -50,10 +52,7 @@ constexpr int kTouchPush    = 2;
 constexpr int kTouchMove    = 3;
 constexpr float kDegToRad   = 0.01745329251994329577f;
 constexpr int kStreamingRequestFlags = 0x10; // PRIORITY_REQUEST: prioritize async map spawns without blocking the game thread.
-constexpr int kSpecialActorRequestFlags = 0x10; // PRIORITY_REQUEST; ped reference count keeps it resident
-constexpr int kSpecialModelIdBase = 290;
-constexpr int kSpecialActorSlotCount = 10;
-constexpr uint16_t kSpecialActorStreamTimeoutFrames = 900;
+constexpr uint16_t kModelStreamTimeoutFrames = 900;
 
 struct QueuedTouch {
     int action; // 0 = down, 1 = up, 2 = move
@@ -82,14 +81,26 @@ enum class WorldCmdType {
 struct LiveEntity {
     void* ptr = nullptr;
     EntityType type = EntityType::Object;
-    int32_t modelId = 0; // effective game model ID (special actors use 290..299)
+    int32_t modelId = 0; // GTA engine model ID (base ID for SA-MP virtual objects)
     uint16_t randomSeed = 0;
-    int8_t specialSlot = -1;
+    void* ownedRwFrame = nullptr; // non-null for a cloned SA-MP simple-model atomic
 };
 
-struct SpecialActorSlotState {
-    int32_t sourceModelId = -1;
-    uint32_t referenceCount = 0;
+struct SampModelAsset {
+    int32_t txdSlot = -1;
+    void* templateAtomic = nullptr;
+    void* templateFrame = nullptr;
+};
+
+struct WorldRemovalRecord {
+    int32_t modelId = -1;
+    Vec3 pos {};
+};
+
+struct WorldUndoEntry {
+    WorldRemovalRecord record {};
+    void* entity = nullptr;
+    uint16_t randomSeed = 0;
 };
 
 struct WorldCommand {
@@ -102,11 +113,13 @@ struct WorldCommand {
     float scale = 1.0f;
     bool snapToGround = false; // only for newly spawned catalog entries
     Vec3 axisScale { 1.0f, 1.0f, 1.0f };
-    uint16_t modelLoadAttempts = 0; // actor spawn waits for its streamed model
-    int8_t specialSlot = -1;        // reserved special-character slot, if any
-    bool specialRequestIssued = false;
+    uint16_t modelLoadAttempts = 0;
     bool modelRequestIssued = false;
     uint64_t generation = 0; // nonzero for replaceable live catalog previews
+    std::string source = "sa_stock";
+    int32_t baseModelId = -1;
+    std::string dffFile;
+    std::string txdFile;
 };
 
 /*
@@ -131,14 +144,32 @@ struct PlaceableLayout {
     SimpleTransformLayout transform;
     MatrixLayout* matrix;
 };
-struct PoolLayout {
-    void* storage;
-    uint8_t* flags;
-    int32_t size;
-    int32_t freeIndex;
-    uint8_t ownsArrays;
-    uint8_t dealWithNoMemory;
+struct RwObjectLayout {
+    uint8_t type, subType, flags, privateFlags;
+    void* parent;
 };
+struct RwLLLinkLayout { void* next; void* previous; };
+struct RwVec3Layout { float x, y, z; };
+struct RwMatrixStorageLayout {
+    RwVec3Layout right; uint32_t flags;
+    RwVec3Layout up; uint32_t pad1;
+    RwVec3Layout at; uint32_t pad2;
+    RwVec3Layout pos; uint32_t pad3;
+};
+struct RwFrameLayout {
+    RwObjectLayout object;
+    RwLLLinkLayout inDirtyListLink;
+    RwMatrixStorageLayout modelling;
+};
+static_assert(sizeof(RwObjectLayout) == 16, "Unexpected RenderWare object layout");
+static_assert(offsetof(RwObjectLayout, parent) == 8, "Unexpected RenderWare parent offset");
+static_assert(sizeof(RwLLLinkLayout) == 16, "Unexpected RenderWare link layout");
+static_assert(sizeof(RwMatrixStorageLayout) == 64, "Unexpected RenderWare matrix layout");
+static_assert(offsetof(RwFrameLayout, modelling) == 32, "Unexpected RenderWare frame matrix offset");
+constexpr uint32_t kRwMatrixInternalIdentity = 0x00020000u;
+constexpr uint32_t kRwMatrixTypeOrthonormal = 0x00000003u;
+
+;
 struct StreamingInfoLayout {
     int16_t nextIndex;
     int16_t prevIndex;
@@ -165,11 +196,27 @@ static_assert(offsetof(MatrixLayout, tx) == 48, "Unexpected CMatrix translation 
 static_assert(offsetof(EntityPrefixLayout, rwObject) == 0x20, "Unexpected CEntity RW object offset");
 static_assert(offsetof(EntityPrefixLayout, randomSeed) == 0x30, "Unexpected CEntity random seed offset");
 static_assert(offsetof(EntityPrefixLayout, modelIndex) == 0x32, "Unexpected CEntity model index offset");
-static_assert(offsetof(PoolLayout, flags) == 8, "Unexpected CPool flags offset");
-static_assert(offsetof(PoolLayout, size) == 16, "Unexpected CPool size offset");
 static_assert(offsetof(StreamingInfoLayout, status) == 16, "Unexpected CStreamingInfo status offset");
 static_assert(sizeof(StreamingInfoLayout) == 20, "Unexpected CStreamingInfo size");
 static_assert(sizeof(MatrixLayout) == 80, "Unexpected ARM64 CMatrix size");
+
+struct RwObjectHasFrameLayout {
+    RwObjectLayout object;
+    RwLLLinkLayout frameLink;
+    void* sync;
+};
+struct RpAtomicCallbackPrefixLayout {
+    RwObjectHasFrameLayout object;
+    void* resourceEntry;
+    void* geometry;
+    float boundingSphere[4];
+    float worldBoundingSphere[4];
+    void* clump;
+    RwLLLinkLayout clumpLink;
+    void* renderCallBack;
+};
+static_assert(offsetof(RpAtomicCallbackPrefixLayout, renderCallBack) == 112,
+              "Unexpected ARM64 RenderWare RpAtomic callback offset");
 constexpr size_t kCObjectScaleOffset = 0x1C0; // CObject::m_fScale in GTA SA Android ARM64 2.10
 constexpr uint64_t kEntityBackfaceCulledMask = 1ULL << 27; // CEntity::m_bBackfaceCulled, flags bit 27
 constexpr uint64_t kEntityVisibleMask = 1ULL << 7; // CEntity::m_bIsVisible; CreateRwObject returns early when unset.
@@ -178,17 +225,38 @@ using FindPlayerPedFn       = void* (*)(int);
 using FindPlayerCoorsFn     = Vec3 (*)(int);
 using FindGroundZFn         = float (*)(float, float);
 using RequestModelFn        = void (*)(int, int);
-using RequestSpecialCharFn   = void (*)(int, const char*, int);
-using LoadAllModelsFn       = void (*)(bool);
 using CObjectCreateFn       = void* (*)(int, bool);
 using CreateRwObjectFn      = void (*)(void*);
 using CreateCarForScriptFn  = void* (*)(int, Vec3, uint8_t);
-using PopulationAddPedFn    = void* (*)(int, uint32_t, const Vec3&, bool);
 using CWorldAddRemoveFn     = void (*)(void*);
 using EntityPointerValidFn  = bool (*)(void*);
+using Find3rdPersonCamTargetVectorFn = bool (*)(void*, float, Vec3, Vec3*, Vec3*);
+using ProcessLineOfSightFn = bool (*)(const Vec3*, const Vec3*, void*, void**, bool, bool, bool, bool, bool, bool, bool, bool);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
+using SetPlaceableOrientationFn = void (*)(void*, float, float, float);
+using AllocatePlaceableMatrixFn = void (*)(void*);
 using UpdateEntityFn        = void (*)(void*);
+using PlaceMarkerConeFn     = void (*)(uint64_t, Vec3&, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t, float, int16_t, uint8_t);
+using CalcScreenCoorsFn      = bool (*)(const Vec3&, Vec3*, float*, float*, bool, bool);
+using TxdAddSlotFn           = int32_t (*)(const char*, const char*, bool);
+using TxdFindSlotFn          = int32_t (*)(const char*);
+using TxdLoadFn              = bool (*)(int32_t, const char*);
+using TxdRemoveSlotFn        = void (*)(int32_t);
+using TxdSetCurrentFn        = void (*)(int32_t, const char*);
+using TxdStackFn             = void (*)();
+using RwStreamOpenFn         = void* (*)(int32_t, int32_t, const void*);
+using RwStreamFindChunkFn    = bool (*)(void*, uint32_t, uint32_t*, uint32_t*);
+using RwStreamCloseFn        = bool (*)(void*, void*);
+using RpClumpStreamReadFn    = void* (*)(void*);
+using RpClumpDestroyFn       = void (*)(void*);
+using RpGetFirstAtomicFn     = void* (*)(void*);
+using RpAtomicCloneFn        = void* (*)(void*);
+using RpAtomicDestroyFn      = bool (*)(void*);
+using RwFrameCreateFn        = void* (*)();
+using RwFrameDestroyFn       = bool (*)(void*);
+using RpAtomicSetFrameFn     = void* (*)(void*, void*);
+using EntityDeleteRwObjectFn = void (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -199,12 +267,16 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
-static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
-static std::mutex g_specialActorSlotMutex;
+static std::unordered_map<int32_t, SampModelAsset> g_sampModelAssets;
+static bool g_selectionMarkerVisible = false;
+static Vec3 g_lastSelectionMarkerPosition {};
 static std::string g_logPath;
+static bool g_logSessionStarted = false;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
+static void* g_orig3dMarkersUpdate = nullptr;
+static bool g_markerUpdateHooked = false;
 static void* g_origTouchEvent = nullptr;
 
 // Resolved GTA SA symbols
@@ -212,27 +284,56 @@ static FindPlayerPedFn       g_findPlayerPed = nullptr;
 static FindPlayerCoorsFn     g_findPlayerCoors = nullptr;
 static FindGroundZFn         g_findGroundZ = nullptr;
 static RequestModelFn        g_requestModel = nullptr;
-static RequestSpecialCharFn   g_requestSpecialChar = nullptr;
-static LoadAllModelsFn       g_loadAllModels = nullptr;
 static CObjectCreateFn       g_cobjectCreate = nullptr;
 static CreateCarForScriptFn  g_createCarForScript = nullptr;
-static PopulationAddPedFn    g_populationAddPed = nullptr;
 static CWorldAddRemoveFn     g_worldAdd = nullptr;
 static CWorldAddRemoveFn     g_worldRemove = nullptr;
 static CWorldAddRemoveFn     g_worldRemoveRefs = nullptr;
+static void* g_origWorldAdd = nullptr;
+static EntityPointerValidFn  g_isBuildingPointerValid = nullptr;
+static Find3rdPersonCamTargetVectorFn g_find3rdPersonCamTargetVector = nullptr;
+static ProcessLineOfSightFn g_processLineOfSight = nullptr;
+static void* g_theCamera = nullptr;
+static void** g_ignoreEntity = nullptr;
+static std::vector<WorldRemovalRecord> g_worldRemovalRecords;
+static std::vector<WorldUndoEntry> g_worldUndoStack;
+static void* g_worldSelectedBuilding = nullptr;
+static int32_t g_worldSelectedModelId = -1;
+static uint16_t g_worldSelectedRandomSeed = 0;
+static Vec3 g_worldSelectedPosition {};
+static std::atomic<bool> g_worldPickRequested{false};
+static std::atomic<bool> g_worldDeleteRequested{false};
+static std::atomic<bool> g_worldUndoRequested{false};
 static EntityPointerValidFn  g_isObjectPointerValid = nullptr;
 static EntityPointerValidFn  g_isVehiclePointerValid = nullptr;
-static EntityPointerValidFn  g_isPedPointerValid = nullptr;
-static void** g_objectPoolGlobal = nullptr;
-static void** g_vehiclePoolGlobal = nullptr;
-static void** g_pedPoolGlobal = nullptr;
-static void** g_pedIntelligencePoolGlobal = nullptr;
-static void** g_taskPoolGlobal = nullptr;
 static const StreamingInfoLayout* g_streamingInfoArray = nullptr;
 static uintptr_t g_streamingInfoSymbolAddress = 0;
 static uintptr_t g_streamingInfoArrayBaseSymbolAddress = 0;
 static MatrixSetRotateFn     g_matrixSetRotate = nullptr;
+static SetPlaceableOrientationFn g_setPlaceableOrientation = nullptr;
+static AllocatePlaceableMatrixFn g_allocatePlaceableMatrix = nullptr;
 static UpdateEntityFn        g_updateRwFrame = nullptr;
+static PlaceMarkerConeFn     g_placeMarkerCone = nullptr;
+static CalcScreenCoorsFn      g_calcScreenCoors = nullptr;
+static TxdAddSlotFn           g_txdAddSlot = nullptr;
+static TxdFindSlotFn          g_txdFindSlot = nullptr;
+static TxdLoadFn              g_txdLoad = nullptr;
+static TxdRemoveSlotFn        g_txdRemoveSlot = nullptr;
+static TxdSetCurrentFn        g_txdSetCurrent = nullptr;
+static TxdStackFn             g_txdPushCurrent = nullptr;
+static TxdStackFn             g_txdPopCurrent = nullptr;
+static RwStreamOpenFn         g_rwStreamOpen = nullptr;
+static RwStreamFindChunkFn    g_rwStreamFindChunk = nullptr;
+static RwStreamCloseFn        g_rwStreamClose = nullptr;
+static RpClumpStreamReadFn    g_rpClumpStreamRead = nullptr;
+static RpClumpDestroyFn       g_rpClumpDestroy = nullptr;
+static RpGetFirstAtomicFn     g_getFirstAtomic = nullptr;
+static RpAtomicCloneFn        g_rpAtomicClone = nullptr;
+static RpAtomicDestroyFn      g_rpAtomicDestroy = nullptr;
+static RwFrameCreateFn        g_rwFrameCreate = nullptr;
+static RwFrameDestroyFn       g_rwFrameDestroy = nullptr;
+static RpAtomicSetFrameFn     g_rpAtomicSetFrame = nullptr;
+static void*                  g_atomicDefaultRenderCallBack = nullptr;
 static volatile uint8_t*     g_userPause = nullptr;
 static volatile uint8_t*     g_codePause = nullptr;
 
@@ -254,7 +355,7 @@ static bool g_lastLoggedVisible = false;
 static bool g_loggedFirstDraw = false;
 
 static void WriteLog(const char* fmt, ...) {
-    char msg[512];
+    char msg[1024];
     va_list args;
     va_start(args, fmt);
     std::vsnprintf(msg, sizeof(msg), fmt, args);
@@ -275,45 +376,45 @@ static void WriteLog(const char* fmt, ...) {
     std::fclose(f);
 }
 
-static bool IsSpecialActorModelId(int32_t modelId) {
-    // Truth and Maccer are PED_TYPE_SPC characters stored in the extra objects
-    // directory; they must be assigned to CStreaming's dedicated 290..299 slots.
-    return modelId == 1 || modelId == 2;
+static bool BeginLogSession() {
+    if (g_logSessionStarted) return true;
+    if (g_logPath.empty()) return false;
+
+    // Keep one diagnostic file per GTA process/session. The previous session is
+    // intentionally discarded here; WriteLog() appends all events for this run.
+    FILE* f = std::fopen(g_logPath.c_str(), "w");
+    if (!f) {
+        const int error = errno;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Could not reset session log '%s': %s (errno %d).",
+                            g_logPath.c_str(), std::strerror(error), error);
+        return false;
+    }
+
+    g_logSessionStarted = true;
+    const std::time_t now = std::time(nullptr);
+    std::tm tmBuf {};
+    localtime_r(&now, &tmBuf);
+    char ts[32];
+    std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
+    std::fprintf(f, "[%s] === New GTA SA session ===\n", ts);
+    const bool flushed = std::fflush(f) == 0;
+    const int closeResult = std::fclose(f);
+    if (!flushed || closeResult != 0) {
+        const int error = errno ? errno : EIO;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "Session log header write failed for '%s': %s (errno %d).",
+                            g_logPath.c_str(), std::strerror(error), error);
+        return false;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+                        "Started fresh session log: %s", g_logPath.c_str());
+    return true;
 }
 
-static int ReserveSpecialActorSlot(int32_t sourceModelId,
-                                      const StreamingInfoLayout* streamingInfo) {
-    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
-    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
-        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        if (state.sourceModelId == sourceModelId) {
-            ++state.referenceCount;
-            return slot;
-        }
-    }
-    if (!streamingInfo) return -1;
-    for (int slot = 0; slot < kSpecialActorSlotCount; ++slot) {
-        auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-        const auto& gameSlot = streamingInfo[kSpecialModelIdBase + slot];
-        // Special-character slots are shared with the game. Never replace an
-        // occupied or actively requested slot owned by a mission/game system.
-        if (state.referenceCount == 0 && gameSlot.status == 0 &&
-            (gameSlot.flags & 0x06u) == 0) {
-            state.sourceModelId = sourceModelId;
-            state.referenceCount = 1;
-            return slot;
-        }
-    }
-    return -1;
-}
 
-static void ReleaseSpecialActorSlot(int slot) {
-    if (slot < 0 || slot >= kSpecialActorSlotCount) return;
-    std::lock_guard<std::mutex> lock(g_specialActorSlotMutex);
-    auto& state = g_specialActorSlots[static_cast<size_t>(slot)];
-    if (state.referenceCount > 0) --state.referenceCount;
-    if (state.referenceCount == 0) state.sourceModelId = -1;
-}
+
 
 static int64_t NowMs() {
     using namespace std::chrono;
@@ -657,8 +758,25 @@ static void InitDataDirectories() {
         root = kDataRootPrimary;
     }
 
-    const std::array<std::string, 6> directories = {
-        root,
+    std::string error;
+    g_state.dataRoot = root;
+    if (!EnsureDirTree(root, &error)) {
+        g_state.lastStatus = "Gagal menyiapkan Android_unprotected: " + error;
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG,
+                            "ERROR: Android_unprotected root setup failed: %s (package=%s fastman=%d allFiles=%d).",
+                            error.c_str(), androidContext.packageName.c_str(),
+                            androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
+        return;
+    }
+
+    // Reset the prior run once per plugin load, then keep appending this run's
+    // diagnostics. WriteLog() still closes each entry so crash diagnostics survive.
+    g_logPath = root + "/DamzMapEditor.log";
+    if (!BeginLogSession()) {
+        g_state.lastStatus = "Folder log tidak bisa dibuat atau ditulis.";
+    }
+
+    const std::array<std::string, 5> directories = {
         root + "/maps",
         root + "/SA-MP",
         root + "/SA-MP/models",
@@ -666,10 +784,8 @@ static void InitDataDirectories() {
         root + "/SA-MP/collision"
     };
 
-    std::string error;
     for (const std::string& directory : directories) {
         if (!EnsureDirTree(directory, &error)) {
-            g_state.dataRoot = root;
             g_state.lastStatus = "Gagal menyiapkan Android_unprotected: " + error;
             WriteLog("ERROR: Android_unprotected directory setup failed: %s (package=%s fastman=%d allFiles=%d).",
                      error.c_str(), androidContext.packageName.c_str(),
@@ -679,16 +795,11 @@ static void InitDataDirectories() {
     }
 
     if (!IsDirectoryWritable(root + "/maps", &error)) {
-        g_state.dataRoot = root;
         g_state.lastStatus = "Folder Android_unprotected/maps tidak bisa ditulis: " + error;
         WriteLog("ERROR: Android_unprotected map folder is not writable: %s", error.c_str());
         return;
     }
 
-    g_state.dataRoot = root;
-    // Persist diagnostics in the same writable MapEditor directory. Each
-    // WriteLog call closes the file, so the last stage survives a native crash.
-    g_logPath = root + "/DamzMapEditor.log";
     g_state.lastStatus = "Penyimpanan aktif: Android_unprotected/data/" +
         (androidContext.packageName.empty() ? std::string("com.rockstargames.gtasa") :
          androidContext.packageName) + "/files/DamzMods/MapEditor/maps";
@@ -696,6 +807,31 @@ static void InitDataDirectories() {
              (root + "/maps").c_str(), androidContext.packageName.c_str(),
              androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
 }
+static void EnsureSampManifestTemplate() {
+    const std::string path = g_state.dataRoot + "/SA-MP/objects.csv";
+    if (::access(path.c_str(), F_OK) == 0) return;
+    FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file) {
+        WriteLog("WARN: cannot create SA-MP manifest template: %s (errno=%d).",
+                 path.c_str(), errno);
+        return;
+    }
+    std::fputs(
+        "# DamzMapEditor SA-MP simple object manifest\n"
+        "# Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile\n"
+        "# modelId: SA-MP virtual ID (-1000..-30000) or positive database ID (18632..19999)\n"
+        "# baseModelId: verified stock GTA object used for collision and fallback; required\n"
+        "# Place DFF in SA-MP/models and TXD in SA-MP/textures.\n"
+        "# Example (uncomment after copying both files):\n"
+        "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,1225,wallzzz.dff,wallzzz.txd\n",
+        file);
+    if (std::fclose(file) != 0) {
+        WriteLog("WARN: failed to finish SA-MP manifest template: %s.", path.c_str());
+    } else {
+        WriteLog("Created SA-MP manifest template: %s.", path.c_str());
+    }
+}
+
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
     if (cmd.cmd == WorldCmdType::Spawn) {
@@ -712,8 +848,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
                 // A streaming retry from an older picker selection must never
                 // replace a newer Previous/Next choice.
                 if (it->generation > cmd.generation) return;
-                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
-                *it = cmd;
+                                *it = cmd;
                 return;
             }
             ++it;
@@ -750,8 +885,7 @@ static void EnqueueWorldCommand(const WorldCommand& cmd) {
             if (it->cmd == WorldCmdType::UpdateTransform) {
                 it = g_worldCmdQueue.erase(it);
             } else if (it->cmd == WorldCmdType::Spawn) {
-                if (it->specialSlot >= 0) ReleaseSpecialActorSlot(it->specialSlot);
-                it = g_worldCmdQueue.erase(it);
+                                it = g_worldCmdQueue.erase(it);
             } else {
                 hasPendingDelete = true;
                 ++it;
@@ -780,6 +914,274 @@ static Vec3 GetEntityPosition(void* gameEnt) {
         return { placeable->matrix->tx, placeable->matrix->ty, placeable->matrix->tz };
     }
     return { placeable->transform.x, placeable->transform.y, placeable->transform.z };
+}
+
+
+static bool IsFinitePosition(const Vec3& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+           std::fabs(p.x) < 20000.0f && std::fabs(p.y) < 20000.0f &&
+           std::fabs(p.z) < 20000.0f;
+}
+
+static bool SameWorldRemoval(const WorldRemovalRecord& record, int32_t modelId,
+                             const Vec3& pos) {
+    if (record.modelId != modelId) return false;
+    const float dx = record.pos.x - pos.x;
+    const float dy = record.pos.y - pos.y;
+    const float dz = record.pos.z - pos.z;
+    return (dx * dx + dy * dy + dz * dz) <= 0.0225f; // 15 cm tolerance
+}
+
+static bool MatchesDeletedWorldBuilding(int32_t modelId, const Vec3& pos) {
+    for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
+        if (SameWorldRemoval(record, modelId, pos)) return true;
+    }
+    return false;
+}
+
+static std::string WorldRemovalFilePath() {
+    return g_state.dataRoot.empty() ? std::string()
+                                    : g_state.dataRoot + "/world_removals.csv";
+}
+
+static bool SaveWorldRemovalRecords(std::string* outError = nullptr) {
+    if (outError) outError->clear();
+    const std::string path = WorldRemovalFilePath();
+    if (path.empty()) {
+        if (outError) *outError = "Folder penyimpanan World Editor belum siap.";
+        return false;
+    }
+    const std::string tempPath = path + ".tmp";
+    FILE* file = std::fopen(tempPath.c_str(), "w");
+    if (!file) {
+        if (outError) *outError = "Tidak bisa membuat daftar penghapusan.";
+        return false;
+    }
+    bool ok = std::fprintf(file, "# DamzMapEditor world removals v1\n") > 0;
+    for (const WorldRemovalRecord& record : g_worldRemovalRecords) {
+        if (!ok) break;
+        ok = std::fprintf(file, "%d,%.4f,%.4f,%.4f\n",
+                          record.modelId, record.pos.x, record.pos.y, record.pos.z) > 0;
+    }
+    if (ok) ok = std::fflush(file) == 0;
+    if (ok) ok = ::fsync(::fileno(file)) == 0;
+    if (std::fclose(file) != 0) ok = false;
+    if (ok) ok = (::rename(tempPath.c_str(), path.c_str()) == 0);
+    if (!ok) {
+        const int error = errno;
+        ::unlink(tempPath.c_str());
+        if (outError) *outError = "Gagal menyimpan daftar penghapusan (errno " +
+                                  std::to_string(error) + ").";
+        return false;
+    }
+    return true;
+}
+
+static void LoadWorldRemovalRecords() {
+    g_worldRemovalRecords.clear();
+    g_worldSelectedBuilding = nullptr;
+    g_worldUndoStack.clear();
+    const std::string path = WorldRemovalFilePath();
+    if (!path.empty()) {
+        FILE* file = std::fopen(path.c_str(), "r");
+        if (file) {
+            constexpr size_t kMaxWorldRemovalRecords = 4096;
+            char line[256];
+            while (std::fgets(line, sizeof(line), file) &&
+                   g_worldRemovalRecords.size() < kMaxWorldRemovalRecords) {
+                int modelId = -1;
+                Vec3 pos {};
+                unsigned groupId = 0;
+                unsigned seedValue = 0;
+
+                // Read the original v1 layout and the later v2/v3 layouts safely.
+                // The restored single-target editor stores only model + position,
+                // so the group/seed metadata is intentionally flattened here.
+                const int v3Fields = std::sscanf(
+                    line, "%u,%d,%u,%f,%f,%f",
+                    &groupId, &modelId, &seedValue,
+                    &pos.x, &pos.y, &pos.z);
+                if (v3Fields == 6) {
+                    if (groupId == 0 || seedValue > 65535) continue;
+                } else {
+                    groupId = 0;
+                    seedValue = 0;
+                    const int v2Fields = std::sscanf(
+                        line, "%u,%d,%f,%f,%f",
+                        &groupId, &modelId, &pos.x, &pos.y, &pos.z);
+                    if (v2Fields != 5) {
+                        if (std::sscanf(line, "%d,%f,%f,%f",
+                                        &modelId, &pos.x, &pos.y, &pos.z) != 4) {
+                            continue;
+                        }
+                    } else if (groupId == 0) {
+                        continue;
+                    }
+                }
+                if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos)) continue;
+                const bool duplicate = std::any_of(
+                    g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
+                    [&](const WorldRemovalRecord& r) {
+                        return SameWorldRemoval(r, modelId, pos);
+                    });
+                if (!duplicate) g_worldRemovalRecords.push_back({modelId, pos});
+            }
+            std::fclose(file);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        g_state.worldRemovalReady = !path.empty();
+        g_state.worldRemovedCount = g_worldRemovalRecords.size();
+        g_state.worldTargetValid = false;
+        g_state.worldTargetModelId = -1;
+    }
+    WriteLog("World Editor removal list loaded: %zu records (file=%s).",
+             g_worldRemovalRecords.size(), path.c_str());
+}
+
+static bool PickWorldBuilding(int32_t* outModelId, uint16_t* outRandomSeed,
+                              Vec3* outPosition, Vec3* outMarkerPosition,
+                              void** outEntity) {
+    if (!outModelId || !outRandomSeed || !outPosition ||
+        !outMarkerPosition || !outEntity ||
+        !g_findPlayerPed || !g_findPlayerCoors || !g_theCamera ||
+        !g_find3rdPersonCamTargetVector || !g_processLineOfSight ||
+        !g_isBuildingPointerValid || !g_ignoreEntity || !g_worldRemove ||
+        !g_origWorldAdd || !g_worldAdd) return false;
+    void* player = g_findPlayerPed(-1);
+    if (!player) return false;
+    const Vec3 playerPos = g_findPlayerCoors(-1);
+    Vec3 rayStart {}, rayEnd {};
+    if (!g_find3rdPersonCamTargetVector(g_theCamera, 200.0f, playerPos,
+                                        &rayStart, &rayEnd) ||
+        !IsFinitePosition(rayStart) || !IsFinitePosition(rayEnd)) return false;
+
+    alignas(16) uint8_t colPointStorage[0x100] {};
+    void* hitEntity = nullptr;
+    void* previousIgnore = *g_ignoreEntity;
+    *g_ignoreEntity = player;
+    const bool hit = g_processLineOfSight(&rayStart, &rayEnd, colPointStorage,
+                                          &hitEntity, true, false, false, false,
+                                          false, false, false, false);
+    *g_ignoreEntity = previousIgnore;
+    if (!hit || !hitEntity || !g_isBuildingPointerValid(hitEntity)) return false;
+
+    // CColPoint starts with the exact world-space surface hit at offset 0x00;
+    // its surface normal follows at offset 0x10. Use the hit point for the
+    // selection marker instead of floating the marker above the building origin.
+    const Vec3 hitPosition =
+        *reinterpret_cast<const Vec3*>(colPointStorage);
+    const Vec3 hitNormal =
+        *reinterpret_cast<const Vec3*>(colPointStorage + 0x10);
+    if (!IsFinitePosition(hitPosition)) return false;
+
+    Vec3 markerPosition = hitPosition;
+    const float normalLengthSq =
+        hitNormal.x * hitNormal.x + hitNormal.y * hitNormal.y +
+        hitNormal.z * hitNormal.z;
+    if (IsFinitePosition(hitNormal) && std::isfinite(normalLengthSq) &&
+        normalLengthSq > 0.25f && normalLengthSq < 4.0f) {
+        const float inverseLength = 1.0f / std::sqrt(normalLengthSq);
+        constexpr float kMarkerSurfaceOffset = 0.08f;
+        markerPosition.x += hitNormal.x * inverseLength * kMarkerSurfaceOffset;
+        markerPosition.y += hitNormal.y * inverseLength * kMarkerSurfaceOffset;
+        markerPosition.z += hitNormal.z * inverseLength * kMarkerSurfaceOffset;
+    }
+
+    const auto* prefix = static_cast<const EntityPrefixLayout*>(hitEntity);
+    const int32_t modelId = prefix->modelIndex;
+    const Vec3 pos = GetEntityPosition(hitEntity);
+    if (modelId < 0 || modelId >= 20000 || !IsFinitePosition(pos) ||
+        MatchesDeletedWorldBuilding(modelId, pos)) return false;
+    *outModelId = modelId;
+    *outRandomSeed = prefix->randomSeed;
+    *outPosition = pos;
+    *outMarkerPosition = markerPosition;
+    *outEntity = hitEntity;
+    return true;
+}
+
+static void HookedWorldAdd(void* entity) {
+    if (entity && g_isBuildingPointerValid &&
+        g_isBuildingPointerValid(entity)) {
+        const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+        const Vec3 pos = GetEntityPosition(entity);
+        if (prefix->modelIndex >= 0 && prefix->modelIndex < 20000 &&
+            IsFinitePosition(pos) &&
+            MatchesDeletedWorldBuilding(prefix->modelIndex, pos)) {
+            return; // Keep this IPL building out of the world after streaming/reload.
+        }
+    }
+    if (g_origWorldAdd) reinterpret_cast<CWorldAddRemoveFn>(g_origWorldAdd)(entity);
+}
+
+// Before the first full-matrix rotation, use the position currently displayed by
+// the entity's root RenderWare frame. A ped can have a simple transform and a
+// frame that has already been advanced by game processing; promoting the stale
+// simple-transform coordinates would make the first rotation visibly move it.
+static bool TryGetEntityRwFramePosition(void* gameEnt, Vec3* position) {
+    if (!gameEnt || !position) return false;
+    const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+    if (!entity->rwObject) return false;
+    const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+    if (!rwObject->parent) return false;
+    const auto* frame = static_cast<const RwFrameLayout*>(rwObject->parent);
+    position->x = frame->modelling.pos.x;
+    position->y = frame->modelling.pos.y;
+    position->z = frame->modelling.pos.z;
+    return true;
+}
+
+static bool SyncEntityRwMatrix(void* gameEnt) {
+    if (!gameEnt) return false;
+
+    const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+    if (!entity->rwObject) return false;
+
+    const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+    if (!rwObject->parent) return false;
+
+    auto* frame = static_cast<RwFrameLayout*>(rwObject->parent);
+    RwMatrixStorageLayout* destination = &frame->modelling;
+    const auto* placeable = static_cast<const PlaceableLayout*>(gameEnt);
+
+    if (placeable->matrix) {
+        const MatrixLayout& matrix = *placeable->matrix;
+        destination->right.x = matrix.xx;
+        destination->right.y = matrix.yx;
+        destination->right.z = matrix.zx;
+        destination->up.x = matrix.xy;
+        destination->up.y = matrix.yy;
+        destination->up.z = matrix.zy;
+        destination->at.x = matrix.xz;
+        destination->at.y = matrix.yz;
+        destination->at.z = matrix.zz;
+        destination->pos.x = matrix.tx;
+        destination->pos.y = matrix.ty;
+        destination->pos.z = matrix.tz;
+    } else {
+        // Mirror CSimpleTransform::UpdateRwMatrix for an upright entity.
+        const float heading = placeable->transform.heading;
+        const float c = std::cos(heading);
+        const float s = std::sin(heading);
+        destination->right.x = c;
+        destination->right.y = s;
+        destination->right.z = 0.0f;
+        destination->up.x = -s;
+        destination->up.y = c;
+        destination->up.z = 0.0f;
+        destination->at.x = 0.0f;
+        destination->at.y = 0.0f;
+        destination->at.z = 1.0f;
+        destination->pos.x = placeable->transform.x;
+        destination->pos.y = placeable->transform.y;
+        destination->pos.z = placeable->transform.z;
+    }
+
+    // Exact flag invalidation performed by RenderWare's RwMatrixUpdate.
+    destination->flags &= ~(kRwMatrixInternalIdentity | kRwMatrixTypeOrthonormal);
+    return true;
 }
 
 static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot,
@@ -820,7 +1222,16 @@ static void ApplyEntityTransform(void* gameEnt, const Vec3& pos, const Vec3& rot
         *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(gameEnt) +
                                   kCObjectScaleOffset) = scale;
     }
+    // CEntity::UpdateRwMatrix is inline in this game build; mirror its
+    // RwFrame::modelling copy before propagating the frame to child objects.
+    const bool rwMatrixSync = SyncEntityRwMatrix(gameEnt);
     if (g_updateRwFrame) g_updateRwFrame(gameEnt);
+    if (!rwMatrixSync) {
+        const auto* entity = static_cast<const EntityPrefixLayout*>(gameEnt);
+        const auto* rwObject = static_cast<const RwObjectLayout*>(entity->rwObject);
+        WriteLog("WARN: RenderWare transform sync unavailable entity=%p rwObject=%p parent=%p.",
+                 gameEnt, entity->rwObject, rwObject ? rwObject->parent : nullptr);
+    }
 }
 
 static void RefreshStreamingInfoPointer() {
@@ -860,55 +1271,221 @@ static bool IsStreamingModelLoaded(int32_t modelId) {
     return g_streamingInfoArray[modelId].status == 1;
 }
 
-static bool DestroyGameEntity(const LiveEntity& live) {
-    const auto releaseSpecialSlot = [&live]() {
-        if (live.specialSlot >= 0) ReleaseSpecialActorSlot(live.specialSlot);
-    };
-    if (!live.ptr) {
-        releaseSpecialSlot();
-        return true;
+static bool IsSampCustomObject(const WorldCommand& command) {
+    if (command.type != EntityType::Object || command.source != "samp_local")
+        return false;
+    const bool virtualId = command.modelId <= -1000 && command.modelId >= -30000;
+    const bool databaseId = command.modelId >= 18632 && command.modelId <= 19999;
+    return virtualId || databaseId;
+}
+
+static bool IsKnownStockObjectModelId(int32_t modelId) {
+    return std::any_of(g_catalog.All().begin(), g_catalog.All().end(),
+        [&](const CatalogEntry& entry) {
+            return entry.type == EntityType::Object &&
+                   entry.source == "sa_stock" &&
+                   entry.modelId == modelId;
+        });
+}
+
+static int32_t ResolveSampBaseModelId(int32_t requestedBaseModelId) {
+    constexpr int32_t kDefaultSampBaseModelId = 1225;
+    if (IsKnownStockObjectModelId(requestedBaseModelId))
+        return requestedBaseModelId;
+    return IsKnownStockObjectModelId(kDefaultSampBaseModelId)
+        ? kDefaultSampBaseModelId : -1;
+}
+
+static int32_t GetEngineModelId(const WorldCommand& command) {
+    return IsSampCustomObject(command)
+        ? ResolveSampBaseModelId(command.baseModelId)
+        : command.modelId;
+}
+
+static bool IsSafeSampAssetName(const std::string& name, const char* extension) {
+    if (name.empty() || name.find('/') != std::string::npos ||
+        name.find(char(92)) != std::string::npos || name.find("..") != std::string::npos)
+        return false;
+    for (unsigned char ch : name) {
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) return false;
+    }
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    const std::string suffix(extension);
+    return lower.size() > suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+static void DestroyLooseSampAtomic(void* atomic, void* frame) {
+    if (atomic && g_rpAtomicDestroy) g_rpAtomicDestroy(atomic);
+    if (frame && g_rwFrameDestroy) g_rwFrameDestroy(frame);
+}
+
+static bool EnsureSampModelTemplate(const WorldCommand& command) {
+    if (!IsSampCustomObject(command) ||
+        command.baseModelId < 0 || command.baseModelId >= 20000 ||
+        !IsSafeSampAssetName(command.dffFile, ".dff") ||
+        !IsSafeSampAssetName(command.txdFile, ".txd")) {
+        WriteLog("SA-MP model rejected: invalid virtual/base ID or unsafe asset filename (id=%d base=%d).",
+                 command.modelId, command.baseModelId);
+        return false;
     }
 
-    EntityPointerValidFn isValid = nullptr;
-    switch (live.type) {
-        case EntityType::Object: isValid = g_isObjectPointerValid; break;
-        case EntityType::Vehicle: isValid = g_isVehiclePointerValid; break;
-        case EntityType::Actor: isValid = g_isPedPointerValid; break;
-    }
-    // Pool validity is checked before dereferencing the entity or its vtable:
-    // the game may have removed a ped/vehicle externally (death/destruction).
-    if (!isValid) return false;
-    if (!isValid(live.ptr)) {
-        releaseSpecialSlot();
-        return true;
+    if (!IsKnownStockObjectModelId(command.baseModelId)) {
+        WriteLog("SA-MP base model %d could not be resolved to a stock object model.",
+                 command.baseModelId);
+        return false;
     }
 
-    // Pool slots can be reused after the game removes an entity externally.
-    // Match the model ID and stable per-entity random seed before touching the
-    // pointer, so a reused pool slot is not deleted by this editor.
-    const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(live.ptr);
-    if (entityPrefix->modelIndex != live.modelId ||
-        entityPrefix->randomSeed != live.randomSeed) {
-        releaseSpecialSlot();
-        return true;
+    const auto cached = g_sampModelAssets.find(command.modelId);
+    if (cached != g_sampModelAssets.end()) return true;
+    constexpr size_t kMaxCachedSampModels = 24;
+    if (g_sampModelAssets.size() >= kMaxCachedSampModels) {
+        WriteLog("SA-MP model cache limit reached (%zu).", kMaxCachedSampModels);
+        return false;
     }
 
-    if (!g_worldRemove || !g_worldRemoveRefs) return false;
-    void** vtable = *reinterpret_cast<void***>(live.ptr);
-    if (!vtable || !vtable[1]) return false;
+    if (!g_txdAddSlot || !g_txdLoad || !g_txdSetCurrent ||
+        !g_txdPushCurrent || !g_txdPopCurrent ||
+        !g_rwStreamOpen || !g_rwStreamFindChunk || !g_rwStreamClose ||
+        !g_rpClumpStreamRead || !g_rpClumpDestroy || !g_getFirstAtomic ||
+        !g_rpAtomicClone || !g_rpAtomicDestroy || !g_rwFrameCreate ||
+        !g_rwFrameDestroy || !g_rpAtomicSetFrame ||
+        !g_atomicDefaultRenderCallBack) {
+        WriteLog("SA-MP model loader unavailable: one or more RenderWare/TXD symbols are missing.");
+        return false;
+    }
 
-    g_worldRemove(live.ptr);
-    g_worldRemoveRefs(live.ptr);
-    // Itanium ABI virtual deleting destructor (vtable slot 1) dispatches to
-    // the concrete CObject/CVehicle/CPed destructor and frees its GTA pool slot.
-    reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
-    releaseSpecialSlot();
+    const std::string modelsDir = g_state.dataRoot + "/SA-MP/models";
+    const std::string texturesDir = g_state.dataRoot + "/SA-MP/textures";
+    const std::string dffPath = modelsDir + "/" + command.dffFile;
+    const std::string txdPath = texturesDir + "/" + command.txdFile;
+    struct stat dffStat {};
+    struct stat txdStat {};
+    if (::stat(dffPath.c_str(), &dffStat) != 0 || !S_ISREG(dffStat.st_mode) ||
+        dffStat.st_size <= 0 || ::stat(txdPath.c_str(), &txdStat) != 0 ||
+        !S_ISREG(txdStat.st_mode) || txdStat.st_size <= 0) {
+        WriteLog("SA-MP files missing or empty for id=%d (DFF=%s TXD=%s).",
+                 command.modelId, dffPath.c_str(), txdPath.c_str());
+        return false;
+    }
+
+    char txdName[20];
+    std::snprintf(txdName, sizeof(txdName), "dmz_smp_%d", -command.modelId);
+    int32_t txdSlot = g_txdFindSlot ? g_txdFindSlot(txdName) : -1;
+    bool createdTxdSlot = false;
+    if (txdSlot < 0) {
+        txdSlot = g_txdAddSlot(txdName, "", true);
+        createdTxdSlot = txdSlot >= 0;
+    }
+    if (txdSlot < 0 || !g_txdLoad(txdSlot, txdPath.c_str())) {
+        WriteLog("SA-MP TXD load failed for id=%d (slot=%d path=%s).",
+                 command.modelId, txdSlot, txdPath.c_str());
+        if (createdTxdSlot && g_txdRemoveSlot) g_txdRemoveSlot(txdSlot);
+        return false;
+    }
+
+    g_txdPushCurrent();
+    g_txdSetCurrent(txdSlot, nullptr);
+    void* stream = g_rwStreamOpen(2, 1, dffPath.c_str()); // rwSTREAMFILENAME / rwSTREAMREAD
+    void* clump = nullptr;
+    void* templateAtomic = nullptr;
+    void* templateFrame = nullptr;
+    if (stream) {
+        if (g_rwStreamFindChunk(stream, 16u, nullptr, nullptr))
+            clump = g_rpClumpStreamRead(stream); // rwID_CLUMP
+        g_rwStreamClose(stream, nullptr);
+    }
+    if (clump) {
+        void* firstAtomic = g_getFirstAtomic(clump);
+        if (firstAtomic) templateAtomic = g_rpAtomicClone(firstAtomic);
+        if (templateAtomic) {
+            templateFrame = g_rwFrameCreate();
+            if (!templateFrame || !g_rpAtomicSetFrame(templateAtomic, templateFrame)) {
+                DestroyLooseSampAtomic(templateAtomic, templateFrame);
+                templateAtomic = nullptr;
+                templateFrame = nullptr;
+            } else {
+                // RpAtomic.renderCallBack follows RwObjectHasFrame, resource,
+                // geometry, two spheres, clump pointer and clump link in ARM64.
+                auto* callbackPrefix =
+                    reinterpret_cast<RpAtomicCallbackPrefixLayout*>(templateAtomic);
+                callbackPrefix->renderCallBack = g_atomicDefaultRenderCallBack;
+            }
+        }
+        g_rpClumpDestroy(clump);
+    }
+    g_txdPopCurrent();
+
+    if (!templateAtomic || !templateFrame) {
+        WriteLog("SA-MP DFF parse/atomic creation failed for id=%d (path=%s).",
+                 command.modelId, dffPath.c_str());
+        if (createdTxdSlot && g_txdRemoveSlot) g_txdRemoveSlot(txdSlot);
+        return false;
+    }
+
+    g_sampModelAssets.emplace(command.modelId,
+                              SampModelAsset{txdSlot, templateAtomic, templateFrame});
+    WriteLog("SA-MP simple model loaded: virtual=%d base=%d txdSlot=%d dff=%s txd=%s.",
+             command.modelId, command.baseModelId, txdSlot,
+             command.dffFile.c_str(), command.txdFile.c_str());
     return true;
 }
 
+static bool CreateSampAtomicInstance(int32_t virtualModelId,
+                                     void** outAtomic, void** outFrame) {
+    if (!outAtomic || !outFrame || !g_rpAtomicClone ||
+        !g_rwFrameCreate || !g_rpAtomicSetFrame ||
+        !g_atomicDefaultRenderCallBack) return false;
+    *outAtomic = nullptr;
+    *outFrame = nullptr;
+    const auto it = g_sampModelAssets.find(virtualModelId);
+    if (it == g_sampModelAssets.end() || !it->second.templateAtomic) return false;
+
+    void* atomic = g_rpAtomicClone(it->second.templateAtomic);
+    if (!atomic) return false;
+    void* frame = g_rwFrameCreate();
+    if (!frame || !g_rpAtomicSetFrame(atomic, frame)) {
+        DestroyLooseSampAtomic(atomic, frame);
+        return false;
+    }
+    auto* callbackPrefix = reinterpret_cast<RpAtomicCallbackPrefixLayout*>(atomic);
+    callbackPrefix->renderCallBack = g_atomicDefaultRenderCallBack;
+    *outAtomic = atomic;
+    *outFrame = frame;
+    return true;
+}
+
+
+
+
+
+static bool DestroyGameEntity(const LiveEntity& live) {
+    if (!live.ptr) return true;
+    EntityPointerValidFn isValid = nullptr;
+    if (live.type == EntityType::Object) isValid = g_isObjectPointerValid;
+    else if (live.type == EntityType::Vehicle) isValid = g_isVehiclePointerValid;
+    // Legacy actor rows never reach runtime. Fail closed if an unknown type does.
+    if (!isValid) return false;
+    if (!isValid(live.ptr)) return true;
+    const auto* prefix = static_cast<const EntityPrefixLayout*>(live.ptr);
+    if (prefix->modelIndex != live.modelId || prefix->randomSeed != live.randomSeed)
+        return true;
+    if (!g_worldRemove || !g_worldRemoveRefs) return false;
+    void** vtable = *reinterpret_cast<void***>(live.ptr);
+    if (!vtable || !vtable[1]) return false;
+    g_worldRemove(live.ptr);
+    g_worldRemoveRefs(live.ptr);
+    reinterpret_cast<DeleteEntityFn>(vtable[1])(live.ptr);
+    if (live.ownedRwFrame && g_rwFrameDestroy)
+        g_rwFrameDestroy(live.ownedRwFrame);
+    return true;
+}
+
+
 static void FlushWorldCommands() {
-    // Limit entity work per game tick. Loading a large mapping must not run
-    // hundreds of model requests/creations in one frame on low-end devices.
     constexpr size_t kMaxWorldCommandsPerFrame = 2;
     std::array<WorldCommand, kMaxWorldCommandsPerFrame> batch {};
     size_t batchSize = 0;
@@ -919,344 +1496,206 @@ static void FlushWorldCommands() {
             g_worldCmdQueue.pop_front();
         }
     }
-    if (batchSize == 0) return;
-
-    for (size_t commandIndex = 0; commandIndex < batchSize; ++commandIndex) {
-        WorldCommand c = batch[commandIndex];
+    for (size_t index = 0; index < batchSize; ++index) {
+        WorldCommand c = batch[index];
         const EntityKey packed = c.key;
         if (c.cmd == WorldCmdType::Spawn && c.generation != 0) {
             bool currentPreview = false;
             {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                std::lock_guard<std::mutex> lock(g_stateMutex);
                 const auto current = std::find_if(g_state.entities.begin(), g_state.entities.end(),
                     [&](const MapEntity& entity) { return entity.key == c.key; });
                 currentPreview = current != g_state.entities.end() &&
-                                 current->worldSpawnGeneration == c.generation &&
-                                 current->type == c.type &&
-                                 current->modelId == c.modelId;
+                    current->worldSpawnGeneration == c.generation &&
+                    current->type == c.type && current->modelId == c.modelId;
             }
             if (!currentPreview) {
-                // A special actor may already have reserved a streaming slot
-                // before the user navigated to another preview. Release that
-                // reference when discarding the stale command.
-                if (c.specialSlot >= 0) ReleaseSpecialActorSlot(c.specialSlot);
-                WriteLog("Dropped stale picker preview spawn type=%d model=%d generation=%llu (S%d:#%llu).",
-                         static_cast<int>(c.type), c.modelId,
-                         static_cast<unsigned long long>(c.generation),
-                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
+                WriteLog("Dropped stale picker preview type=%d model=%d (S%d:#%llu).",
+                    static_cast<int>(c.type), c.modelId, c.key.ownerSlot,
+                    static_cast<unsigned long long>(c.key.uid));
                 continue;
             }
         }
         if (c.cmd == WorldCmdType::Spawn) {
-            // Verify every lifecycle hook before requesting a model. A failed
-            // preflight must not pin models in the streaming system.
-            const bool specialActor = c.type == EntityType::Actor &&
-                                      IsSpecialActorModelId(c.modelId);
-            std::string specialActorName;
-            if (specialActor) {
-                for (const CatalogEntry& item : g_catalog.All()) {
-                    if (item.type == EntityType::Actor && item.modelId == c.modelId &&
-                        item.source == "sa_stock") {
-                        specialActorName = item.modelName;
+            const bool isObject = c.type == EntityType::Object;
+            const bool isVehicle = c.type == EntityType::Vehicle;
+            const bool isSampObject = IsSampCustomObject(c);
+            int32_t engineModelId = GetEngineModelId(c);
+            if (isSampObject && engineModelId >= 0 && engineModelId != c.baseModelId) {
+                WriteLog("WARN: SA-MP manifest base %d is not a bundled stock object; "
+                         "using safe fallback base %d for virtual model %d.",
+                         c.baseModelId, engineModelId, c.modelId);
+                c.baseModelId = engineModelId;
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                for (MapEntity& entity : g_state.entities) {
+                    if (entity.key == c.key && entity.source == "samp_local" &&
+                        entity.modelId == c.modelId) {
+                        entity.baseModelId = engineModelId;
+                        if (g_state.backup.valid && g_state.backup.key == c.key)
+                            g_state.backup.baseModelId = engineModelId;
+                        SetSlotFlag(g_state.dirtySlots, c.key.ownerSlot, true);
                         break;
                     }
                 }
             }
-            const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
-            // Never call an entity constructor until the streaming table proves
-            // the model is resident. The previous no-table fallback constructed
-            // objects immediately after RequestModel and caused failed RW
-            // creation / crashes while the model was still absent.
+            const bool modelIdValid =
+                engineModelId >= 0 && engineModelId < 20000 &&
+                (isSampObject || (c.modelId >= 0 && c.modelId < 20000));
+            const bool hooksReady =
+                (isObject && g_worldAdd && g_cobjectCreate) ||
+                (isVehicle && g_createCarForScript);
+            if ((!isObject && !isVehicle) || !modelIdValid ||
+                !hooksReady || !g_requestModel) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "Spawn dibatalkan: jenis model atau hook tidak didukung.";
+                continue;
+            }
+
+            // A SA-MP virtual ID is never passed to CStreaming or CObject.
+            // Its stock base ID is streamed for the engine entity/collision;
+            // the custom DFF/TXD atomic is attached after CObject::Create.
+            if (isSampObject && !EnsureSampModelTemplate(c)) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus =
+                    "Model SA-MP gagal dimuat. Periksa DFF, TXD, base ID dan log.";
+                continue;
+            }
+
             if (!g_streamingInfoArray) {
-                if (!c.modelRequestIssued && !specialActor && g_requestModel) {
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
+                if (!c.modelRequestIssued) {
+                    g_requestModel(engineModelId, kStreamingRequestFlags);
                     c.modelRequestIssued = true;
-                    WriteLog("MODEL_STAGE request-queued-wait-table type=%d model=%d.",
-                             static_cast<int>(c.type), c.modelId);
                 }
                 EnqueueWorldCommand(c);
                 continue;
             }
-            // Ordinary models and special peds both require a valid streaming table.
-            // Queue requests only. GTA's own CStreaming::Update calls
-            // LoadRequestedModels() once per frame; LoadAllRequestedModels()
-            // is synchronous and can block the game thread on disk I/O.
-            const bool streamingHooksReady = modelIdValid &&
-                (specialActor ? (g_requestSpecialChar && g_streamingInfoArray)
-                              : (g_requestModel != nullptr));
-            const bool specialActorDataReady = !specialActor || !specialActorName.empty();
-            // Creation functions own their pool allocation. Pointer validators and
-            // pool globals are for safe cleanup/diagnostics, not first-time creation.
-            const bool typeHooksReady =
-                (c.type == EntityType::Object && g_worldAdd && g_cobjectCreate) ||
-                (c.type == EntityType::Vehicle && g_createCarForScript) ||
-                (c.type == EntityType::Actor && g_populationAddPed);
-            if (!streamingHooksReady || !specialActorDataReady || !typeHooksReady) {
-                const char* reason = !streamingHooksReady
-                    ? "hook RequestModel/LoadAllRequestedModels tidak tersedia atau model ID tidak valid"
-                    : (!specialActorDataReady ? "nama model special actor tidak tersedia"
-                       : (c.type == EntityType::Object ? "hook CObject::Create/CWorld::Add tidak lengkap"
-                          : (c.type == EntityType::Vehicle ? "hook CCarCtrl::CreateCarForScript tidak tersedia"
-                                                           : "hook CPopulation::AddPed tidak tersedia")));
-                WriteLog("WARN: spawn preflight failed for id=%d: %s.", c.modelId, reason);
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = std::string("Spawn dibatalkan: ") + reason;
-                WriteLog("SPAWN_BLOCKED type=%d model=%d reason=%s (stream=%p updateFrame=%p matrixRotate=%p).",
-                         static_cast<int>(c.type), c.modelId, reason,
-                         reinterpret_cast<const void*>(g_streamingInfoArray),
-                         reinterpret_cast<void*>(g_updateRwFrame),
-                         reinterpret_cast<void*>(g_matrixSetRotate));
-                continue;
-            }
-
-            // Pool allocation is delegated to CObject::Create,
-            // CCarCtrl::CreateCarForScript and CPopulation::AddPed. Avoid reading
-            // private CPools arrays here: stale pool layouts can incorrectly report
-            // zero capacity and block every spawn on a device build.
-            int effectiveModelId = c.modelId;
-            int specialSlot = -1;
-            if (c.type == EntityType::Actor && specialActor) {
-                if (c.specialSlot < 0) {
-                    c.specialSlot = static_cast<int8_t>(
-                        ReserveSpecialActorSlot(c.modelId, g_streamingInfoArray));
-                    if (c.specialSlot < 0) {
-                        WriteLog("ACTOR_STAGE slot-unavailable model=%d; all 10 special slots are occupied.",
-                                 c.modelId);
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Slot special actor penuh (maksimal 10 karakter khusus sekaligus).";
-                        continue;
-                    }
-                }
-                specialSlot = c.specialSlot;
-                effectiveModelId = kSpecialModelIdBase + specialSlot;
-
-                if (!c.specialRequestIssued) {
-                    WriteLog("ACTOR_STAGE before-RequestSpecialChar sourceModel=%d slot=%d effectiveModel=%d name=%s flags=0x%x.",
-                             c.modelId, specialSlot, effectiveModelId,
-                             specialActorName.c_str(), kSpecialActorRequestFlags);
-                    g_requestSpecialChar(specialSlot, specialActorName.c_str(),
-                                         kSpecialActorRequestFlags);
-                    c.specialRequestIssued = true;
-                    // Do not synchronously flush streaming here. The native
-                    // game loop advances this priority request via
-                    // CStreaming::Update -> LoadRequestedModels on later frames.
-                    WriteLog("ACTOR_STAGE special-request-queued sourceModel=%d slot=%d effectiveModel=%d status=%u cdSize=%u.",
-                             c.modelId, specialSlot, effectiveModelId,
-                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].status),
-                             static_cast<unsigned>(g_streamingInfoArray[effectiveModelId].cdSize));
-                }
-
-                const unsigned status = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].status);
-                const unsigned cdSize = static_cast<unsigned>(
-                    g_streamingInfoArray[effectiveModelId].cdSize);
-                const bool loaded = IsStreamingModelLoaded(effectiveModelId);
-                WriteLog("ACTOR_STAGE special-resident-check sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u loaded=%d attempt=%u.",
-                         c.modelId, specialActorName.c_str(), specialSlot,
-                         effectiveModelId, status, cdSize, loaded ? 1 : 0,
-                         static_cast<unsigned>(c.modelLoadAttempts));
-                if (!loaded) {
-                    if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                        WriteLog("ACTOR_STAGE special-stream-timeout sourceModel=%d name=%s slot=%d effectiveModel=%d status=%u cdSize=%u.",
-                                 c.modelId, specialActorName.c_str(), specialSlot,
-                                 effectiveModelId, status, cdSize);
-                        ReleaseSpecialActorSlot(specialSlot);
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                        if (g_state.hasSelection && g_state.selectedKey == c.key)
-                            g_state.modelWorldSpawned = false;
-                        g_state.lastStatus = "Model special actor gagal dimuat; periksa aset/streaming game.";
-                    } else {
-                        if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                            WriteLog("ACTOR_STAGE waiting-special-model sourceModel=%d name=%s slot=%d frame=%u status=%u cdSize=%u.",
-                                     c.modelId, specialActorName.c_str(), specialSlot,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status, cdSize);
-                        }
-                        EnqueueWorldCommand(c);
-                    }
-                    continue;
-                }
-            } else {
-                // Objects, vehicles and ordinary peds must be resident before
-                // their constructors run. Request once, then retry on later
-                // game ticks until CStreaming reports MODEL_LOADED.
-                if (!c.modelRequestIssued) {
-                    WriteLog("MODEL_STAGE before-RequestModel type=%d model=%d.",
-                             static_cast<int>(c.type), c.modelId);
-                    g_requestModel(c.modelId, kStreamingRequestFlags);
+            if (!c.modelRequestIssued) {
+                const StreamingInfoLayout& info = g_streamingInfoArray[engineModelId];
+                if (info.status == 1) {
                     c.modelRequestIssued = true;
-                    if (g_streamingInfoArray) {
-                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x status=%u cdSize=%u.",
-                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags,
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].status),
-                                 static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                    } else {
-                        WriteLog("MODEL_STAGE request-queued type=%d model=%d flags=0x%x; no status table, constructor fallback enabled.",
-                                 static_cast<int>(c.type), c.modelId, kStreamingRequestFlags);
-                    }
+                } else if (info.cdSize == 0) {
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Data streaming model dasar tidak tersedia.";
+                    continue;
+                } else {
+                    g_requestModel(engineModelId, kStreamingRequestFlags);
+                    c.modelRequestIssued = true;
                 }
-
-                if (g_streamingInfoArray) {
-                    const unsigned status = static_cast<unsigned>(
-                        g_streamingInfoArray[c.modelId].status);
-                    const bool loaded = IsStreamingModelLoaded(c.modelId);
-                    if (!loaded) {
-                        if (++c.modelLoadAttempts >= kSpecialActorStreamTimeoutFrames) {
-                            WriteLog("MODEL_STAGE stream-timeout type=%d model=%d frames=%u status=%u cdSize=%u.",
-                                     static_cast<int>(c.type), c.modelId,
-                                     static_cast<unsigned>(c.modelLoadAttempts), status,
-                                     static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                            if (g_state.hasSelection && g_state.selectedKey == c.key)
-                                g_state.modelWorldSpawned = false;
-                            g_state.lastStatus = "Model gagal dimuat oleh streaming GTA; coba model lain.";
-                        } else {
-                            if (c.modelLoadAttempts == 1 || (c.modelLoadAttempts % 120) == 0) {
-                                WriteLog("MODEL_STAGE waiting type=%d model=%d frame=%u status=%u cdSize=%u.",
-                                         static_cast<int>(c.type), c.modelId,
-                                         static_cast<unsigned>(c.modelLoadAttempts), status,
-                                         static_cast<unsigned>(g_streamingInfoArray[c.modelId].cdSize));
-                            }
-                            EnqueueWorldCommand(c);
-                        }
-                        continue;
-                    }
-                    WriteLog("MODEL_STAGE resident type=%d model=%d status=%u frames=%u.",
-                             static_cast<int>(c.type), c.modelId,
-                             static_cast<unsigned>(c.modelLoadAttempts));
+            }
+            if (!IsStreamingModelLoaded(engineModelId)) {
+                if (++c.modelLoadAttempts >= kModelStreamTimeoutFrames) {
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    if (g_state.hasSelection && g_state.selectedKey == c.key)
+                        g_state.modelWorldSpawned = false;
+                    g_state.lastStatus = "Model dasar gagal dimuat oleh streaming GTA.";
+                } else {
+                    EnqueueWorldCommand(c);
                 }
+                continue;
             }
 
             Vec3 spawnPos = c.pos;
             if (c.snapToGround && g_findGroundZ) {
-                const float gz = g_findGroundZ(spawnPos.x, spawnPos.y);
-                if (gz > -90.0f && std::fabs(spawnPos.z - gz) < 1.5f) {
-                    spawnPos.z = gz + 0.35f;
-                }
+                const float groundZ = g_findGroundZ(spawnPos.x, spawnPos.y);
+                if (groundZ > -90.0f && std::fabs(spawnPos.z - groundZ) < 1.5f)
+                    spawnPos.z = groundZ + 0.35f;
             }
 
             void* gameEnt = nullptr;
-            if (c.type == EntityType::Object) {
-                gameEnt = g_cobjectCreate(c.modelId, true);
-                if (gameEnt && g_worldAdd) {
-                    auto* entityPrefix = static_cast<EntityPrefixLayout*>(gameEnt);
-                    // CEntity::CreateRwObject exits immediately for invisible entities.
-                    // The constructor/factory path used by mobile can leave this bit clear;
-                    // set it before trying to instantiate the RenderWare model.
-                    entityPrefix->flags |= kEntityVisibleMask;
-                    // CObject::Create constructs with CreateRWObject=false in
-                    // this game build; create the RenderWare instance explicitly.
-                    if (!entityPrefix->rwObject) {
-                        // CObject overrides CEntity::CreateRwObject at vtable slot 8.
-                        void** objectVtable = *reinterpret_cast<void***>(gameEnt);
-                        if (objectVtable && objectVtable[8]) {
-                            reinterpret_cast<CreateRwObjectFn>(objectVtable[8])(gameEnt);
+            void* customAtomic = nullptr;
+            void* customFrame = nullptr;
+            bool customFrameTransferred = false;
+            bool spawnFailed = false;
+            if (isObject) {
+                gameEnt = g_cobjectCreate(engineModelId, true);
+                if (gameEnt) {
+                    auto* prefix = static_cast<EntityPrefixLayout*>(gameEnt);
+                    prefix->flags |= kEntityVisibleMask;
+                    if (!prefix->rwObject) {
+                        void** vtable = *reinterpret_cast<void***>(gameEnt);
+                        if (vtable && vtable[8])
+                            reinterpret_cast<CreateRwObjectFn>(vtable[8])(gameEnt);
+                    }
+                    if (!prefix->rwObject) {
+                        spawnFailed = true;
+                        WriteLog("WARN: CObject::CreateRwObject failed for engine model=%d.", engineModelId);
+                    } else if (isSampObject) {
+                        const auto* baseRwObject =
+                            static_cast<const RwObjectLayout*>(prefix->rwObject);
+                        if (baseRwObject->type != 1) { // rpATOMIC is required for a simple object base
+                            spawnFailed = true;
+                            WriteLog("WARN: SA-MP base model %d is not an atomic RenderWare object (type=%u).",
+                                     engineModelId, static_cast<unsigned>(baseRwObject->type));
+                        } else if (!CreateSampAtomicInstance(c.modelId, &customAtomic, &customFrame)) {
+                            spawnFailed = true;
+                            WriteLog("WARN: SA-MP atomic clone failed for virtual model=%d.", c.modelId);
+                        } else {
+                            void** vtable = *reinterpret_cast<void***>(gameEnt);
+                            if (!vtable || !vtable[9]) {
+                                spawnFailed = true;
+                                WriteLog("WARN: CEntity::DeleteRwObject unavailable for SA-MP base model=%d.",
+                                         engineModelId);
+                            } else {
+                                // Replace only the visible RenderWare atomic. The CObject,
+                                // its stock collision model, model index and pool identity
+                                // remain the GTA stock base entity.
+                                reinterpret_cast<EntityDeleteRwObjectFn>(vtable[9])(gameEnt);
+                                prefix->rwObject = customAtomic;
+                                customAtomic = nullptr; // ownership transferred to CObject
+                                customFrameTransferred = true;
+                                prefix->flags &= ~kEntityBackfaceCulledMask;
+                                ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale,
+                                                     c.axisScale, true);
+                                g_worldAdd(gameEnt);
+                            }
                         }
-                    }
-                    if (!entityPrefix->rwObject) {
-                        // This object has not been inserted into CWorld yet, so
-                        // free its pool slot directly without calling Remove().
-                        void** failedVtable = *reinterpret_cast<void***>(gameEnt);
-                        if (failedVtable && failedVtable[1])
-                            reinterpret_cast<DeleteEntityFn>(failedVtable[1])(gameEnt);
-                        gameEnt = nullptr;
-                        WriteLog("WARN: CObject::CreateRwObject failed for id=%d.", c.modelId);
                     } else {
-                        // Use GTA's existing per-entity two-sided rendering path.
-                        // This does not alter global OpenGL culling state.
-                        entityPrefix->flags &= ~kEntityBackfaceCulledMask;
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
-                                             c.scale, c.axisScale, true);
+                        prefix->flags &= ~kEntityBackfaceCulledMask;
+                        ApplyEntityTransform(gameEnt, spawnPos, c.rot, c.scale,
+                                             c.axisScale, true);
                         g_worldAdd(gameEnt);
-                        WriteLog("Spawned OBJECT id=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
                     }
-                } else {
-                    WriteLog("WARN: Failed to create OBJECT id=%d (create=%p worldAdd=%p)",
-                             c.modelId, reinterpret_cast<void*>(g_cobjectCreate),
-                             reinterpret_cast<void*>(g_worldAdd));
-                    gameEnt = nullptr;
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                    g_state.lastStatus = "Entitas gagal muncul di dunia game (hook tidak tersedia)";
-                }
-            } else if (c.type == EntityType::Vehicle) {
-                if (g_createCarForScript) {
-                    gameEnt = g_createCarForScript(c.modelId, spawnPos, 0);
-                    if (gameEnt) {
-                        // CreateCarForScript may adjust boats to their water/ground height.
-                        // Preserve its final placement and only apply the editor rotation.
-                        ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
-                                             c.scale, c.axisScale, false);
-                        WriteLog("Spawned VEHICLE id=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
-                    } else {
-                        WriteLog("WARN: CreateCarForScript returned null for id=%d", c.modelId);
-                    }
-                } else {
-                    WriteLog("WARN: CreateCarForScript symbol unavailable for id=%d", c.modelId);
-                }
-            } else if (c.type == EntityType::Actor) {
-                int pedType = specialActor ? 23 : 4; // PEDTYPE_SPECIAL for Truth/Maccer
-                for (const CatalogEntry& item : g_catalog.All()) {
-                    if (!specialActor && item.type == EntityType::Actor &&
-                        item.modelId == c.modelId && item.source == "sa_stock") {
-                        pedType = item.pedType;
-                        break;
+
+                    if (spawnFailed) {
+                        void** vtable = *reinterpret_cast<void***>(gameEnt);
+                        if (vtable && vtable[1])
+                            reinterpret_cast<DeleteEntityFn>(vtable[1])(gameEnt);
+                        gameEnt = nullptr;
+                        if (customAtomic) {
+                            DestroyLooseSampAtomic(customAtomic, customFrame);
+                            customAtomic = nullptr;
+                            customFrame = nullptr;
+                        } else if (customFrameTransferred && customFrame && g_rwFrameDestroy) {
+                            g_rwFrameDestroy(customFrame);
+                        }
+                        customFrameTransferred = false;
                     }
                 }
-                const int createPedType = PedTypeForPopulationAddPed(pedType);
-                if (g_populationAddPed && createPedType >= 0) {
-                    WriteLog("ACTOR_STAGE before-AddPed sourceModel=%d effectiveModel=%d specialSlot=%d pedType=%d createType=%d pos=(%.2f,%.2f,%.2f).",
-                             c.modelId, effectiveModelId, specialSlot,
-                             pedType, createPedType,
-                             spawnPos.x, spawnPos.y, spawnPos.z);
-                    gameEnt = g_populationAddPed(createPedType,
-                                                 static_cast<uint32_t>(effectiveModelId),
-                                                 spawnPos, false);
-                    WriteLog("ACTOR_STAGE after-AddPed sourceModel=%d effectiveModel=%d result=%p.",
-                             c.modelId, effectiveModelId, gameEnt);
-                    if (gameEnt) {
-                        WriteLog("ACTOR_STAGE before-transform sourceModel=%d entity=%p.",
-                                 c.modelId, gameEnt);
-                        ApplyEntityTransform(gameEnt, spawnPos, c.rot,
-                                             c.scale, c.axisScale, false);
-                        WriteLog("ACTOR_STAGE after-transform sourceModel=%d entity=%p.",
-                                 c.modelId, gameEnt);
-                        WriteLog("Spawned ACTOR sourceModel=%d effectiveModel=%d pedType=%d createType=%d specialSlot=%d at (%.2f, %.2f, %.2f) ptr=%p",
-                                 c.modelId, effectiveModelId, pedType, createPedType,
-                                 specialSlot, spawnPos.x, spawnPos.y, spawnPos.z, gameEnt);
-                    } else {
-                        WriteLog("WARN: CPopulation::AddPed returned null for sourceModel=%d effectiveModel=%d pedType=%d",
-                                 c.modelId, effectiveModelId, createPedType);
-                    }
-                } else {
-                    WriteLog("WARN: ped spawn hook unavailable or invalid pedType for id=%d type=%d",
-                             c.modelId, pedType);
-                }
-                if (!gameEnt && specialSlot >= 0) {
-                    ReleaseSpecialActorSlot(specialSlot);
-                    specialSlot = -1;
-                }
+            } else {
+                gameEnt = g_createCarForScript(engineModelId, spawnPos, 0);
+                if (gameEnt)
+                    ApplyEntityTransform(gameEnt, GetEntityPosition(gameEnt), c.rot,
+                                         c.scale, c.axisScale, false);
             }
 
             if (gameEnt) {
-                const auto* entityPrefix = static_cast<const EntityPrefixLayout*>(gameEnt);
-                const Vec3 actualPos = GetEntityPosition(gameEnt);
-                const LiveEntity replacement{ gameEnt, c.type, effectiveModelId,
-                                              entityPrefix->randomSeed,
-                                              static_cast<int8_t>(specialSlot) };
+                const auto* prefix = static_cast<const EntityPrefixLayout*>(gameEnt);
+                const LiveEntity replacement {
+                    gameEnt, c.type, engineModelId, prefix->randomSeed,
+                    customFrameTransferred ? customFrame : nullptr
+                };
                 auto previous = g_liveEntities.find(packed);
                 if (previous != g_liveEntities.end()) {
                     if (!DestroyGameEntity(previous->second)) {
-                        WriteLog("WARN: replacement created but old entity could not be safely removed (model=%d); keeping old entity.",
-                                 c.modelId);
-                        if (!DestroyGameEntity(replacement)) {
-                            WriteLog("ERROR: failed to clean up rejected replacement (model=%d).", c.modelId);
-                        }
-                        std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                        if (!DestroyGameEntity(replacement))
+                            WriteLog("ERROR: rejected preview replacement could not be cleaned up.");
+                        std::lock_guard<std::mutex> lock(g_stateMutex);
                         if (g_state.hasSelection && g_state.selectedKey == c.key)
                             g_state.modelWorldSpawned = true;
                         continue;
@@ -1265,55 +1704,48 @@ static void FlushWorldCommands() {
                 }
                 g_liveEntities[packed] = replacement;
                 std::lock_guard<std::mutex> lock(g_stateMutex);
-                for (MapEntity& e : g_state.entities) {
-                    if (e.key == c.key) {
-                        e.gameEntity = gameEnt;
-                        e.pos = actualPos;
-                        // A successful initial ground-snapped preview establishes
-                        // the true baseline for a later transform-cancel.
+                for (MapEntity& entity : g_state.entities) {
+                    if (entity.key == c.key) {
+                        entity.gameEntity = gameEnt;
+                        entity.liveModelId = engineModelId;
+                        entity.liveType = c.type;
+                        entity.pos = GetEntityPosition(gameEnt);
+                        entity.baseModelId = c.baseModelId;
+                        entity.dffFile = c.dffFile;
+                        entity.txdFile = c.txdFile;
                         if (c.snapToGround && g_state.backup.valid &&
-                            g_state.backup.key == c.key) {
-                            g_state.backup.pos = actualPos;
-                        }
+                            g_state.backup.key == c.key)
+                            g_state.backup.pos = entity.pos;
                         break;
                     }
                 }
-                g_state.lastStatus = "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
-            } else if (c.type == EntityType::Object) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                g_state.lastStatus = isSampObject
+                    ? "Objek SA-MP berhasil dimunculkan: " + std::to_string(c.modelId)
+                    : "Entitas berhasil dimunculkan: " + std::to_string(c.modelId);
+            } else {
+                if (customAtomic) DestroyLooseSampAtomic(customAtomic, customFrame);
+                std::lock_guard<std::mutex> lock(g_stateMutex);
                 if (g_state.hasSelection && g_state.selectedKey == c.key)
                     g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Objek gagal dibuat atau RenderWare tidak tersedia.";
-            } else if (c.type == EntityType::Actor) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Aktor gagal dimunculkan; hook CPopulation::AddPed tidak tersedia/gagal";
-            } else if (c.type == EntityType::Vehicle) {
-                std::lock_guard<std::mutex> stateLock(g_stateMutex);
-                if (g_state.hasSelection && g_state.selectedKey == c.key)
-                    g_state.modelWorldSpawned = false;
-                g_state.lastStatus = "Kendaraan gagal dimunculkan; periksa hook kendaraan";
-            }
-        } else if (c.cmd == WorldCmdType::UpdateTransform) {
+                g_state.lastStatus = isSampObject
+                    ? "Objek SA-MP gagal dibuat dari model dasar."
+                    : (isObject
+                        ? "Objek gagal dibuat atau RenderWare tidak tersedia."
+                        : "Kendaraan gagal dimunculkan; periksa hook kendaraan.");
+            }        } else if (c.cmd == WorldCmdType::UpdateTransform) {
             auto it = g_liveEntities.find(packed);
-            if (it != g_liveEntities.end() && it->second.ptr) {
+            if (it != g_liveEntities.end() && it->second.ptr)
                 ApplyEntityTransform(it->second.ptr, c.pos, c.rot, c.scale,
                                      c.axisScale, c.type == EntityType::Object);
-            }
         } else if (c.cmd == WorldCmdType::Delete) {
             auto it = g_liveEntities.find(packed);
             if (it != g_liveEntities.end()) {
                 if (!DestroyGameEntity(it->second)) {
-                    WriteLog("WARN: safe entity destruction failed (S%d:#%llu).",
-                             c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
-                    std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
                     g_state.lastStatus = "Gagal menghapus entitas dengan aman.";
                     continue;
                 }
                 g_liveEntities.erase(it);
-                WriteLog("Removed live entity (S%d:#%llu).",
-                         c.key.ownerSlot, static_cast<unsigned long long>(c.key.uid));
             }
         }
     }
@@ -1434,6 +1866,10 @@ static void SetupCallbacks() {
                     WorldCommand spawn { WorldCmdType::Spawn, entity.key, entity.type,
                                          entity.modelId, entity.pos, entity.rot, entity.scale };
                     spawn.axisScale = entity.axisScale;
+                    spawn.source = entity.source;
+                    spawn.baseModelId = entity.baseModelId;
+                    spawn.dffFile = entity.dffFile;
+                    spawn.txdFile = entity.txdFile;
                     EnqueueWorldCommand(spawn);
                 }
             }
@@ -1506,6 +1942,10 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        if (entry.type != EntityType::Object && entry.type != EntityType::Vehicle) {
+            g_state.lastStatus = "Jenis model tidak didukung; hanya objek dan kendaraan.";
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
@@ -1553,6 +1993,9 @@ static void SetupCallbacks() {
         ent.modelId = entry.modelId;
         ent.label = entry.name;
         ent.source = entry.source;
+        ent.baseModelId = entry.baseModelId;
+        ent.dffFile = entry.dffFile;
+        ent.txdFile = entry.txdFile;
         ent.pos = spawnPos;
         ent.rot = { 0.0f, 0.0f, heading / kDegToRad };
         ent.scale = 1.0f;
@@ -1568,13 +2011,19 @@ static void SetupCallbacks() {
         g_state.modelWorldSpawned = true; // preview spawn is queued below
         g_state.transformControlsVisible = false;
         g_state.selectedCatalogIndex = -1;
-        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale, ent.axisScale,
-                           ent.anim, ent.type, ent.modelId, ent.label, ent.source, wasDirty };
+        g_state.backup = { true, ent.key, ent.pos, ent.rot, ent.scale,
+                           ent.axisScale, ent.type, ent.modelId, ent.label,
+                           ent.source, wasDirty, ent.baseModelId, ent.dffFile,
+                           ent.txdFile };
 
         WorldCommand preview { WorldCmdType::Spawn, ent.key, ent.type,
                                ent.modelId, ent.pos, ent.rot, ent.scale };
         preview.snapToGround = true;
         preview.axisScale = ent.axisScale;
+        preview.source = ent.source;
+        preview.baseModelId = ent.baseModelId;
+        preview.dffFile = ent.dffFile;
+        preview.txdFile = ent.txdFile;
         preview.generation = ent.worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
@@ -1622,8 +2071,9 @@ static void SetupCallbacks() {
         selected->modelId = entry.modelId;
         selected->label = entry.name;
         selected->source = entry.source;
-        selected->anim = AnimMetadata{};
-
+        selected->baseModelId = entry.baseModelId;
+        selected->dffFile = entry.dffFile;
+        selected->txdFile = entry.txdFile;
         ++selected->worldSpawnGeneration;
         if (selected->worldSpawnGeneration == 0) selected->worldSpawnGeneration = 1;
         WorldCommand preview { WorldCmdType::Spawn, selected->key,
@@ -1633,6 +2083,10 @@ static void SetupCallbacks() {
         // ground snapping enabled for the newest candidate in the queue.
         preview.snapToGround = (selected->gameEntity == nullptr);
         preview.axisScale = selected->axisScale;
+        preview.source = selected->source;
+        preview.baseModelId = selected->baseModelId;
+        preview.dffFile = selected->dffFile;
+        preview.txdFile = selected->txdFile;
         preview.generation = selected->worldSpawnGeneration;
         EnqueueWorldCommand(preview);
 
@@ -1654,9 +2108,25 @@ static void SetupCallbacks() {
 
         const CatalogEntry chosen =
             g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
+        const int32_t chosenEngineModelId =
+            chosen.source == "samp_local"
+                ? ResolveSampBaseModelId(chosen.baseModelId) : chosen.modelId;
+        if (!selected->gameEntity || selected->liveType != chosen.type ||
+            selected->liveModelId != chosenEngineModelId) {
+            g_state.lastStatus = "Preview model belum berhasil dimuat. Tunggu sampai aktor/model berubah, lalu tekan Pilih lagi.";
+            WriteLog("Picker confirm blocked: requested type=%d model=%d, live type=%d model=%d ptr=%p (S%d:#%llu).",
+                     static_cast<int>(chosen.type), chosen.modelId,
+                     static_cast<int>(selected->liveType), selected->liveModelId,
+                     selected->gameEntity, selected->key.ownerSlot,
+                     static_cast<unsigned long long>(selected->key.uid));
+            return;
+        }
         const bool modelChanged = selected->type != chosen.type ||
                                   selected->modelId != chosen.modelId ||
-                                  selected->source != chosen.source;
+                                  selected->source != chosen.source ||
+                                  selected->baseModelId != chosen.baseModelId ||
+                                  selected->dffFile != chosen.dffFile ||
+                                  selected->txdFile != chosen.txdFile;
         const bool wasDirty = g_state.backup.valid
             ? g_state.backup.wasDirty : IsSlotDirty(g_state, selected->key.ownerSlot);
 
@@ -1665,7 +2135,9 @@ static void SetupCallbacks() {
             selected->modelId = chosen.modelId;
             selected->label = chosen.name;
             selected->source = chosen.source;
-            selected->anim = AnimMetadata{};
+            selected->baseModelId = chosen.baseModelId;
+            selected->dffFile = chosen.dffFile;
+            selected->txdFile = chosen.txdFile;
         }
 
         if (!g_state.modelWorldSpawned || modelChanged) {
@@ -1678,6 +2150,10 @@ static void SetupCallbacks() {
             }
             preview.snapToGround = (selected->gameEntity == nullptr);
             preview.axisScale = selected->axisScale;
+            preview.source = selected->source;
+            preview.baseModelId = selected->baseModelId;
+            preview.dffFile = selected->dffFile;
+            preview.txdFile = selected->txdFile;
             preview.generation = selected->worldSpawnGeneration;
             EnqueueWorldCommand(preview);
         }
@@ -1687,9 +2163,10 @@ static void SetupCallbacks() {
         // After confirming a model, Cancel in the transform panel only reverts
         // transform edits; it must keep this confirmed model in the world.
         g_state.backup = { true, selected->key, selected->pos, selected->rot,
-                           selected->scale, selected->axisScale, selected->anim,
+                           selected->scale, selected->axisScale,
                            selected->type, selected->modelId, selected->label,
-                           selected->source, wasDirty };
+                           selected->source, wasDirty, selected->baseModelId,
+                           selected->dffFile, selected->txdFile };
         g_state.transformControlsVisible = true;
         g_state.lastStatus = "Model dipasang: " + selected->label +
                              ". Atur posisi dan ukuran objek.";
@@ -1793,8 +2270,6 @@ static void SetupCallbacks() {
                 ent->rot = original.rot;
                 ent->scale = original.scale;
                 ent->axisScale = original.axisScale;
-                ent->anim = original.anim;
-
                 if (g_state.modelWorldSpawned) {
                     WorldCommand update { WorldCmdType::UpdateTransform, ent->key,
                                           ent->type, ent->modelId, ent->pos,
@@ -1850,6 +2325,17 @@ static void SetupCallbacks() {
             RefreshSlotList();
         }
     };
+
+    // UI callbacks only enqueue requests; GTA APIs run on the game thread.
+    g_callbacks.onWorldPickTarget = []() {
+        g_worldPickRequested.store(true, std::memory_order_release);
+    };
+    g_callbacks.onWorldDeleteTarget = []() {
+        g_worldDeleteRequested.store(true, std::memory_order_release);
+    };
+    g_callbacks.onWorldUndo = []() {
+        g_worldUndoRequested.store(true, std::memory_order_release);
+    };
 }
 
 #if DAMZ_HAS_IMGUI
@@ -1897,9 +2383,373 @@ static void FlushTouchQueue() {
         else if (ev.action == 1) io.AddMouseButtonEvent(0, false);
     }
 }
+
+static void DrawSelectionScreenMarker(float displayW, float displayH) {
+    if (!g_calcScreenCoors || displayW <= 0.0f || displayH <= 0.0f) return;
+
+    Vec3 worldPos {};
+    int32_t modelId = -1;
+    bool shouldDraw = false;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        if (g_state.worldTargetValid) {
+            worldPos = g_state.worldTargetMarkerPos;
+            modelId = g_state.worldTargetModelId;
+            shouldDraw = true;
+        } else if (g_state.hasSelection) {
+            const auto selected = std::find_if(
+                g_state.entities.begin(), g_state.entities.end(),
+                [](const MapEntity& entity) {
+                    return entity.key == g_state.selectedKey;
+                });
+            if (selected != g_state.entities.end() && selected->gameEntity) {
+                // The preview's cached position is refreshed from the live
+                // CEntity after spawn and on every transform update.
+                worldPos = selected->pos;
+                modelId = selected->modelId; // show SA-MP virtual IDs, not the stock collision base
+                const float modelHeight =
+                    std::max(0.1f, selected->axisScale.z) *
+                    std::max(0.1f, selected->scale);
+                worldPos.z += selected->type == EntityType::Vehicle
+                    ? 1.0f
+                    : std::clamp(modelHeight * 0.45f, 0.35f, 1.6f);
+                shouldDraw = true;
+            }
+        }
+    }
+
+    if (!shouldDraw || !IsFinitePosition(worldPos)) return;
+
+    Vec3 screenPos {};
+    float scaleX = 0.0f;
+    float scaleY = 0.0f;
+    // CSprite performs GTA's own camera-space projection, so this marker is
+    // anchored to the selected world entity without using C3dMarkers at all.
+    if (!g_calcScreenCoors(worldPos, &screenPos, &scaleX, &scaleY, true, true))
+        return;
+    if (!std::isfinite(screenPos.x) || !std::isfinite(screenPos.y) ||
+        !std::isfinite(screenPos.z) || screenPos.z <= 0.0f ||
+        screenPos.x < -64.0f || screenPos.x > displayW + 64.0f ||
+        screenPos.y < -64.0f || screenPos.y > displayH + 64.0f)
+        return;
+
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    if (!draw) return;
+
+    const ImVec2 center(screenPos.x, screenPos.y);
+    constexpr ImU32 shadow = IM_COL32(0, 0, 0, 230);
+    constexpr ImU32 accent = IM_COL32(255, 224, 48, 255);
+    constexpr ImU32 white = IM_COL32(255, 255, 255, 255);
+    constexpr float radius = 20.0f;
+
+    // Double outline, center point and four short brackets remain readable
+    // even when the selected object itself is very small or partly obscured.
+    draw->AddCircle(center, radius + 3.0f, shadow, 32, 6.0f);
+    draw->AddCircle(center, radius, accent, 32, 3.0f);
+    draw->AddCircleFilled(center, 4.5f, shadow, 16);
+    draw->AddCircleFilled(center, 2.2f, white, 16);
+
+    constexpr float inner = 27.0f;
+    constexpr float outer = 36.0f;
+    constexpr float thickness = 4.0f;
+    const ImVec2 points[8] = {
+        ImVec2(center.x - outer, center.y - inner),
+        ImVec2(center.x - inner, center.y - inner),
+        ImVec2(center.x + inner, center.y - inner),
+        ImVec2(center.x + outer, center.y - inner),
+        ImVec2(center.x - outer, center.y + inner),
+        ImVec2(center.x - inner, center.y + inner),
+        ImVec2(center.x + inner, center.y + inner),
+        ImVec2(center.x + outer, center.y + inner)
+    };
+    draw->AddLine(points[0], points[1], shadow, thickness + 2.0f);
+    draw->AddLine(points[2], points[3], shadow, thickness + 2.0f);
+    draw->AddLine(points[4], points[5], shadow, thickness + 2.0f);
+    draw->AddLine(points[6], points[7], shadow, thickness + 2.0f);
+    draw->AddLine(points[0], points[1], accent, thickness);
+    draw->AddLine(points[2], points[3], accent, thickness);
+    draw->AddLine(points[4], points[5], accent, thickness);
+    draw->AddLine(points[6], points[7], accent, thickness);
+
+    char label[32];
+    std::snprintf(label, sizeof(label), "MODEL ID %d", modelId);
+    const ImVec2 labelSize = ImGui::CalcTextSize(label);
+    const ImVec2 labelPos(center.x + 30.0f, center.y - labelSize.y * 0.5f);
+    const ImVec2 labelMin(labelPos.x - 7.0f, labelPos.y - 4.0f);
+    const ImVec2 labelMax(labelPos.x + labelSize.x + 7.0f,
+                          labelPos.y + labelSize.y + 4.0f);
+    draw->AddRectFilled(labelMin, labelMax, IM_COL32(12, 14, 22, 220), 5.0f);
+    draw->AddRect(labelMin, labelMax, accent, 5.0f, 0, 1.5f);
+    draw->AddText(labelPos, white, label);
+}
 #endif
 
+static void UpdateSelectionMarker() {
+    if (!g_placeMarkerCone) return;
+
+    constexpr uint64_t kSelectionMarkerId = 0x444D5A4DULL; // "DMZM", stable marker identity
+    Vec3 markerPos {};
+    bool visible = false;
+    bool worldTargetMarker = false;
+    bool selectedFound = false;
+    bool livePointer = false;
+    bool liveValid = false;
+    int32_t markerModelId = -1; // displayed model ID (virtual ID for SA-MP)
+    int32_t markerEngineModelId = -1; // actual CEntity model index (stock base for SA-MP)
+    EntityType markerEntityType = EntityType::Object;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        if (g_state.worldTargetValid) {
+            markerPos = g_state.worldTargetMarkerPos;
+            worldTargetMarker = true;
+            visible = IsFinitePosition(markerPos);
+            markerModelId = g_state.worldTargetModelId;
+        } else if (g_state.hasSelection) {
+            const auto selected = std::find_if(g_state.entities.begin(), g_state.entities.end(),
+                [](const MapEntity& entity) { return entity.key == g_state.selectedKey; });
+            if (selected != g_state.entities.end()) {
+                selectedFound = true;
+                markerEntityType = selected->type;
+                markerModelId = selected->modelId;
+                markerEngineModelId = selected->liveModelId >= 0
+                    ? selected->liveModelId : selected->modelId;
+                livePointer = selected->gameEntity != nullptr;
+
+                if (livePointer) {
+                    liveValid = selected->type == EntityType::Vehicle
+                        ? (!g_isVehiclePointerValid ||
+                           g_isVehiclePointerValid(selected->gameEntity))
+                        : (!g_isObjectPointerValid ||
+                           g_isObjectPointerValid(selected->gameEntity));
+                }
+
+                if (liveValid) {
+                    const auto* livePrefix =
+                        static_cast<const EntityPrefixLayout*>(selected->gameEntity);
+                    const int32_t actualModelId = livePrefix->modelIndex;
+                    liveValid = actualModelId == markerEngineModelId;
+                    if (liveValid) {
+                        // Read the live GTA entity transform, not the editor's
+                        // cached placement. This keeps the beacon attached to
+                        // the exact model currently rendered by the game.
+                        markerPos = GetEntityPosition(selected->gameEntity);
+                        const float verticalScale =
+                            std::max(0.1f, selected->axisScale.z) *
+                            std::max(0.1f, selected->scale);
+                        const float lift = selected->type == EntityType::Vehicle
+                            ? 3.0f
+                            : std::clamp(1.35f + verticalScale * 0.45f,
+                                         1.65f, 4.0f);
+                        markerPos.z += lift;
+                        visible = IsFinitePosition(markerPos);
+                    }
+                }
+            }
+        }
+    }
+
+    // Keep diagnostics lightweight: at most one marker-state line per 5 seconds.
+    static int64_t lastDiagnosticMs = 0;
+    const int64_t nowMs = NowMs();
+    if (nowMs - lastDiagnosticMs >= 5000) {
+        WriteLog("Selection marker state: worldTarget=%d selected=%d entity=%d valid=%d model=%d type=%d draw=%d pos=(%.2f,%.2f,%.2f).",
+                 worldTargetMarker ? 1 : 0, selectedFound ? 1 : 0,
+                 livePointer ? 1 : 0, liveValid ? 1 : 0, markerModelId,
+                 static_cast<int>(markerEntityType), visible ? 1 : 0,
+                 markerPos.x, markerPos.y, markerPos.z);
+        lastDiagnosticMs = nowMs;
+    }
+
+    if (visible) {
+        if (worldTargetMarker) {
+            // Bright orange beacon marks the exact collision point selected by
+            // the camera, so similarly named nearby buildings are not confused.
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, 1.45f,
+                              255, 112, 24, 255, 1024, 0.20f, 5,
+                              static_cast<uint8_t>(1));
+        } else {
+            // A tall, high-contrast beacon is much easier to see on small props.
+            // Collision-enabled mode matches GTA's own radar 3D-marker calls.
+            const float markerSize = markerEntityType == EntityType::Vehicle
+                ? 1.60f : 1.35f;
+            g_placeMarkerCone(kSelectionMarkerId, markerPos, markerSize,
+                              255, 230, 48, 255, 1024, 0.20f, 5,
+                              static_cast<uint8_t>(1));
+        }
+        g_lastSelectionMarkerPosition = markerPos;
+        g_selectionMarkerVisible = true;
+    } else if (g_selectionMarkerVisible) {
+        g_placeMarkerCone(kSelectionMarkerId, g_lastSelectionMarkerPosition, 0.72f,
+                          255, 230, 48, 0, 1024, 0.20f, 5,
+                          static_cast<uint8_t>(1));
+        g_selectionMarkerVisible = false;
+    }
+}
+
+// GTA's marker pool is double-buffered by C3dMarkers::Update:
+// PlaceMarkerCone sets m_bIsUsed, then Update promotes it to m_bIsActive.
+// Place the marker immediately before the native Update so the next Render
+// call sees an active marker in the same frame.
+static void HookedC3dMarkersUpdate() {
+    static std::atomic<uint32_t> hookCalls{0};
+    const uint32_t callCount =
+        hookCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool hasPlayer = g_hasPlayer.load(std::memory_order_relaxed);
+    if (callCount == 1 || (callCount % 120u) == 0u) {
+        WriteLog("C3dMarkers::Update hook heartbeat: calls=%u hasPlayer=%d.",
+                 callCount, hasPlayer ? 1 : 0);
+    }
+    if (hasPlayer) {
+        UpdateSelectionMarker();
+    }
+    if (g_orig3dMarkersUpdate) {
+        reinterpret_cast<void (*)()>(g_orig3dMarkersUpdate)();
+    }
+}
+
+static void ProcessWorldEditorCommands() {
+    if (g_worldPickRequested.exchange(false, std::memory_order_acq_rel)) {
+        int32_t modelId = -1;
+        uint16_t randomSeed = 0;
+        Vec3 pos {};
+        Vec3 markerPos {};
+        void* entity = nullptr;
+        if (PickWorldBuilding(&modelId, &randomSeed, &pos, &markerPos, &entity)) {
+            g_worldSelectedBuilding = entity;
+            g_worldSelectedModelId = modelId;
+            g_worldSelectedRandomSeed = randomSeed;
+            g_worldSelectedPosition = pos;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = true;
+            g_state.worldTargetModelId = modelId;
+            g_state.worldTargetPos = pos;
+            g_state.worldTargetMarkerPos = markerPos;
+            g_state.lastStatus = "Objek ditandai langsung pada titik yang kamu bidik. Tekan Hapus Objek untuk menghapusnya.";
+            WriteLog("World Editor selected building model=%d seed=%u at %.2f,%.2f,%.2f markerSurface=%.2f,%.2f,%.2f ptr=%p.",
+                     modelId, randomSeed, pos.x, pos.y, pos.z,
+                     markerPos.x, markerPos.y, markerPos.z, entity);
+        } else {
+            g_worldSelectedBuilding = nullptr;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false;
+            g_state.worldTargetModelId = -1;
+            g_state.lastStatus =
+                "Tidak menemukan bangunan map. Arahkan kamera ke objek bawaan lalu pilih lagi.";
+            WriteLog("World Editor raycast found no eligible static building.");
+        }
+    }
+
+    if (g_worldDeleteRequested.exchange(false, std::memory_order_acq_rel)) {
+        void* entity = g_worldSelectedBuilding;
+        bool valid = entity && g_isBuildingPointerValid &&
+                     g_isBuildingPointerValid(entity) && g_worldRemove;
+        if (valid) {
+            const auto* prefix = static_cast<const EntityPrefixLayout*>(entity);
+            const Vec3 pos = GetEntityPosition(entity);
+            valid = prefix->modelIndex == g_worldSelectedModelId &&
+                    prefix->randomSeed == g_worldSelectedRandomSeed &&
+                    IsFinitePosition(pos) &&
+                    SameWorldRemoval({g_worldSelectedModelId, g_worldSelectedPosition},
+                                     prefix->modelIndex, pos);
+        }
+        if (!valid) {
+            g_worldSelectedBuilding = nullptr;
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.worldTargetValid = false;
+            g_state.lastStatus = "Target sudah berubah atau tidak valid. Pilih objek lagi.";
+        } else {
+            const WorldRemovalRecord record {g_worldSelectedModelId, g_worldSelectedPosition};
+            const bool duplicate = std::any_of(
+                g_worldRemovalRecords.begin(), g_worldRemovalRecords.end(),
+                [&](const WorldRemovalRecord& r) {
+                    return SameWorldRemoval(r, record.modelId, record.pos);
+                });
+            std::string error;
+            if (!duplicate && g_worldRemovalRecords.size() >= 4096) {
+                error = "Batas 4096 penghapusan tercapai.";
+            } else {
+                if (!duplicate) g_worldRemovalRecords.push_back(record);
+                if (!SaveWorldRemovalRecords(&error)) {
+                    if (!duplicate) g_worldRemovalRecords.pop_back();
+                } else {
+                    // CBuilding is owned by its pool. Remove it from CWorld only;
+                    // never destruct it or release its pool slot.
+                    g_worldUndoStack.push_back({record, entity, g_worldSelectedRandomSeed});
+                    g_worldRemove(entity);
+                    WriteLog("World Editor removed building model=%d at %.2f,%.2f,%.2f (records=%zu).",
+                             record.modelId, record.pos.x, record.pos.y, record.pos.z,
+                             g_worldRemovalRecords.size());
+                    {
+                        std::lock_guard<std::mutex> lock(g_stateMutex);
+                        g_state.worldTargetValid = false;
+                        g_state.worldTargetModelId = -1;
+                        g_state.worldRemovedCount = g_worldRemovalRecords.size();
+                        g_state.lastStatus = "Objek map dihapus dan tersimpan.";
+                    }
+                    g_worldSelectedBuilding = nullptr;
+                    entity = nullptr;
+                }
+            }
+            if (entity) {
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.lastStatus = error.empty() ? "Objek tidak berhasil dihapus." : error;
+            }
+        }
+    }
+
+    if (g_worldUndoRequested.exchange(false, std::memory_order_acq_rel)) {
+        if (g_worldRemovalRecords.empty()) {
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_state.lastStatus = "Belum ada penghapusan untuk diurungkan.";
+        } else {
+            const WorldRemovalRecord removed = g_worldRemovalRecords.back();
+            g_worldRemovalRecords.pop_back();
+            std::string error;
+            if (!SaveWorldRemovalRecords(&error)) {
+                g_worldRemovalRecords.push_back(removed);
+                std::lock_guard<std::mutex> lock(g_stateMutex);
+                g_state.lastStatus = error.empty()
+                    ? "Gagal menyimpan pembatalan penghapusan." : error;
+            } else {
+                if (!g_worldUndoStack.empty() &&
+                    SameWorldRemoval(g_worldUndoStack.back().record,
+                                     removed.modelId, removed.pos)) {
+                    const WorldUndoEntry undo = g_worldUndoStack.back();
+                    g_worldUndoStack.pop_back();
+                    const bool sameLiveEntity = undo.entity && g_isBuildingPointerValid &&
+                                                g_isBuildingPointerValid(undo.entity);
+                    if (sameLiveEntity) {
+                        const auto* prefix =
+                            static_cast<const EntityPrefixLayout*>(undo.entity);
+                        const Vec3 pos = GetEntityPosition(undo.entity);
+                        if (prefix->modelIndex == removed.modelId &&
+                            prefix->randomSeed == undo.randomSeed &&
+                            SameWorldRemoval(removed, prefix->modelIndex, pos) && g_worldAdd) {
+                            g_worldAdd(undo.entity);
+                        }
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    g_state.worldRemovedCount = g_worldRemovalRecords.size();
+                    g_state.worldTargetValid = false;
+                    g_state.worldTargetModelId = -1;
+                    g_state.lastStatus = "Penghapusan terakhir diurungkan.";
+                }
+                WriteLog("World Editor undo removal model=%d at %.2f,%.2f,%.2f (records=%zu).",
+                         removed.modelId, removed.pos.x, removed.pos.y,
+                         removed.pos.z, g_worldRemovalRecords.size());
+            }
+        }
+    }
+}
+
 static void HookedGameProcess() {
+    // Fallback only when C3dMarkers::Update cannot be hooked.
+    // Run before the game tick so its native marker update activates the entry.
+    if (!g_markerUpdateHooked && g_findPlayerPed && g_findPlayerPed(-1)) {
+        UpdateSelectionMarker();
+    }
     if (g_origGameProcess) {
         reinterpret_cast<void (*)()>(g_origGameProcess)();
     }
@@ -1921,6 +2771,7 @@ static void HookedGameProcess() {
 
     if (hasPlayer) {
         FlushWorldCommands();
+        ProcessWorldEditorCommands();
     }
 }
 
@@ -2031,6 +2882,9 @@ static EGLBoolean HookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {
                 g_touchCaptureRects.swap(touchRegions);
             }
         }
+        // Independent screen-space selection marker: drawn after the editor UI
+        // and projected from the live entity's world coordinates.
+        DrawSelectionScreenMarker(static_cast<float>(w), static_cast<float>(h));
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -2214,10 +3068,16 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
+    LoadWorldRemovalRecords();
+    EnsureSampManifestTemplate();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Stock catalog data is embedded into the plugin at build time. No catalog files are needed on the device.
-    const bool loadedCustom = false;
+    // Stock objects are embedded; SA-MP custom models are registered separately
+    // from a manifest whose DFF/TXD files are verified before entries are exposed.
+    const std::string sampModels = g_state.dataRoot + "/SA-MP/models";
+    const std::string sampTextures = g_state.dataRoot + "/SA-MP/textures";
+    const bool loadedCustom = g_catalog.LoadSampObjectManifest(
+        g_state.dataRoot + "/SA-MP/objects.csv", sampModels, sampTextures);
     SetupCallbacks();
     RefreshSlotList();
 
@@ -2238,23 +3098,22 @@ ON_MOD_LOAD() {
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
         g_requestModel        = reinterpret_cast<RequestModelFn>(aml->GetSym(gameLib, "_ZN10CStreaming12RequestModelEii"));
-        g_loadAllModels       = reinterpret_cast<LoadAllModelsFn>(aml->GetSym(gameLib, "_ZN10CStreaming22LoadAllRequestedModelsEb"));
-        g_requestSpecialChar  = reinterpret_cast<RequestSpecialCharFn>(
-            aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
-        g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
         g_worldRemove         = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld6RemoveEP7CEntity"));
+        g_isBuildingPointerValid = reinterpret_cast<EntityPointerValidFn>(
+            aml->GetSym(gameLib, "_Z22IsBuildingPointerValidP9CBuilding"));
+        g_find3rdPersonCamTargetVector = reinterpret_cast<Find3rdPersonCamTargetVectorFn>(
+            aml->GetSym(gameLib, "_ZN7CCamera28Find3rdPersonCamTargetVectorEf7CVectorRS0_S1_"));
+        g_processLineOfSight = reinterpret_cast<ProcessLineOfSightFn>(
+            aml->GetSym(gameLib, "_ZN6CWorld18ProcessLineOfSightERK7CVectorS2_R9CColPointRP7CEntitybbbbbbbb"));
+        g_theCamera = reinterpret_cast<void*>(aml->GetSym(gameLib, "TheCamera"));
+        g_ignoreEntity = reinterpret_cast<void**>(
+            aml->GetSym(gameLib, "_ZN6CWorld13pIgnoreEntityE"));
         g_worldRemoveRefs     = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld31RemoveReferencesToDeletedObjectEP7CEntity"));
         g_isObjectPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z31IsObjectPointerValid_NotInWorldP7CObject"));
         g_isVehiclePointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z32IsVehiclePointerValid_NotInWorldP8CVehicle"));
-        g_isPedPointerValid = reinterpret_cast<EntityPointerValidFn>(aml->GetSym(gameLib, "_Z28IsPedPointerValid_NotInWorldP4CPed"));
-        g_objectPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools14ms_pObjectPoolE"));
-        g_vehiclePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools15ms_pVehiclePoolE"));
-        g_pedPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools11ms_pPedPoolE"));
-        g_pedIntelligencePoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools23ms_pPedIntelligencePoolE"));
-        g_taskPoolGlobal = reinterpret_cast<void**>(aml->GetSym(gameLib, "_ZN6CPools12ms_pTaskPoolE"));
         // The stock 2.10 export is the static table. Also resolve the runtime
         // base pointer used by CStreamingInfo's linked-list helpers; it can
         // identify a relocated table when a limit-adjuster build redirects it.
@@ -2268,34 +3127,133 @@ ON_MOD_LOAD() {
                  reinterpret_cast<const void*>(g_streamingInfoArrayBaseSymbolAddress),
                  reinterpret_cast<const void*>(g_streamingInfoArray));
         g_matrixSetRotate     = reinterpret_cast<MatrixSetRotateFn>(aml->GetSym(gameLib, "_ZN7CMatrix9SetRotateEfff"));
+        g_setPlaceableOrientation = reinterpret_cast<SetPlaceableOrientationFn>(
+            aml->GetSym(gameLib, "_ZN10CPlaceable14SetOrientationEfff"));
+        g_allocatePlaceableMatrix = reinterpret_cast<AllocatePlaceableMatrixFn>(
+            aml->GetSym(gameLib, "_ZN10CPlaceable14AllocateMatrixEv"));
         g_updateRwFrame       = reinterpret_cast<UpdateEntityFn>(aml->GetSym(gameLib, "_ZN7CEntity13UpdateRwFrameEv"));
+        g_placeMarkerCone = reinterpret_cast<PlaceMarkerConeFn>(
+            aml->GetSym(gameLib, "_ZN10C3dMarkers15PlaceMarkerConeEyR7CVectorfhhhhtfsh"));
+        g_calcScreenCoors = reinterpret_cast<CalcScreenCoorsFn>(
+            aml->GetSym(gameLib, "_ZN7CSprite15CalcScreenCoorsERK5RwV3dPS0_PfS4_bb"));
+
+        // SA-MP simple objects: one stock base model supplies collision while
+        // a local RenderWare DFF atomic and TXD provide the visible model.
+        g_txdAddSlot = reinterpret_cast<TxdAddSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore10AddTxdSlotEPKcS1_b"));
+        g_txdFindSlot = reinterpret_cast<TxdFindSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore11FindTxdSlotEPKc"));
+        g_txdLoad = reinterpret_cast<TxdLoadFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore7LoadTxdEiPKc"));
+        g_txdRemoveSlot = reinterpret_cast<TxdRemoveSlotFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13RemoveTxdSlotEi"));
+        g_txdSetCurrent = reinterpret_cast<TxdSetCurrentFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13SetCurrentTxdEiPKc"));
+        g_txdPushCurrent = reinterpret_cast<TxdStackFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore14PushCurrentTxdEv"));
+        g_txdPopCurrent = reinterpret_cast<TxdStackFn>(
+            aml->GetSym(gameLib, "_ZN9CTxdStore13PopCurrentTxdEv"));
+        g_rwStreamOpen = reinterpret_cast<RwStreamOpenFn>(
+            aml->GetSym(gameLib, "_Z12RwStreamOpen12RwStreamType18RwStreamAccessTypePKv"));
+        g_rwStreamFindChunk = reinterpret_cast<RwStreamFindChunkFn>(
+            aml->GetSym(gameLib, "_Z17RwStreamFindChunkP8RwStreamjPjS1_"));
+        g_rwStreamClose = reinterpret_cast<RwStreamCloseFn>(
+            aml->GetSym(gameLib, "_Z13RwStreamCloseP8RwStreamPv"));
+        g_rpClumpStreamRead = reinterpret_cast<RpClumpStreamReadFn>(
+            aml->GetSym(gameLib, "_Z17RpClumpStreamReadP8RwStream"));
+        g_rpClumpDestroy = reinterpret_cast<RpClumpDestroyFn>(
+            aml->GetSym(gameLib, "_Z14RpClumpDestroyP7RpClump"));
+        g_getFirstAtomic = reinterpret_cast<RpGetFirstAtomicFn>(
+            aml->GetSym(gameLib, "_Z14GetFirstAtomicP7RpClump"));
+        g_rpAtomicClone = reinterpret_cast<RpAtomicCloneFn>(
+            aml->GetSym(gameLib, "_Z13RpAtomicCloneP8RpAtomic"));
+        g_rpAtomicDestroy = reinterpret_cast<RpAtomicDestroyFn>(
+            aml->GetSym(gameLib, "_Z15RpAtomicDestroyP8RpAtomic"));
+        g_rwFrameCreate = reinterpret_cast<RwFrameCreateFn>(
+            aml->GetSym(gameLib, "_Z13RwFrameCreatev"));
+        g_rwFrameDestroy = reinterpret_cast<RwFrameDestroyFn>(
+            aml->GetSym(gameLib, "_Z14RwFrameDestroyP7RwFrame"));
+        g_rpAtomicSetFrame = reinterpret_cast<RpAtomicSetFrameFn>(
+            aml->GetSym(gameLib, "_Z16RpAtomicSetFrameP8RpAtomicP7RwFrame"));
+        g_atomicDefaultRenderCallBack = reinterpret_cast<void*>(
+            aml->GetSym(gameLib, "_Z27AtomicDefaultRenderCallBackP8RpAtomic"));
+        WriteLog("SA-MP loader symbols: txdAdd=%p txdLoad=%p txdCurrent=%p streamOpen=%p clumpRead=%p atomicClone=%p atomicDestroy=%p frameCreate=%p setFrame=%p renderCB=%p.",
+                 reinterpret_cast<void*>(g_txdAddSlot),
+                 reinterpret_cast<void*>(g_txdLoad),
+                 reinterpret_cast<void*>(g_txdSetCurrent),
+                 reinterpret_cast<void*>(g_rwStreamOpen),
+                 reinterpret_cast<void*>(g_rpClumpStreamRead),
+                 reinterpret_cast<void*>(g_rpAtomicClone),
+                 reinterpret_cast<void*>(g_rpAtomicDestroy),
+                 reinterpret_cast<void*>(g_rwFrameCreate),
+                 reinterpret_cast<void*>(g_rpAtomicSetFrame),
+                 g_atomicDefaultRenderCallBack);
+        WriteLog("Screen marker projection: CalcScreenCoors=%p.",
+                 reinterpret_cast<void*>(g_calcScreenCoors));
+        if (!g_calcScreenCoors) {
+            WriteLog("WARN: CSprite::CalcScreenCoors unavailable; screen-space selection marker disabled.");
+        }
+
+        // Hook the pool update phase, not CGame::Process after it: the native
+        // 3D-marker renderer only draws entries promoted from used -> active by
+        // C3dMarkers::Update. This guarantees our marker is ready before Render.
+        const uintptr_t markerUpdateAddr =
+            aml->GetSym(gameLib, "_ZN10C3dMarkers6UpdateEv");
+        if (markerUpdateAddr && g_placeMarkerCone) {
+            aml->Hook(reinterpret_cast<void*>(markerUpdateAddr),
+                      reinterpret_cast<void*>(&HookedC3dMarkersUpdate),
+                      &g_orig3dMarkersUpdate);
+            g_markerUpdateHooked = g_orig3dMarkersUpdate != nullptr;
+        }
+        WriteLog("3D marker phase: placeCone=%p update=%p original=%p hooked=%d.",
+                 reinterpret_cast<void*>(g_placeMarkerCone),
+                 reinterpret_cast<void*>(markerUpdateAddr),
+                 g_orig3dMarkersUpdate, g_markerUpdateHooked ? 1 : 0);
+        if (!g_placeMarkerCone) {
+            WriteLog("WARN: PlaceMarkerCone export unavailable; no world selection marker can be drawn.");
+        }
+        if (!g_markerUpdateHooked) {
+            WriteLog("WARN: C3dMarkers::Update hook unavailable; using pre-game-tick marker fallback.");
+        }
         g_userPause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_UserPauseE"));
         g_codePause           = reinterpret_cast<volatile uint8_t*>(aml->GetSym(gameLib, "_ZN6CTimer11m_CodePauseE"));
 
-        WriteLog("Symbols: player=%p coors=%p groundZ=%p req=%p reqSpecial=%p load=%p obj=%p car=%p ped=%p add=%p rem=%p remRefs=%p objValid=%p vehValid=%p pedValid=%p objPool=%p vehPool=%p pedPool=%p pedIntelPool=%p taskPool=%p streamInfo=%p matrixRotate=%p updateFrame=%p",
+        WriteLog("Symbols: player=%p coors=%p groundZ=%p requestModel=%p object=%p vehicle=%p worldAdd=%p worldRemove=%p removeRefs=%p objectValid=%p vehicleValid=%p streamInfo=%p matrixRotate=%p setOrientation=%p allocateMatrix=%p updateFrame=%p",
                  reinterpret_cast<void*>(g_findPlayerPed),
                  reinterpret_cast<void*>(g_findPlayerCoors),
                  reinterpret_cast<void*>(g_findGroundZ),
                  reinterpret_cast<void*>(g_requestModel),
-                 reinterpret_cast<void*>(g_requestSpecialChar),
-                 reinterpret_cast<void*>(g_loadAllModels),
                  reinterpret_cast<void*>(g_cobjectCreate),
                  reinterpret_cast<void*>(g_createCarForScript),
-                 reinterpret_cast<void*>(g_populationAddPed),
                  reinterpret_cast<void*>(g_worldAdd),
                  reinterpret_cast<void*>(g_worldRemove),
                  reinterpret_cast<void*>(g_worldRemoveRefs),
                  reinterpret_cast<void*>(g_isObjectPointerValid),
                  reinterpret_cast<void*>(g_isVehiclePointerValid),
-                 reinterpret_cast<void*>(g_isPedPointerValid),
-                 reinterpret_cast<void*>(g_objectPoolGlobal),
-                 reinterpret_cast<void*>(g_vehiclePoolGlobal),
-                 reinterpret_cast<void*>(g_pedPoolGlobal),
-                 reinterpret_cast<void*>(g_pedIntelligencePoolGlobal),
-                 reinterpret_cast<void*>(g_taskPoolGlobal),
                  reinterpret_cast<const void*>(g_streamingInfoArray),
                  reinterpret_cast<void*>(g_matrixSetRotate),
+                 reinterpret_cast<void*>(g_setPlaceableOrientation),
+                 reinterpret_cast<void*>(g_allocatePlaceableMatrix),
                  reinterpret_cast<void*>(g_updateRwFrame));
+        WriteLog("World Editor symbols: buildingValid=%p cameraVector=%p lineOfSight=%p camera=%p ignoreEntity=%p.",
+                 reinterpret_cast<void*>(g_isBuildingPointerValid),
+                 reinterpret_cast<void*>(g_find3rdPersonCamTargetVector),
+                 reinterpret_cast<void*>(g_processLineOfSight), g_theCamera,
+                 reinterpret_cast<void*>(g_ignoreEntity));
+
+        const uintptr_t worldAddAddr = aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity");
+        if (worldAddAddr && g_isBuildingPointerValid) {
+            aml->Hook(reinterpret_cast<void*>(worldAddAddr),
+                      reinterpret_cast<void*>(&HookedWorldAdd), &g_origWorldAdd);
+            if (g_origWorldAdd) {
+                g_worldAdd = reinterpret_cast<CWorldAddRemoveFn>(g_origWorldAdd);
+                WriteLog("Hooked CWorld::Add for persistent static-building removals.");
+            }
+        } else {
+            WriteLog("WARN: World Editor persistent Add hook unavailable (add=%p buildingValid=%p).",
+                     reinterpret_cast<void*>(worldAddAddr),
+                     reinterpret_cast<void*>(g_isBuildingPointerValid));
+        }
 
         const uintptr_t procAddr = aml->GetSym(gameLib, "_ZN5CGame7ProcessEv");
         if (procAddr) {

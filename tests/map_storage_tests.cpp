@@ -80,38 +80,48 @@ int main() {
     Check(!IsSlotLoaded(slotState, 2) && !IsSlotDirty(slotState, 2),
           "slot flags clear cleanly after save and unload");
 
-    Check(PedTypeForPopulationAddPed(0) == 4 &&
-          PedTypeForPopulationAddPed(1) == 4 &&
-          PedTypeForPopulationAddPed(2) == 4 &&
-          PedTypeForPopulationAddPed(3) == 4 &&
-          PedTypeForPopulationAddPed(6) == 4 &&
-          PedTypeForPopulationAddPed(21) == 4,
-          "unsupported player, cop, and bum ped types use safe civilian construction");
-    Check(PedTypeForPopulationAddPed(5) == 5 &&
-          PedTypeForPopulationAddPed(7) == 7 &&
-          PedTypeForPopulationAddPed(18) == 18 &&
-          PedTypeForPopulationAddPed(19) == 19 &&
-          PedTypeForPopulationAddPed(23) == 23 &&
-          PedTypeForPopulationAddPed(31) == 31 &&
-          PedTypeForPopulationAddPed(-1) == -1 &&
-          PedTypeForPopulationAddPed(32) == -1,
-          "supported ped types remain intact and invalid types are rejected");
-
     std::vector<MapEntity> source;
     MapEntity object = MakeEntity(1, 7, EntityType::Object, 1225);
     object.label = "Barrel \"A\"\\Lane\nTab\tText\b\f";
     source.push_back(object);
-    MapEntity actor = MakeEntity(1, (1ULL << 32) + 8ULL, EntityType::Actor, 280);
-    actor.anim.dict = "cop";
-    actor.anim.name = "ARREST_IDLE";
-    actor.anim.loop = false;
-    source.push_back(actor);
+    MapEntity legacyActor = MakeEntity(1, (1ULL << 32) + 8ULL,
+                                       EntityType::LegacyActor, 280);
+    source.push_back(legacyActor);
     source.push_back(MakeEntity(2, 9, EntityType::Vehicle, 411));
     std::string error;
     Check(SaveSlotAtomic(mapsDir, 1, source, &error), "atomic save slot 1");
     Check(::access((MakeSlotPath(mapsDir, 1) + ".tmp").c_str(), F_OK) != 0, "tmp file is renamed");
+    {
+        std::ifstream saved(MakeSlotPath(mapsDir, 1), std::ios::binary);
+        const std::string savedText((std::istreambuf_iterator<char>(saved)),
+                                    std::istreambuf_iterator<char>());
+        Check(savedText.find("\"actor\"") == std::string::npos,
+              "legacy actor rows are never serialized by the editor");
+    }
 
     Check(SaveSlotAtomic(mapsDir, 2, source, &error), "atomic save slot 2");
+
+    MapEntity sampObject = MakeEntity(20, 200, EntityType::Object, -2000);
+    sampObject.label = "SA-MP Wall";
+    sampObject.source = "samp_local";
+    sampObject.baseModelId = 19379;
+    sampObject.dffFile = "wallzzz.dff";
+    sampObject.txdFile = "wallzzz.txd";
+    std::vector<MapEntity> sampEntities { sampObject };
+    Check(SaveSlotAtomic(mapsDir, 20, sampEntities, &error),
+          "save mapping with SA-MP virtual object metadata");
+    std::vector<MapEntity> sampLoaded;
+    Check(LoadSlotIntoWorld(mapsDir, 20, sampLoaded, nullptr, &error),
+          "load mapping with SA-MP virtual object metadata");
+    Check(sampLoaded.size() == 1 && sampLoaded[0].modelId == -2000 &&
+          sampLoaded[0].source == "samp_local" &&
+          sampLoaded[0].baseModelId == 19379 &&
+          sampLoaded[0].dffFile == "wallzzz.dff" &&
+          sampLoaded[0].txdFile == "wallzzz.txd",
+          "SA-MP virtual object and its files round-trip in map JSON");
+    UnloadSlotFromWorld(20, sampLoaded);
+    Check(::unlink(MakeSlotPath(mapsDir, 20).c_str()) == 0,
+          "remove temporary SA-MP mapping before slot discovery tests");
 
     std::vector<MapEntity> namedEntities;
     namedEntities.push_back(MakeEntity(3, 30, EntityType::Object, 1234));
@@ -161,18 +171,16 @@ int main() {
     loaded.push_back(MakeEntity(3, 100, EntityType::Object, 1422));
     uint64_t nextUid = 1;
     Check(LoadSlotIntoWorld(mapsDir, 1, loaded, &nextUid, &error), "load slot 1");
-    Check(loaded.size() == 3, "slot load replaces only its own slot");
+    Check(loaded.size() == 2, "slot load merges supported entities from its own slot");
     Check(loaded[0].key.ownerSlot == 3 && loaded[1].key.uid == 7 &&
-          loaded[2].key.uid == (1ULL << 32) + 8ULL && loaded[2].type == EntityType::Actor,
-          "slot and unique IDs are preserved");
+          loaded[1].type == EntityType::Object,
+          "legacy actors are skipped without disturbing other slots");
     Check(loaded[1].label == object.label, "escaped strings round-trip");
     Check(std::fabs(loaded[1].axisScale.x - 1.10f) < 0.0001f &&
           std::fabs(loaded[1].axisScale.y - 0.85f) < 0.0001f &&
           std::fabs(loaded[1].axisScale.z - 1.25f) < 0.0001f,
           "independent local-axis scale values round-trip");
-    Check(loaded[2].anim.dict == "cop" && loaded[2].anim.name == "ARREST_IDLE" &&
-          !loaded[2].anim.loop, "actor animation metadata round-trips");
-    Check(nextUid == (1ULL << 32) + 9ULL, "next UID advances without 64-bit precision loss");
+    Check(nextUid == 8, "ignored actor rows do not advance the active entity UID");
     const size_t before = loaded.size();
     {
         std::ofstream broken(MakeSlotPath(mapsDir, 1), std::ios::binary | std::ios::trunc);
@@ -192,8 +200,10 @@ int main() {
         std::ofstream invalidAnim(MakeSlotPath(mapsDir, 10), std::ios::binary | std::ios::trunc);
         invalidAnim << R"json({"slot":10,"coord_space":"world","entities":[{"uid":1,"type":"actor","model_id":280,"pos":[0,0,0],"rot":[0,0,0],"anim":{"dict":false}}]})json";
     }
-    Check(!LoadSlotIntoWorld(mapsDir, 10, loaded, &nextUid, &error),
-          "actor animation fields with wrong JSON types are rejected");
+    std::vector<MapEntity> ignoredLegacyActors;
+    Check(LoadSlotIntoWorld(mapsDir, 10, ignoredLegacyActors, &nextUid, &error) &&
+              ignoredLegacyActors.empty(),
+          "legacy actor records and animation values are skipped safely");
     {
         std::ofstream legacyScale(MakeSlotPath(mapsDir, 11), std::ios::binary | std::ios::trunc);
         legacyScale << R"json({"slot":11,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"pos":[0,0,0],"rot":[0,0,0]}]})json";
@@ -206,6 +216,24 @@ int main() {
           loaded.back().axisScale.z == 1.0f,
           "missing legacy axis scale defaults to unchanged dimensions");
     UnloadSlotFromWorld(11, loaded);
+
+    {
+        std::ofstream legacyActors(MakeSlotPath(mapsDir, 15),
+                                   std::ios::binary | std::ios::trunc);
+        legacyActors << R"json({"slot":15,"coord_space":"world","entities":[
+          {"uid":1,"type":"actor","model_id":280,"pos":[0,0,0],"rot":[0,0,0],"anim":{"dict":"stock","name":"0:148"}},
+          {"uid":2,"type":"actor","model_id":280,"pos":[1,0,0],"rot":[0,0,0],"anim":{"dict":false}},
+          {"uid":3,"type":"object","model_id":1225,"pos":[2,0,0],"rot":[0,0,0]}
+        ]})json";
+    }
+    std::vector<MapEntity> legacyActorsLoaded;
+    Check(LoadSlotIntoWorld(mapsDir, 15, legacyActorsLoaded, nullptr, &error),
+          "old mapping files containing actor records remain readable");
+    Check(legacyActorsLoaded.size() == 1 &&
+              legacyActorsLoaded[0].type == EntityType::Object,
+          "legacy actor records are ignored while valid objects still load");
+    UnloadSlotFromWorld(15, legacyActorsLoaded);
+    std::remove(MakeSlotPath(mapsDir, 15).c_str());
     {
         std::ofstream unicodeMap(MakeSlotPath(mapsDir, 12), std::ios::binary | std::ios::trunc);
         unicodeMap << R"json({"slot":12,"coord_space":"world","entities":[{"uid":1,"type":"object","model_id":1225,"label":"\u0042andung","pos":[0,0,0],"rot":[0,0,0]}]})json";

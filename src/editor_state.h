@@ -19,13 +19,15 @@ enum class UiMode {
 enum class RailTab {
     Maps = 0,
     Catalog,
+    Samp,
+    World,
     Edit
 };
 
 enum class EntityType {
     Object = 0,
-    Actor,
-    Vehicle
+    LegacyActor = 1, // parse-only: old mapping records are ignored
+    Vehicle = 2
 };
 
 enum class VehicleClass {
@@ -41,11 +43,12 @@ struct Vec3 {
     float z = 0.0f;
 };
 
-struct AnimMetadata {
-    std::string dict;
-    std::string name;
-    bool loop = true;
-};
+// Legacy map-file compatibility only. The mapping editor does not apply animations.
+;
+
+
+// Older map files did not persist the loop policy. Preserve their intended
+// one-shot behavior for the stock ped.ifp transitions exposed by the editor.
 
 struct EntityKey {
     int32_t ownerSlot = 0;
@@ -75,10 +78,14 @@ struct MapEntity {
     Vec3 rot {};   // degrees: rx, ry, rz
     float scale = 1.0f;              // legacy uniform scale
     Vec3 axisScale { 1.0f, 1.0f, 1.0f }; // local X/Y/Z stretch multipliers
-    AnimMetadata anim {}; // used for Actors
     void* gameEntity = nullptr; // live GTA SA CEntity* handle (runtime only)
     uint64_t worldSpawnGeneration = 0; // invalidates stale queued preview spawns
     bool pendingPlacement = false; // new catalog placement not yet accepted by transform OK
+    int32_t liveModelId = -1; // runtime engine model (base ID for SA-MP virtual models)
+    EntityType liveType = EntityType::Object; // runtime type currently rendered by gameEntity
+    int32_t baseModelId = -1; // SA-MP custom object's stock collision/fallback model
+    std::string dffFile; // basename in SA-MP/models
+    std::string txdFile; // basename in SA-MP/textures
 };
 
 struct TransformBackup {
@@ -88,12 +95,14 @@ struct TransformBackup {
     Vec3 rot {};
     float scale = 1.0f;
     Vec3 axisScale { 1.0f, 1.0f, 1.0f };
-    AnimMetadata anim {};
     EntityType type = EntityType::Object;
     int32_t modelId = 0;
     std::string label;
     std::string source = "sa_stock";
     bool wasDirty = false;
+    int32_t baseModelId = -1;
+    std::string dffFile;
+    std::string txdFile;
 };
 
 inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& backup) {
@@ -104,11 +113,13 @@ inline bool RestoreEntityFromBackup(MapEntity& entity, const TransformBackup& ba
     entity.modelId = backup.modelId;
     entity.label = backup.label;
     entity.source = backup.source;
+    entity.baseModelId = backup.baseModelId;
+    entity.dffFile = backup.dffFile;
+    entity.txdFile = backup.txdFile;
     entity.pos = backup.pos;
     entity.rot = backup.rot;
     entity.scale = backup.scale;
     entity.axisScale = backup.axisScale;
-    entity.anim = backup.anim;
     return modelChanged;
 }
 
@@ -131,21 +142,10 @@ struct CatalogEntry {
     VehicleClass vehicleClass = VehicleClass::Land;
     std::string modelName;  // Original model/DFF identifier
     std::string aliases;    // Alternate names and browser keywords
-    int32_t pedType = 4;     // GTA ePedType from PEDS.IDE (used when spawning stock actors)
+    int32_t baseModelId = -1; // SA-MP AddSimpleModel base/fallback/collision object
+    std::string dffFile;      // SA-MP/models basename
+    std::string txdFile;      // SA-MP/textures basename
 };
-
-enum class ActorGenderCategory : uint8_t { Male = 0, Female = 1, Special = 2 };
-
-inline ActorGenderCategory GetActorGenderCategory(const CatalogEntry& entry) {
-    if (entry.type != EntityType::Actor) return ActorGenderCategory::Male;
-    if (entry.modelId == 1 || entry.modelId == 2 ||
-        entry.category == "Player / Special" || entry.category == "Special")
-        return ActorGenderCategory::Special;
-    // Stock PEDS.IDE ePedType 5 = CIVFEMALE and 22 = PROSTITUTE.
-    if (entry.pedType == 5 || entry.pedType == 22)
-        return ActorGenderCategory::Female;
-    return ActorGenderCategory::Male;
-}
 
 struct EditorState {
     // UI state machine
@@ -170,14 +170,21 @@ struct EditorState {
     char newMappingName[96] = {};
     char suggestedMappingName[112] = {};
     bool mappingKeyboardShift = false;
-    int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Actors, 3 = Vehicles
-    int32_t actorGenderFilter = 0; // 0 = All, 1 = Male, 2 = Female, 3 = Special
+    int32_t catalogTypeFilter = 0;  // 0 = All, 1 = Objects, 2 = Vehicles
     char catalogCategoryFilter[192] = {};
     char searchQuery[64] = {};
     bool searchKeyboardOpen = false;
     int32_t selectedCatalogIndex = -1; // catalog choice in the main catalog list
     int32_t pendingCatalogIndex = -1;  // temporary model candidate in the dedicated picker
     bool modelWorldSpawned = false;    // selected entity has been queued/created in the game world
+
+    // World Editor only targets stock static CBuilding map entities.
+    bool worldTargetValid = false;
+    int32_t worldTargetModelId = -1;
+    Vec3 worldTargetPos {};
+    Vec3 worldTargetMarkerPos {}; // exact camera ray hit point on the selected building surface
+    size_t worldRemovedCount = 0;
+    bool worldRemovalReady = false;
 
     // Selection & transform focus mode
     bool hasSelection = false;
@@ -218,17 +225,6 @@ inline void SetSlotFlag(std::vector<int32_t>& slots, int32_t slot, bool enabled)
     }
 }
 
-inline int32_t PedTypeForPopulationAddPed(int32_t pedType) {
-    if (pedType < 0 || pedType > 31) return -1;
-    // CPopulation::AddPed has no constructor cases for player variants or BUM.
-    // COP interprets its second argument as eCopType, not a model ID.
-    switch (pedType) {
-        case 0: case 1: case 2: case 3: case 6: case 21:
-            return 4; // PEDTYPE_CIVMALE; keep the requested model ID for visuals.
-        default:
-            return pedType;
-    }
-}
 
 inline bool IsAllowedVehicleClass(VehicleClass cls) {
     (void)cls;
@@ -238,14 +234,14 @@ inline bool IsAllowedVehicleClass(VehicleClass cls) {
 inline const char* EntityTypeToString(EntityType type) {
     switch (type) {
         case EntityType::Object: return "object";
-        case EntityType::Actor: return "actor";
+        case EntityType::LegacyActor: return "actor";
         case EntityType::Vehicle: return "vehicle";
     }
     return "object";
 }
 
 inline EntityType EntityTypeFromString(const std::string& s) {
-    if (s == "actor") return EntityType::Actor;
+    if (s == "actor") return EntityType::LegacyActor;
     if (s == "vehicle") return EntityType::Vehicle;
     return EntityType::Object;
 }
