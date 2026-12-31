@@ -2357,24 +2357,24 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
-    const bool sampRuntimeReady = PrepareSampRuntimeDat();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Catalog choices and runtime model registration are separate: the DAT hook
-    // below registers IDE, IMG and COL before the game's first streaming scan.
+    // Keep SA-MP visible in the object picker even when an external IDE catalog
+    // is not installed. Real IDE rows loaded below replace these fallback labels
+    // by model ID, while these rows keep 3553/3554 searchable for diagnostics.
+    const bool loadedSampFallback = g_catalog.LoadCatalogText(
+        "object,3553,SA-MP Object 3553,SA-MP,samp_local,land,samp_3553,3553\n"
+        "object,3554,SA-MP Object 3554,SA-MP,samp_local,land,samp_3554,3554\n");
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
-    BuildLodObjectModelIndex();
     SetupCallbacks();
     RefreshSlotList();
 
-    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampRuntimeAssets=%d, entries=%zu).",
+    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, sampFallback=%d, customCatalog=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             loadedCustom ? 1 : 0, sampRuntimeReady ? 1 : 0,
+             loadedSampFallback ? 1 : 0, loadedCustom ? 1 : 0,
              g_catalog.All().size());
-    if (loadedCustom && !sampRuntimeReady) {
-        g_state.lastStatus = "Katalog SA-MP terbaca, tetapi paket runtime IDE/IMG/COL belum lengkap.";
-    }
+    g_state.lastStatus = "Kategori SA-MP aktif; model runtime memerlukan aset yang sesuai.";
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
@@ -2385,27 +2385,10 @@ ON_MOD_LOAD() {
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
-        if (sampRuntimeReady) {
-            const uintptr_t loadLevelAddr =
-                aml->GetSym(gameLib, "_ZN11CFileLoader9LoadLevelEPKc");
-            if (loadLevelAddr) {
-                aml->Hook(reinterpret_cast<void*>(loadLevelAddr),
-                          reinterpret_cast<void*>(&HookedFileLoaderLoadLevel),
-                          &g_origFileLoaderLoadLevel);
-                if (g_origFileLoaderLoadLevel) {
-                    WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
-                             g_origFileLoaderLoadLevel);
-                } else {
-                    WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
-                    g_sampRuntimeDatPath.clear();
-                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
-                }
-            } else {
-                WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
-                g_sampRuntimeDatPath.clear();
-                g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
-            }
-        }
+        // Deliberately do not hook CFileLoader::LoadLevel here. Runtime DAT
+        // injection was introduced in the build that caused loading-screen FC.
+        // Catalog visibility/search must not alter the game's startup sequence.
+        WriteLog("SA-MP catalog-only mode: runtime DAT injection disabled.");
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
@@ -2415,15 +2398,9 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
 
-        const uintptr_t coverCheckAddr = aml->GetSym(gameLib, "_ZN7CObject26CanBeUsedToTakeCoverBehindEv");
-        if (coverCheckAddr) {
-            aml->Hook(reinterpret_cast<void*>(coverCheckAddr),
-                      reinterpret_cast<void*>(&HookedCanBeUsedToTakeCoverBehind),
-                      &g_origCanBeUsedToTakeCoverBehind);
-            WriteLog("Hooked CObject::CanBeUsedToTakeCoverBehind (LOD safety guard).");
-        } else {
-            WriteLog("WARN: CObject::CanBeUsedToTakeCoverBehind symbol unavailable; LOD guard disabled.");
-        }
+        // Keep the 3553 cover hook disabled in this recovery build. The model
+        // remains searchable; its collision/LOD behavior will be isolated later.
+        WriteLog("SA-MP 3553 catalog fix: experimental cover hook disabled.");
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
