@@ -36,6 +36,15 @@ static const char* EntityTag(const CatalogEntry& e) {
     return "OBJ";
 }
 
+// SA-MP maps can place both stock GTA objects and imported SA-MP models.
+// Keep stock IDs searchable here too (including 3553 and 3554).
+static bool IsSampCatalogObjectEntry(const CatalogEntry& entry) {
+    if (entry.type != EntityType::Object) return false;
+    return entry.source == "samp_local" ||
+           entry.source == "sa_stock" ||
+           entry.source == "gta_sa_ide_objs";
+}
+
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
     for (MapEntity& e : state.entities) {
@@ -796,8 +805,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
                 [&](const std::string& category) {
                     return std::none_of(catalog.All().begin(), catalog.All().end(),
                         [&](const CatalogEntry& entry) {
-                            return entry.source == "samp_local" && entry.category == category &&
-                                   (state.catalogTypeFilter == 0 || entry.type == EntityType::Object);
+                            return IsSampCatalogObjectEntry(entry) && entry.category == category;
                         });
                 }), cache.categories.end());
         }
@@ -907,8 +915,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         if (sampOnly) {
             cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
                 [&](size_t index) {
-                    return catalog.All()[index].source != "samp_local" ||
-                           catalog.All()[index].type != EntityType::Object;
+                    return !IsSampCatalogObjectEntry(catalog.All()[index]);
                 }), cache.indices.end());
         }
         if (state.catalogTypeFilter == 2 && state.actorGenderFilter != 0) {
@@ -941,8 +948,7 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
             if (sampOnly) {
                 cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
                     [&](size_t index) {
-                        return catalog.All()[index].source != "samp_local" ||
-                               catalog.All()[index].type != EntityType::Object;
+                        return !IsSampCatalogObjectEntry(catalog.All()[index]);
                     }), cache.indices.end());
             }
             cache.query.clear();
