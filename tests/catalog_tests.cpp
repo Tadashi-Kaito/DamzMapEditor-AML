@@ -193,6 +193,25 @@ int main() {
     const auto modelSearch = stockObjects.Filter(1, "trafficcone");
     Check(!modelSearch.empty(),
           "search matches the original model/DFF identifier");
+
+    // Regression: numeric queries in the SA-MP browser must resolve both
+    // stock and retail IDE object IDs, including the sign pair reported by
+    // the Android picker test.
+    const auto model3553 = stockObjects.Filter(1, "3553");
+    Check(model3553.size() == 1 &&
+              model3553[0].modelId == 3553 &&
+              model3553[0].modelName == "lodagesign04" &&
+              model3553[0].source == "gta_sa_ide_objs",
+          "numeric search finds retail IDE object model 3553");
+    const auto model3554 = stockObjects.Filter(1, "3554");
+    Check(model3554.size() == 1 &&
+              model3554[0].modelId == 3554 &&
+              model3554[0].modelName == "visagesign04" &&
+              model3554[0].source == "sa_stock",
+          "numeric search finds stock object model 3554");
+    const auto model3554ByName = stockObjects.Filter(1, "visagesign04");
+    Check(model3554ByName.size() == 1 && model3554ByName[0].modelId == 3554,
+          "the 3554 object remains searchable by its DFF name");
     const auto categorySearch = stockObjects.Filter(1, "", "Transportation / Roads & Bridges & Tunnels");
     Check(!categorySearch.empty(),
           "category filter returns only entries from the selected group");
