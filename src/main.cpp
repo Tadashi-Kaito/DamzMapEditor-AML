@@ -1656,6 +1656,15 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        // SA-MP catalog entries are metadata only while the custom IDE/IMG/COL
+        // runtime registration is gated off. Never pass their IDs into the
+        // stock GTA streaming/constructor path: this can crash on OKE.
+        if (entry.type == EntityType::Object && entry.source == "samp_local") {
+            g_state.lastStatus = "Preview SA-MP belum tersedia: runtime model belum terdaftar.";
+            WriteLog("SAMP_STAGE blocked preview request for unregistered custom model id=%d name=%s.",
+                     entry.modelId, entry.name.c_str());
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
