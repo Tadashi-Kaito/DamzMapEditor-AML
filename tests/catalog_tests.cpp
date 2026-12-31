@@ -226,8 +226,8 @@ int main() {
     Check(sampCatalog.LoadCustomCatalogFile("catalog/gta_sa_objects.csv"),
           "load stock catalog before SA-MP fallback rows");
     Check(sampCatalog.LoadCatalogText(
-              "object,3553,SA-MP Object 3553,SA-MP,samp_local,land,samp_3553,3553\\n"
-              "object,3554,SA-MP Object 3554,SA-MP,samp_local,land,samp_3554,3554\\n"),
+              "object,3553,SA-MP Object 3553,SA-MP,samp_local,land,samp_3553,3553\n"
+              "object,3554,SA-MP Object 3554,SA-MP,samp_local,land,samp_3554,3554\n"),
           "load guaranteed SA-MP fallback rows");
     const auto sampCategories = sampCatalog.Categories(1);
     Check(std::find(sampCategories.begin(), sampCategories.end(), "SA-MP") != sampCategories.end(),
