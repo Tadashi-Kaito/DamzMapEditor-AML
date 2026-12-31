@@ -138,11 +138,11 @@ def main() -> int:
     runtime_loader = extract_braced_block(source, "static void HookedFileLoaderLoadLevel(const char* datPath)")
     require_order(runtime_loader, "SA-MP runtime loader", (
         "IsRetailGtaDat(datPath)",
-        "g_addImageToList(g_sampImgGamePath.c_str(), true)",
-        "original(datPath);",
         "g_loadObjectTypes(g_sampIdeGamePath.c_str())",
         "g_loadCollisionFile(g_sampColGamePath.c_str(), 0)",
+        "g_addImageToList(g_sampImgGamePath.c_str(), true)",
         "g_sampRuntimeRegistered.store(true",
+        "original(datPath);",
     ))
     require_tokens(source, "SA-MP runtime registration", (
         "_ZN11CFileLoader15LoadObjectTypesEPKc",
