@@ -112,6 +112,7 @@ int main() {
         csv << "vehicle,593,Dodo,Plane,samp_local,plane\n";
         csv << "vehicle,487,Maverick,Heli,samp_local,heli\n";
         csv << "object,19000,SA-MP Test Object,Custom,samp_local,land\n";
+        csv << "object,18631,No Model File,SA-MP / Internal,samp_local,land,NoModelFile\n";
     }
 
     Check(catalog.LoadCustomCatalogFile(path), "load valid custom catalog entries");
@@ -120,16 +121,20 @@ int main() {
     const auto allAfterCustom = catalog.Filter(0, "");
     const auto vehicleAfterCustom = catalog.Filter(3, "");
     bool foundSampObject = false;
+    bool foundNoModelFile = false;
     bool foundBoat = false;
     bool foundPlane = false;
     bool foundHeli = false;
     for (const CatalogEntry& entry : allAfterCustom) {
         if (entry.name == "SA-MP Test Object" && entry.source == "samp_local") foundSampObject = true;
+        if (entry.modelId == 18631 || entry.name == "No Model File" ||
+            entry.modelName == "NoModelFile") foundNoModelFile = true;
         if (entry.name == "Speeder") foundBoat = true;
         if (entry.name == "Dodo") foundPlane = true;
         if (entry.name == "Maverick") foundHeli = true;
     }
     Check(foundSampObject, "custom samp_local objects are supported");
+    Check(!foundNoModelFile, "SA-MP NoModelFile sentinel is excluded from the spawn catalog");
     Check(foundBoat && foundPlane && foundHeli,
           "custom boat, plane, and heli vehicles are included");
     Check(vehicleAfterCustom.size() == vehicles.size() + 4,
