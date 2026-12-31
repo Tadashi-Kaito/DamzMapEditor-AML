@@ -178,13 +178,21 @@ def main() -> int:
         "IsRetailGtaDat(datPath)",
         "original(g_sampRuntimeDatPath.c_str());",
         "original(datPath);",
-        "original(g_sampRuntimePostDatPath.c_str());",
+    ))
+    game_process = extract_braced_block(source, "static void HookedGameProcess()")
+    require_order(game_process, "deferred SA-MP IDE/COL registration", (
+        "const bool hasPlayer",
+        "g_sampRuntimeDatInjected",
+        "g_sampRuntimePostDatInjected = true;",
+        "g_origFileLoaderLoadLevel",
+        "g_sampRuntimePostDatPath.c_str()",
     ))
     require_tokens(source, "split SA-MP runtime DAT", (
         "DAMZ_SAMP_IMG.DAT",
         "DAMZ_SAMP_IDE_COL.DAT",
         "IMG registration returned; loading retail GTA.DAT",
-        "retail GTA.DAT returned; registering SA-MP IDE/COL",
+        "player ready; registering SA-MP IDE/COL after startup",
+        "deferred IDE/COL registration complete",
     ))
     require_tokens(source, "SA-MP runtime registration", (
         "IDE ",
