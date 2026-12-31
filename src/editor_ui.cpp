@@ -599,44 +599,67 @@ static void DrawMapsTab(EditorState& state, const EditorUiCallbacks& cb, float s
         } else {
             ImGuiListClipper entityClipper;
             entityClipper.Begin(static_cast<int>(entityCache.indices.size()), itemH);
-            while (entityClipper.Step()) {
+            bool deletedFromList = false;
+            while (!deletedFromList && entityClipper.Step()) {
                 for (int rowIndex = entityClipper.DisplayStart;
                      rowIndex < entityClipper.DisplayEnd; ++rowIndex) {
                     MapEntity& entity = state.entities[
                         entityCache.indices[static_cast<size_t>(rowIndex)]];
+                    const EntityKey rowKey = entity.key;
                     const bool isEditing = state.hasSelection &&
-                                           state.selectedKey == entity.key;
+                                           state.selectedKey == rowKey;
                     char row[192];
                     if (isEditing) {
-                        std::snprintf(row, sizeof(row), "[SEDANG DIEDIT] #%llu  [%d]  %s##ent_%llu",
-                                      static_cast<unsigned long long>(entity.key.uid),
-                                      entity.modelId, entity.label.c_str(),
-                                      static_cast<unsigned long long>(entity.key.uid));
+                        std::snprintf(row, sizeof(row), "[EDIT] #%llu  [%d]  %s",
+                                      static_cast<unsigned long long>(rowKey.uid),
+                                      entity.modelId, entity.label.c_str());
                     } else {
-                        std::snprintf(row, sizeof(row), "#%llu  [%d]  %s##ent_%llu",
-                                      static_cast<unsigned long long>(entity.key.uid),
-                                      entity.modelId, entity.label.c_str(),
-                                      static_cast<unsigned long long>(entity.key.uid));
+                        std::snprintf(row, sizeof(row), "#%llu  [%d]  %s",
+                                      static_cast<unsigned long long>(rowKey.uid),
+                                      entity.modelId, entity.label.c_str());
                     }
 
+                    const float rowGap = ImGui::GetStyle().ItemSpacing.x;
+                    const float deleteWidth = std::clamp(66.0f * s, 58.0f, 84.0f);
+                    const float editWidth = std::max(40.0f,
+                        ImGui::GetContentRegionAvail().x - deleteWidth - rowGap);
+                    ImGui::PushID(static_cast<int>(rowKey.uid & 0x7fffffff));
                     if (isEditing) {
                         ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(kAccent, 0.82f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(kAccent, 0.96f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(kAccent, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Text, kText);
                     }
-                    if (TouchButton(row, ImVec2(-1.0f, itemH))) {
+                    if (TouchButton(row, ImVec2(editWidth, itemH))) {
                         state.hasSelection = true;
-                        state.selectedKey = entity.key;
+                        state.selectedKey = rowKey;
                         state.transformControlsVisible = true;
-                        state.backup = { true, entity.key, entity.pos, entity.rot,
+                        state.backup = { true, rowKey, entity.pos, entity.rot,
                                          entity.scale, entity.axisScale, entity.anim,
                                          entity.type, entity.modelId, entity.label,
-                                         entity.source, IsSlotDirty(state, entity.key.ownerSlot) };
+                                         entity.source, IsSlotDirty(state, rowKey.ownerSlot) };
                         state.uiMode = UiMode::Gizmo;
                         state.lastStatus = "Sedang mengedit: " + entity.label;
                     }
                     if (isEditing) ImGui::PopStyleColor(4);
+                    ImGui::SameLine(0.0f, rowGap);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                        WithAlpha(ImVec4(0.30f, 0.08f, 0.11f, 1.0f),
+                                  std::clamp(state.uiOpacity + 0.16f, 0.55f, 0.96f)));
+                    ImGui::PushStyleColor(ImGuiCol_Text, kDanger);
+                    if (TouchButton("Hapus", ImVec2(deleteWidth, itemH))) {
+                        state.hasSelection = true;
+                        state.selectedKey = rowKey;
+                        if (cb.onDeleteSelected) {
+                            cb.onDeleteSelected();
+                            deletedFromList = true;
+                        } else {
+                            state.lastStatus = "Callback hapus objek tidak tersedia.";
+                        }
+                    }
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopID();
+                    if (deletedFromList) break;
                 }
             }
         }
