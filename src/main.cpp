@@ -26,7 +26,6 @@
 #include <limits>
 #include <sys/stat.h>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <unistd.h>
 #include <vector>
@@ -192,7 +191,6 @@ using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
-using ObjectCoverCheckFn    = bool (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -203,18 +201,13 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
-static std::unordered_set<int32_t> g_lodObjectModelIds;
 static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
 static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
-static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
-static void* g_origFileLoaderLoadLevel = nullptr;
-static std::string g_sampRuntimeDatPath;
-static bool g_sampRuntimeDatInjected = false;
 
 // Resolved GTA SA symbols
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
@@ -249,7 +242,6 @@ static bool g_imguiReady = false;
 static EGLContext g_imguiContext = EGL_NO_CONTEXT;
 static std::atomic<int64_t> g_lastGameTickMs{0};
 static std::atomic<bool> g_hasPlayer{false};
-static std::atomic<bool> g_loggedLodCoverGuard{false};
 static std::atomic<bool> g_overlayVisible{false};
 static std::mutex g_touchCaptureRectsMutex;
 static std::vector<UiTouchRect> g_touchCaptureRects;
@@ -285,37 +277,6 @@ static void WriteLog(const char* fmt, ...) {
     std::fclose(f);
 }
 
-
-static void BuildLodObjectModelIndex() {
-    g_lodObjectModelIds.clear();
-    for (const CatalogEntry& entry : g_catalog.All()) {
-        if (entry.type != EntityType::Object || entry.modelName.size() < 3) continue;
-        const unsigned char c0 = static_cast<unsigned char>(entry.modelName[0]);
-        const unsigned char c1 = static_cast<unsigned char>(entry.modelName[1]);
-        const unsigned char c2 = static_cast<unsigned char>(entry.modelName[2]);
-        if (std::tolower(c0) == 'l' &&
-            std::tolower(c1) == 'o' &&
-            std::tolower(c2) == 'd') {
-            g_lodObjectModelIds.insert(entry.modelId);
-        }
-    }
-    // Preserve the known crash reproduction even with an incomplete external catalog.
-    g_lodObjectModelIds.insert(3553);
-    WriteLog("LOD object cover guard indexed %zu model(s).", g_lodObjectModelIds.size());
-}
-
-static bool HookedCanBeUsedToTakeCoverBehind(void* object) {
-    if (!object) return false;
-    const int32_t modelId = static_cast<const EntityPrefixLayout*>(object)->modelIndex;
-    if (g_lodObjectModelIds.find(modelId) != g_lodObjectModelIds.end()) {
-        if (!g_loggedLodCoverGuard.exchange(true, std::memory_order_relaxed)) {
-            WriteLog("LOD_COVER_GUARD skipped cover collision lookup for model=%d.", modelId);
-        }
-        return false;
-    }
-    if (!g_origCanBeUsedToTakeCoverBehind) return false;
-    return reinterpret_cast<ObjectCoverCheckFn>(g_origCanBeUsedToTakeCoverBehind)(object);
-}
 
 static bool IsSpecialActorModelId(int32_t modelId) {
     // Truth and Maccer are PED_TYPE_SPC characters stored in the extra objects
@@ -738,96 +699,6 @@ static void InitDataDirectories() {
              (root + "/maps").c_str(), androidContext.packageName.c_str(),
              androidContext.fastmanModified ? 1 : 0, androidContext.allFilesAccess);
 }
-static bool IsNonEmptyRegularFile(const std::string& path) {
-    struct stat st {};
-    return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
-}
-
-static bool PrepareSampRuntimeDat() {
-    const std::string sampRoot = g_state.dataRoot + "/SA-MP";
-    const std::string idePath = sampRoot + "/SAMP.ide";
-    const std::string imgPath = sampRoot + "/SAMP.IMG";
-    const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
-    const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
-    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
-
-    if (!IsNonEmptyRegularFile(idePath) ||
-        !IsNonEmptyRegularFile(imgPath) ||
-        !IsNonEmptyRegularFile(colPath)) {
-        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d. Runtime registration disabled.",
-                 IsNonEmptyRegularFile(idePath) ? 1 : 0,
-                 IsNonEmptyRegularFile(imgPath) ? 1 : 0,
-                 IsNonEmptyRegularFile(colPath) ? 1 : 0);
-        return false;
-    }
-
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
-    std::ofstream out(datPath, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
-        return false;
-    }
-    out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
-    out << "EXIT\n";
-    out.flush();
-    if (!out.good()) {
-        out.close();
-        WriteLog("SAMP_STAGE writing runtime DAT failed: %s", datPath.c_str());
-        return false;
-    }
-    out.close();
-
-    if (!IsNonEmptyRegularFile(datPath)) {
-        WriteLog("SAMP_STAGE runtime DAT was not created: %s", datPath.c_str());
-        return false;
-    }
-
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
-    g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
-    return true;
-}
-
-static bool IsRetailGtaDat(const char* path) {
-    if (!path || !*path) return false;
-    std::string normalized(path);
-    std::replace(normalized.begin(), normalized.end(), '\\', '/');
-    const size_t slash = normalized.find_last_of('/');
-    std::string basename = slash == std::string::npos
-        ? normalized : normalized.substr(slash + 1);
-    std::transform(basename.begin(), basename.end(), basename.begin(),
-        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return basename == "gta.dat";
-}
-
-static void HookedFileLoaderLoadLevel(const char* datPath) {
-    using LoadLevelFn = void (*)(const char*);
-    const auto original = reinterpret_cast<LoadLevelFn>(g_origFileLoaderLoadLevel);
-    if (!original) return;
-
-    // Inject only once, immediately before the retail GTA.DAT. That file's first
-    // IPL directive performs CStreaming::Init; loading our DAT before it ensures
-    // the engine sees the extra model definitions and IMG in its first scan.
-    if (!g_sampRuntimeDatInjected &&
-        !g_sampRuntimeDatPath.empty() &&
-        IsRetailGtaDat(datPath)) {
-        g_sampRuntimeDatInjected = true;
-        WriteLog("SAMP_STAGE injecting custom IDE/IMG/COL before retail GTA.DAT.");
-        original(g_sampRuntimeDatPath.c_str());
-        WriteLog("SAMP_STAGE custom DAT LoadLevel returned.");
-    }
-
-    original(datPath);
-}
-
 static void EnqueueWorldCommand(const WorldCommand& cmd) {
     std::lock_guard<std::mutex> lock(g_worldCmdMutex);
     if (cmd.cmd == WorldCmdType::Spawn) {
@@ -2357,24 +2228,24 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
-    const bool sampRuntimeReady = PrepareSampRuntimeDat();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Catalog choices and runtime model registration are separate: the DAT hook
-    // below registers IDE, IMG and COL before the game's first streaming scan.
+    // Keep SA-MP visible in the object picker even when an external IDE catalog
+    // is not installed. Real IDE rows loaded below replace these fallback labels
+    // by model ID, while these rows keep 3553/3554 searchable for diagnostics.
+    const bool loadedSampFallback = g_catalog.LoadCatalogText(
+        "object,3553,SA-MP Object 3553,SA-MP,samp_local,land,samp_3553,3553\n"
+        "object,3554,SA-MP Object 3554,SA-MP,samp_local,land,samp_3554,3554\n");
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
-    BuildLodObjectModelIndex();
     SetupCallbacks();
     RefreshSlotList();
 
-    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampRuntimeAssets=%d, entries=%zu).",
+    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, sampFallback=%d, customCatalog=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             loadedCustom ? 1 : 0, sampRuntimeReady ? 1 : 0,
+             loadedSampFallback ? 1 : 0, loadedCustom ? 1 : 0,
              g_catalog.All().size());
-    if (loadedCustom && !sampRuntimeReady) {
-        g_state.lastStatus = "Katalog SA-MP terbaca, tetapi paket runtime IDE/IMG/COL belum lengkap.";
-    }
+    g_state.lastStatus = "Kategori SA-MP aktif; model runtime memerlukan aset yang sesuai.";
 
     void* egl = dlopen("libEGL.so", RTLD_NOW);
     void* swapAddr = egl ? dlsym(egl, "eglSwapBuffers") : dlsym(RTLD_DEFAULT, "eglSwapBuffers");
@@ -2385,27 +2256,10 @@ ON_MOD_LOAD() {
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
-        if (sampRuntimeReady) {
-            const uintptr_t loadLevelAddr =
-                aml->GetSym(gameLib, "_ZN11CFileLoader9LoadLevelEPKc");
-            if (loadLevelAddr) {
-                aml->Hook(reinterpret_cast<void*>(loadLevelAddr),
-                          reinterpret_cast<void*>(&HookedFileLoaderLoadLevel),
-                          &g_origFileLoaderLoadLevel);
-                if (g_origFileLoaderLoadLevel) {
-                    WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
-                             g_origFileLoaderLoadLevel);
-                } else {
-                    WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
-                    g_sampRuntimeDatPath.clear();
-                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
-                }
-            } else {
-                WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
-                g_sampRuntimeDatPath.clear();
-                g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
-            }
-        }
+        // Deliberately do not hook CFileLoader::LoadLevel here. Runtime DAT
+        // injection was introduced in the build that caused loading-screen FC.
+        // Catalog visibility/search must not alter the game's startup sequence.
+        WriteLog("SA-MP catalog-only mode: runtime DAT injection disabled.");
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
         g_findPlayerCoors     = reinterpret_cast<FindPlayerCoorsFn>(aml->GetSym(gameLib, "_Z15FindPlayerCoorsi"));
         g_findGroundZ         = reinterpret_cast<FindGroundZFn>(aml->GetSym(gameLib, "_ZN6CWorld19FindGroundZForCoordEff"));
@@ -2415,15 +2269,9 @@ ON_MOD_LOAD() {
             aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
 
-        const uintptr_t coverCheckAddr = aml->GetSym(gameLib, "_ZN7CObject26CanBeUsedToTakeCoverBehindEv");
-        if (coverCheckAddr) {
-            aml->Hook(reinterpret_cast<void*>(coverCheckAddr),
-                      reinterpret_cast<void*>(&HookedCanBeUsedToTakeCoverBehind),
-                      &g_origCanBeUsedToTakeCoverBehind);
-            WriteLog("Hooked CObject::CanBeUsedToTakeCoverBehind (LOD safety guard).");
-        } else {
-            WriteLog("WARN: CObject::CanBeUsedToTakeCoverBehind symbol unavailable; LOD guard disabled.");
-        }
+        // Keep the 3553 cover hook disabled in this recovery build. The model
+        // remains searchable; its collision/LOD behavior will be isolated later.
+        WriteLog("SA-MP 3553 catalog fix: experimental cover hook disabled.");
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
