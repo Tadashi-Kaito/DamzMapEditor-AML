@@ -2615,16 +2615,32 @@ ON_MOD_PRELOAD() {
 
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
+    auto initStageStarted = std::chrono::steady_clock::now();
+    const auto logInitStage = [&initStageStarted](const char* stage) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - initStageStarted).count();
+        WriteLog("INIT_STAGE %s elapsed=%lldms.",
+                 stage, static_cast<long long>(elapsed));
+        initStageStarted = std::chrono::steady_clock::now();
+    };
+
     InitDataDirectories();
+    logInitStage("InitDataDirectories");
     const bool sampRuntimeReady = PrepareSampRuntimeDat();
+    logInitStage("PrepareSampRuntimeDat");
     g_catalog.LoadBuiltInDefaults();
+    logInitStage("LoadBuiltInDefaults");
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
+    logInitStage("LoadEmbeddedStockCatalog");
     // Catalog choices and runtime model registration are separate: the DAT hook
     // below registers IDE, IMG and COL before the game's first streaming scan.
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
+    logInitStage("LoadCustomCatalogFile");
     SetupCallbacks();
+    logInitStage("SetupCallbacks");
     RefreshSlotList();
+    logInitStage("RefreshSlotList");
 
     WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampRuntimeAssets=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
