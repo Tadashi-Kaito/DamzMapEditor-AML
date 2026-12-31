@@ -184,7 +184,8 @@ def main() -> int:
     if 'out << "IMG " << imgPath' in runtime_prepare or 'out << "IDE " << idePath' in runtime_prepare:
         raise AssertionError("SA-MP DAT still contains a long absolute IDE/IMG path")
 
-    catalog_ui = extract_braced_block(source, "static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s)")
+    ui_source = read_source("src/editor_ui.cpp")
+    catalog_ui = extract_braced_block(ui_source, "static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s)")
     require_tokens(catalog_ui, "SA-MP catalog filter UI", (
         'DrawSegTab("SA-MP", sampOnly',
         'cache.sampOnly != sampOnly',
