@@ -135,6 +135,20 @@ def main() -> int:
         "Dropped stale picker preview spawn",
     ))
 
+    runtime_loader = extract_braced_block(source, "static void HookedFileLoaderLoadLevel(const char* datPath)")
+    require_order(runtime_loader, "SA-MP runtime loader", (
+        "IsRetailGtaDat(datPath)",
+        "original(g_sampRuntimeDatPath.c_str());",
+        "original(datPath);",
+    ))
+    require_tokens(source, "SA-MP runtime registration", (
+        "IDE ",
+        "IMG ",
+        "COLFILE 0 ",
+        "_ZN11CFileLoader9LoadLevelEPKc",
+        "sampRuntimeReady",
+    ))
+
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
         "if (it->cmd == WorldCmdType::Delete) return;",
