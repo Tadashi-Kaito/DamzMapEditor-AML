@@ -29,13 +29,13 @@ Build: Android NDK r26d, CMake, Dear ImGui v1.91.8, header AML. Workflow menjala
 
 - MapEditor membaca katalog tambahan opsional dari `SA-MP/catalog.csv` saat plugin dimuat. Baris dengan `source=samp_local` menggantikan pilihan stock untuk ID yang sama, agar tidak ada dua baris yang mengarah ke satu ID game.
 - Paket runtime memakai `SA-MP/SAMP.ide`, `SA-MP/SAMP.IMG`, `SA-MP/catalog.csv`, dan `SA-MP/collision/AllSAMPCOLs.col`. Katalog berisi 1.435 entri (1.433 objek `objs` dan 2 model animasi `anim`); IMG berisi 1.435 DFF, 208 TXD, dan 3 IFP.
-- MapEditor membuat `SA-MP/DAMZ_SAMP.DAT` saat ketiga aset runtime tersedia, lalu memanggil loader DAT standar sebelum retail `GTA.DAT`. Ini mendaftarkan IDE ke model-info table, IMG sebelum pemindaian awal streaming, dan COL melalui collision loader bawaan.
+- MapEditor membuat `SA-MP/DAMZ_SAMP.DAT`, lalu memanggil loader DAT standar sebelum retail `GTA.DAT`. Directive `IDE`, `IMG`, dan `COLFILE` hanya memakai alias relatif pendek `DMSAMP.IDE`, `DMSAMP.IMG`, dan `DMSAMP.COL` di root `files/`; ini menghindari path absolut Android yang terlalu panjang untuk field arsip streaming GTA. Alias dibuat sebagai symlink/hardlink, dengan salinan bertahap sebagai fallback.
 - Objek SA-MP yang telah didaftarkan memakai jalur spawn normal `CStreaming::RequestModel` dan `CObject::Create`. Jika hook atau aset runtime tidak tersedia, plugin mencatat alasan dan tidak menganggap katalog saja sebagai model yang siap.
 - Build CI memeriksa compile ARM64, tes host, dan invariant. Render serta tabrakan masih memerlukan uji langsung pada GTA SA Android 2.10 ARM64; hasil perangkat belum diklaim sebelum ada log uji.
 
 ### Perlindungan ukuran record collision
 
-- Sebelum file collision didaftarkan, plugin membuat `collision/AllSAMPCOLs_safe.col` dengan memvalidasi setiap header/ukuran record.
+- Sebelum file collision didaftarkan, plugin membuat `collision/AllSAMPCOLs_safe.col` dengan memvalidasi setiap header/ukuran record, lalu menautkannya sebagai alias relatif pendek `DMSAMP.COL`.
 - Loader collision GTA memakai buffer scratch tetap 32 KiB. Record dengan payload lebih dari `0x8000` byte tidak diteruskan ke loader agar tidak menimpa memori.
 - Record yang valid dan berada dalam batas tetap dipertahankan. Pada paket SA-MP yang diaudit, 1.428 dari 1.437 record aman dipertahankan; 9 record berukuran terlalu besar dilewati. Model tetap terdaftar melalui IDE/IMG, tetapi 9 model tersebut tidak mendapat collision dari arsip ini.
 - Jika arsip collision hilang atau strukturnya rusak, plugin tetap dapat mendaftarkan IDE/IMG dan tidak memasukkan directive COLFILE yang tidak aman.
