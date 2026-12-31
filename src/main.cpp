@@ -8,6 +8,7 @@
 #include <android/log.h>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdarg>
@@ -24,6 +25,7 @@
 #include <limits>
 #include <sys/stat.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <unistd.h>
 #include <vector>
@@ -189,6 +191,7 @@ using EntityPointerValidFn  = bool (*)(void*);
 using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
+using ObjectCoverCheckFn    = bool (*)(void*);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -199,12 +202,14 @@ static std::mutex g_worldCmdMutex;
 static std::vector<QueuedTouch> g_touchQueue;
 static std::deque<WorldCommand> g_worldCmdQueue;
 static std::unordered_map<EntityKey, LiveEntity, EntityKeyHash> g_liveEntities;
+static std::unordered_set<int32_t> g_lodObjectModelIds;
 static std::array<SpecialActorSlotState, kSpecialActorSlotCount> g_specialActorSlots {};
 static std::mutex g_specialActorSlotMutex;
 static std::string g_logPath;
 
 static void* g_origEglSwapBuffers = nullptr;
 static void* g_origGameProcess = nullptr;
+static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
 
 // Resolved GTA SA symbols
@@ -240,6 +245,7 @@ static bool g_imguiReady = false;
 static EGLContext g_imguiContext = EGL_NO_CONTEXT;
 static std::atomic<int64_t> g_lastGameTickMs{0};
 static std::atomic<bool> g_hasPlayer{false};
+static std::atomic<bool> g_loggedLodCoverGuard{false};
 static std::atomic<bool> g_overlayVisible{false};
 static std::mutex g_touchCaptureRectsMutex;
 static std::vector<UiTouchRect> g_touchCaptureRects;
@@ -273,6 +279,45 @@ static void WriteLog(const char* fmt, ...) {
     std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmBuf);
     std::fprintf(f, "[%s] %s\n", ts, msg);
     std::fclose(f);
+}
+
+static void BuildLodObjectModelIndex() {
+    g_lodObjectModelIds.clear();
+    for (const CatalogEntry& entry : g_catalog.All()) {
+        if (entry.type != EntityType::Object || entry.modelName.size() < 3) continue;
+        const unsigned char c0 = static_cast<unsigned char>(entry.modelName[0]);
+        const unsigned char c1 = static_cast<unsigned char>(entry.modelName[1]);
+        const unsigned char c2 = static_cast<unsigned char>(entry.modelName[2]);
+        if (std::tolower(c0) == 'l' &&
+            std::tolower(c1) == 'o' &&
+            std::tolower(c2) == 'd') {
+            g_lodObjectModelIds.insert(entry.modelId);
+        }
+    }
+
+    // Keep the exact crash reproduction guarded even if an incomplete external
+    // catalog is loaded: 3553 is the known LOD counterpart of model 3554.
+    g_lodObjectModelIds.insert(3553);
+    WriteLog("LOD object cover guard indexed %zu model(s).", g_lodObjectModelIds.size());
+}
+
+static bool HookedCanBeUsedToTakeCoverBehind(void* object) {
+    if (!object) return false;
+
+    const int32_t modelId =
+        static_cast<const EntityPrefixLayout*>(object)->modelIndex;
+    if (g_lodObjectModelIds.find(modelId) != g_lodObjectModelIds.end()) {
+        if (!g_loggedLodCoverGuard.exchange(true, std::memory_order_relaxed)) {
+            WriteLog("LOD_COVER_GUARD skipped cover collision lookup for model=%d.", modelId);
+        }
+        // LOD-only models are visual stand-ins, not cover geometry. Their
+        // collision model may be absent, so never dereference it in this path.
+        return false;
+    }
+
+    if (!g_origCanBeUsedToTakeCoverBehind) return false;
+    return reinterpret_cast<ObjectCoverCheckFn>(
+        g_origCanBeUsedToTakeCoverBehind)(object);
 }
 
 static bool IsSpecialActorModelId(int32_t modelId) {
@@ -2216,6 +2261,7 @@ ON_MOD_LOAD() {
     InitDataDirectories();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
+    BuildLodObjectModelIndex();
     // Stock catalog data is embedded into the plugin at build time. No catalog files are needed on the device.
     const bool loadedCustom = false;
     SetupCallbacks();
@@ -2242,6 +2288,17 @@ ON_MOD_LOAD() {
         g_requestSpecialChar  = reinterpret_cast<RequestSpecialCharFn>(
             aml->GetSym(gameLib, "_ZN10CStreaming18RequestSpecialCharEiPKci"));
         g_cobjectCreate       = reinterpret_cast<CObjectCreateFn>(aml->GetSym(gameLib, "_ZN7CObject6CreateEib"));
+
+        const uintptr_t coverCheckAddr =
+            aml->GetSym(gameLib, "_ZN7CObject26CanBeUsedToTakeCoverBehindEv");
+        if (coverCheckAddr) {
+            aml->Hook(reinterpret_cast<void*>(coverCheckAddr),
+                      reinterpret_cast<void*>(&HookedCanBeUsedToTakeCoverBehind),
+                      &g_origCanBeUsedToTakeCoverBehind);
+            WriteLog("Hooked CObject::CanBeUsedToTakeCoverBehind (LOD safety guard).");
+        } else {
+            WriteLog("WARN: CObject::CanBeUsedToTakeCoverBehind symbol unavailable; LOD guard disabled.");
+        }
         g_createCarForScript  = reinterpret_cast<CreateCarForScriptFn>(aml->GetSym(gameLib, "_ZN8CCarCtrl18CreateCarForScriptEi7CVectorh"));
         g_populationAddPed    = reinterpret_cast<PopulationAddPedFn>(aml->GetSym(gameLib, "_ZN11CPopulation6AddPedE8ePedTypejRK7CVectorb"));
         g_worldAdd            = reinterpret_cast<CWorldAddRemoveFn>(aml->GetSym(gameLib, "_ZN6CWorld3AddEP7CEntity"));
