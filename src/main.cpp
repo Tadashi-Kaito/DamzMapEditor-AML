@@ -193,6 +193,9 @@ using DeleteEntityFn        = void (*)(void*);
 using MatrixSetRotateFn     = void (*)(void*, float, float, float);
 using UpdateEntityFn        = void (*)(void*);
 using ObjectCoverCheckFn    = bool (*)(void*);
+using LoadObjectTypesFn      = void (*)(const char*);
+using LoadCollisionFileFn    = void (*)(const char*, uint8_t);
+using AddImageToListFn       = int (*)(const char*, bool);
 
 static EditorState g_state;
 static EntityCatalog g_catalog;
@@ -213,8 +216,15 @@ static void* g_origGameProcess = nullptr;
 static void* g_origCanBeUsedToTakeCoverBehind = nullptr;
 static void* g_origTouchEvent = nullptr;
 static void* g_origFileLoaderLoadLevel = nullptr;
-static std::string g_sampRuntimeDatPath;
-static bool g_sampRuntimeDatInjected = false;
+static std::string g_sampIdeGamePath;
+static std::string g_sampImgGamePath;
+static std::string g_sampColGamePath;
+static bool g_sampAssetsReady = false;
+static std::atomic<bool> g_sampRegistrationAttempted{false};
+static std::atomic<bool> g_sampRuntimeRegistered{false};
+static LoadObjectTypesFn g_loadObjectTypes = nullptr;
+static LoadCollisionFileFn g_loadCollisionFile = nullptr;
+static AddImageToListFn g_addImageToList = nullptr;
 
 // Resolved GTA SA symbols
 static FindPlayerPedFn       g_findPlayerPed = nullptr;
@@ -743,56 +753,32 @@ static bool IsNonEmptyRegularFile(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-static bool PrepareSampRuntimeDat() {
+static bool PrepareSampRuntimeAssets() {
     const std::string sampRoot = g_state.dataRoot + "/SA-MP";
     const std::string idePath = sampRoot + "/SAMP.ide";
     const std::string imgPath = sampRoot + "/SAMP.IMG";
     const std::string colPath = sampRoot + "/collision/AllSAMPCOLs.col";
-    const std::string datPath = sampRoot + "/DAMZ_SAMP.DAT";
-    const std::string gameRelativeDatPath = "DamzMods/MapEditor/SA-MP/DAMZ_SAMP.DAT";
 
     if (!IsNonEmptyRegularFile(idePath) ||
         !IsNonEmptyRegularFile(imgPath) ||
         !IsNonEmptyRegularFile(colPath)) {
-        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d. Runtime registration disabled.",
+        WriteLog("SAMP_STAGE assets incomplete; IDE=%d IMG=%d COL=%d.",
                  IsNonEmptyRegularFile(idePath) ? 1 : 0,
                  IsNonEmptyRegularFile(imgPath) ? 1 : 0,
                  IsNonEmptyRegularFile(colPath) ? 1 : 0);
         return false;
     }
 
-    // CFileLoader::LoadLevel understands the standard GTA DAT directives. This
-    // small manifest is loaded immediately before the retail GTA.DAT so its IDE
-    // entries and IMG archive are present when CStreaming::Init scans archives.
-    std::ofstream out(datPath, std::ios::out | std::ios::trunc);
-    if (!out.is_open()) {
-        WriteLog("SAMP_STAGE cannot create runtime DAT: %s", datPath.c_str());
-        return false;
-    }
-    out << "# DAMZ MapEditor SA-MP object assets\n";
-    out << "IDE " << idePath << "\n";
-    out << "IMG " << imgPath << "\n";
-    out << "COLFILE 0 " << colPath << "\n";
-    out << "EXIT\n";
-    out.flush();
-    if (!out.good()) {
-        out.close();
-        WriteLog("SAMP_STAGE writing runtime DAT failed: %s", datPath.c_str());
-        return false;
-    }
-    out.close();
-
-    if (!IsNonEmptyRegularFile(datPath)) {
-        WriteLog("SAMP_STAGE runtime DAT was not created: %s", datPath.c_str());
-        return false;
-    }
-
-    // CFileMgr prepends the game's current data directory to paths without
-    // a drive/URI marker, so the game-facing path must be relative even though
-    // std::ofstream above writes through the absolute Android filesystem path.
-    g_sampRuntimeDatPath = gameRelativeDatPath;
-    WriteLog("SAMP_STAGE runtime DAT prepared (DAT=%s IDE=%s IMG=%s COL=%s).",
-             g_sampRuntimeDatPath.c_str(), idePath.c_str(), imgPath.c_str(), colPath.c_str());
+    // CFileMgr resolves paths relative to the game's Android_unprotected files
+    // root. Keep these paths relative; absolute POSIX paths are not valid for
+    // the engine's CdStream/CFileMgr loaders.
+    g_sampIdeGamePath = "DamzMods\\MapEditor\\SA-MP\\SAMP.ide";
+    g_sampImgGamePath = "DamzMods\\MapEditor\\SA-MP\\SAMP.IMG";
+    g_sampColGamePath = "DamzMods\\MapEditor\\SA-MP\\collision\\AllSAMPCOLs.col";
+    g_sampAssetsReady = true;
+    WriteLog("SAMP_STAGE runtime assets ready; IDE=%s IMG=%s COL=%s.",
+             g_sampIdeGamePath.c_str(), g_sampImgGamePath.c_str(),
+             g_sampColGamePath.c_str());
     return true;
 }
 
@@ -813,16 +799,36 @@ static void HookedFileLoaderLoadLevel(const char* datPath) {
     const auto original = reinterpret_cast<LoadLevelFn>(g_origFileLoaderLoadLevel);
     if (!original) return;
 
-    // Inject only once, immediately before the retail GTA.DAT. That file's first
-    // IPL directive performs CStreaming::Init; loading our DAT before it ensures
-    // the engine sees the extra model definitions and IMG in its first scan.
-    if (!g_sampRuntimeDatInjected &&
-        !g_sampRuntimeDatPath.empty() &&
-        IsRetailGtaDat(datPath)) {
-        g_sampRuntimeDatInjected = true;
-        WriteLog("SAMP_STAGE injecting custom IDE/IMG/COL before retail GTA.DAT.");
-        original(g_sampRuntimeDatPath.c_str());
-        WriteLog("SAMP_STAGE custom DAT LoadLevel returned.");
+    const bool registerSamp = g_sampAssetsReady &&
+        IsRetailGtaDat(datPath) &&
+        !g_sampRegistrationAttempted.exchange(true, std::memory_order_acq_rel);
+    if (registerSamp) {
+        if (!g_loadObjectTypes || !g_loadCollisionFile || !g_addImageToList) {
+            WriteLog("SAMP_STAGE loader symbols incomplete; IDE=%p COL=%p IMG=%p.",
+                     reinterpret_cast<void*>(g_loadObjectTypes),
+                     reinterpret_cast<void*>(g_loadCollisionFile),
+                     reinterpret_cast<void*>(g_addImageToList));
+        } else {
+            // Register all three SA-MP resources before the retail GTA.DAT is
+            // processed. Its IPL directives can initialize/scan CStreaming while
+            // the DAT is being read, so appending SAMP.IMG after original() is too
+            // late: the IDE IDs exist, but their DFF/TXD archive has not joined
+            // the initial streaming image list ("No Model" on preview).
+            WriteLog("SAMP_STAGE registering IDE, COL and IMG before retail GTA.DAT.");
+            g_loadObjectTypes(g_sampIdeGamePath.c_str());
+            g_loadCollisionFile(g_sampColGamePath.c_str(), 0);
+            const int imageIndex = g_addImageToList(g_sampImgGamePath.c_str(), true);
+            if (imageIndex >= 2) {
+                g_sampRuntimeRegistered.store(true, std::memory_order_release);
+                WriteLog("SAMP_STAGE IMG registered before retail DAT; index=%d.", imageIndex);
+            } else {
+                WriteLog("SAMP_STAGE IMG registration failed before retail DAT; AddImageToList returned %d.", imageIndex);
+            }
+            // Always continue the original retail load. If IMG registration failed,
+            // the spawn guard stays closed and stock game loading remains intact.
+            original(datPath);
+            return;
+        }
     }
 
     original(datPath);
@@ -1104,6 +1110,24 @@ static void FlushWorldCommands() {
                 }
             }
             const bool modelIdValid = c.modelId >= 0 && c.modelId < 20000;
+            if (!modelIdValid) {
+                WriteLog("SPAWN_BLOCKED invalid model id=%d type=%d; valid streaming model range is 0..19999.",
+                         c.modelId, static_cast<int>(c.type));
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "Spawn dibatalkan: ID model di luar rentang streaming GTA.";
+                continue;
+            }
+            if (c.type == EntityType::Object && IsSampLocalCatalogObject(c.modelId) &&
+                !g_sampRuntimeRegistered.load(std::memory_order_acquire)) {
+                WriteLog("SPAWN_BLOCKED SA-MP model %d before runtime registration.", c.modelId);
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                if (g_state.hasSelection && g_state.selectedKey == c.key)
+                    g_state.modelWorldSpawned = false;
+                g_state.lastStatus = "Objek SA-MP belum terdaftar ke streaming game.";
+                continue;
+            }
             // Never call an entity constructor until the streaming table proves
             // the model is resident. The previous no-table fallback constructed
             // objects immediately after RequestModel and caused failed RW
@@ -1649,6 +1673,15 @@ static void SetupCallbacks() {
     };
 
     g_callbacks.onSpawnEntity = [](const CatalogEntry& entry) {
+        // Never send a custom ID into CStreaming until the IDE and IMG have
+        // both been registered by the startup loader.
+        if (entry.type == EntityType::Object && entry.source == "samp_local" &&
+            !g_sampRuntimeRegistered.load(std::memory_order_acquire)) {
+            g_state.lastStatus = "Aset SA-MP belum selesai didaftarkan oleh loader game.";
+            WriteLog("SAMP_STAGE preview deferred: runtime registration is not complete (id=%d name=%s).",
+                     entry.modelId, entry.name.c_str());
+            return;
+        }
         if (!IsSlotLoaded(g_state, g_state.activeSlot)) {
             g_state.lastStatus = "Pilih dan Muat mapping terlebih dahulu sebelum spawn.";
             return;
@@ -2357,22 +2390,32 @@ ON_MOD_PRELOAD() {
 ON_MOD_LOAD() {
     using namespace damz::mapedit;
     InitDataDirectories();
-    const bool sampRuntimeReady = PrepareSampRuntimeDat();
+    const bool sampAssetsReady = PrepareSampRuntimeAssets();
     g_catalog.LoadBuiltInDefaults();
     const bool loadedStockObjects = g_catalog.LoadEmbeddedStockCatalog();
-    // Catalog choices and runtime model registration are separate: the DAT hook
-    // below registers IDE, IMG and COL before the game's first streaming scan.
+    // The stock catalog is embedded; SA-MP runtime files are loaded through
+    // their dedicated engine APIs during the game's GTA.DAT initialization.
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
+    // Reconcile picker IDs against the exact definitions loaded by GTA from
+    // SAMP.ide. This fills missing rows and removes stale CSV-only IDs.
+    const bool loadedSampIdeCatalog = g_catalog.LoadSampIdeCatalogFile(
+        g_state.dataRoot + "/SA-MP/SAMP.ide");
     BuildLodObjectModelIndex();
     SetupCallbacks();
     RefreshSlotList();
 
-    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampRuntimeAssets=%d, entries=%zu).",
+    size_t sampObjectCount = 0;
+    for (const CatalogEntry& entry : g_catalog.All()) {
+        if (entry.type == EntityType::Object && entry.source == "samp_local")
+            ++sampObjectCount;
+    }
+    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampIdeCatalog=%d, sampObjects=%zu, sampRuntimeAssets=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             loadedCustom ? 1 : 0, sampRuntimeReady ? 1 : 0,
+             loadedCustom ? 1 : 0, loadedSampIdeCatalog ? 1 : 0,
+             sampObjectCount, sampAssetsReady ? 1 : 0,
              g_catalog.All().size());
-    if (loadedCustom && !sampRuntimeReady) {
+    if (loadedCustom && !sampAssetsReady) {
         g_state.lastStatus = "Katalog SA-MP terbaca, tetapi paket runtime IDE/IMG/COL belum lengkap.";
     }
 
@@ -2385,25 +2428,36 @@ ON_MOD_LOAD() {
 
     const uintptr_t gameLib = aml ? aml->GetLib("libGTASA.so") : 0;
     if (gameLib) {
-        if (sampRuntimeReady) {
+        if (sampAssetsReady) {
+            g_loadObjectTypes = reinterpret_cast<LoadObjectTypesFn>(
+                aml->GetSym(gameLib, "_ZN11CFileLoader15LoadObjectTypesEPKc"));
+            g_loadCollisionFile = reinterpret_cast<LoadCollisionFileFn>(
+                aml->GetSym(gameLib, "_ZN11CFileLoader17LoadCollisionFileEPKch"));
+            g_addImageToList = reinterpret_cast<AddImageToListFn>(
+                aml->GetSym(gameLib, "_ZN10CStreaming14AddImageToListEPKcb"));
             const uintptr_t loadLevelAddr =
                 aml->GetSym(gameLib, "_ZN11CFileLoader9LoadLevelEPKc");
-            if (loadLevelAddr) {
+            if (loadLevelAddr && g_loadObjectTypes && g_loadCollisionFile && g_addImageToList) {
                 aml->Hook(reinterpret_cast<void*>(loadLevelAddr),
                           reinterpret_cast<void*>(&HookedFileLoaderLoadLevel),
                           &g_origFileLoaderLoadLevel);
                 if (g_origFileLoaderLoadLevel) {
-                    WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
-                             g_origFileLoaderLoadLevel);
+                    WriteLog("SAMP_STAGE loader hook ready (LoadLevel=%p IDE=%p COL=%p IMG=%p).",
+                             g_origFileLoaderLoadLevel,
+                             reinterpret_cast<void*>(g_loadObjectTypes),
+                             reinterpret_cast<void*>(g_loadCollisionFile),
+                             reinterpret_cast<void*>(g_addImageToList));
                 } else {
-                    WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
-                    g_sampRuntimeDatPath.clear();
-                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
+                    WriteLog("WARN: SA-MP loader hook failed; original LoadLevel pointer is null.");
+                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang.";
                 }
             } else {
-                WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
-                g_sampRuntimeDatPath.clear();
-                g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
+                WriteLog("WARN: SA-MP loader symbol missing (LoadLevel=%p IDE=%p COL=%p IMG=%p).",
+                         reinterpret_cast<const void*>(loadLevelAddr),
+                         reinterpret_cast<void*>(g_loadObjectTypes),
+                         reinterpret_cast<void*>(g_loadCollisionFile),
+                         reinterpret_cast<void*>(g_addImageToList));
+                g_state.lastStatus = "Symbol loader SA-MP tidak lengkap pada libGTASA.";
             }
         }
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));

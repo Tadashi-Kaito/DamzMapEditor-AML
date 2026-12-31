@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <set>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
+#include <iterator>
 
 namespace damz::mapedit {
 
@@ -23,6 +26,56 @@ std::string ToLower(std::string value) {
 
 bool ContainsCaseInsensitive(const std::string& haystack, const std::string& needleLower) {
     return needleLower.empty() || ToLower(haystack).find(needleLower) != std::string::npos;
+}
+
+std::string Trim(std::string value) {
+    const auto isSpace = [](unsigned char ch) { return std::isspace(ch) != 0; };
+    value.erase(value.begin(), std::find_if_not(value.begin(), value.end(), isSpace));
+    value.erase(std::find_if_not(value.rbegin(), value.rend(), isSpace).base(), value.end());
+    return value;
+}
+
+std::vector<std::string> ParseCsvFields(const std::string& line) {
+    std::vector<std::string> fields;
+    std::string field;
+    bool quoted = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char ch = line[i];
+        if (ch == '"') {
+            if (quoted && i + 1 < line.size() && line[i + 1] == '"') {
+                field.push_back('"');
+                ++i;
+            } else {
+                quoted = !quoted;
+            }
+        } else if (ch == ',' && !quoted) {
+            fields.push_back(Trim(field));
+            field.clear();
+        } else {
+            field.push_back(ch);
+        }
+    }
+    if (quoted) return {};
+    fields.push_back(Trim(field));
+    if (!fields.empty() && fields[0].size() >= 3 &&
+        static_cast<unsigned char>(fields[0][0]) == 0xEF &&
+        static_cast<unsigned char>(fields[0][1]) == 0xBB &&
+        static_cast<unsigned char>(fields[0][2]) == 0xBF) {
+        fields[0].erase(0, 3);
+        fields[0] = Trim(fields[0]);
+    }
+    return fields;
+}
+
+bool ParseModelId(const std::string& text, long minId, long maxId, long& out) {
+    const std::string value = Trim(text);
+    if (value.empty()) return false;
+    char* end = nullptr;
+    const long parsed = std::strtol(value.c_str(), &end, 10);
+    if (end == value.c_str() || *end != '\0' || parsed < minId || parsed > maxId)
+        return false;
+    out = parsed;
+    return true;
 }
 
 VehicleClass ParseVehicleClass(const std::string& value) {
@@ -89,36 +142,26 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
     size_t added = 0;
 
     while (std::getline(input, line)) {
-        if (line.empty() || line[0] == '#') continue;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-
-        std::istringstream row(line);
-        std::string typeText, idText, name, category, source, classText, modelName, aliases, pedTypeText;
-        if (!std::getline(row, typeText, ',') ||
-            !std::getline(row, idText, ',') ||
-            !std::getline(row, name, ',')) {
-            continue;
-        }
-        std::getline(row, category, ',');
-        std::getline(row, source, ',');
-        std::getline(row, classText, ',');
-        std::getline(row, modelName, ',');
-        std::getline(row, aliases, ',');
-        std::getline(row, pedTypeText, ',');
-
-        typeText = ToLower(typeText);
+        const std::string trimmedLine = Trim(line);
+        if (trimmedLine.empty() || trimmedLine[0] == '#') continue;
+        const std::vector<std::string> fields = ParseCsvFields(line);
+        if (fields.size() < 3) continue;
+        const std::string typeText = ToLower(fields[0]);
+        const std::string idText = fields[1];
+        const std::string name = fields[2];
+        const std::string category = fields.size() > 3 ? fields[3] : std::string();
+        const std::string source = fields.size() > 4 ? ToLower(fields[4]) : std::string();
+        const std::string classText = fields.size() > 5 ? fields[5] : std::string();
+        const std::string modelName = fields.size() > 6 ? fields[6] : std::string();
+        const std::string aliases = fields.size() > 7 ? fields[7] : std::string();
+        const std::string pedTypeText = fields.size() > 8 ? fields[8] : std::string();
         if (typeText != "object" && typeText != "actor" && typeText != "vehicle") continue;
-
-        char* end = nullptr;
-        const long modelId = std::strtol(idText.c_str(), &end, 10);
-        if (end == idText.c_str() || *end != '\0' || modelId < 0 || modelId > 100000 || name.empty()) {
-            continue;
-        }
-
+        long modelId = 0;
+        if (!ParseModelId(idText, 0, 100000, modelId) || name.empty()) continue;
         const EntityType type = EntityTypeFromString(typeText);
         const VehicleClass vehicleClass = ParseVehicleClass(classText);
         if (type == EntityType::Vehicle && !IsAllowedVehicleClass(vehicleClass)) continue;
-
         CatalogEntry entry;
         entry.type = type;
         entry.modelId = static_cast<int32_t>(modelId);
@@ -129,16 +172,11 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         entry.modelName = modelName.empty() ? name : modelName;
         entry.aliases = aliases;
         if (type == EntityType::Actor && !pedTypeText.empty()) {
-            char* pedEnd = nullptr;
-            const long pedType = std::strtol(pedTypeText.c_str(), &pedEnd, 10);
-            if (pedEnd != pedTypeText.c_str() && *pedEnd == '\0' && pedType >= 0 && pedType <= 31)
+            long pedType = 0;
+            if (ParseModelId(pedTypeText, 0, 31, pedType))
                 entry.pedType = static_cast<int32_t>(pedType);
         }
-
         if (entry.source == "samp_local" && entry.type == EntityType::Object) {
-            // SA-MP uses reserved/overridden model-ID ranges. When its IDE-backed
-            // catalog is present, replace any stock catalog row with the same ID
-            // instead of presenting two choices that would spawn the same model ID.
             entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
                 [&](const CatalogEntry& current) {
                     return current.type == entry.type && current.modelId == entry.modelId;
@@ -151,15 +189,109 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
                            current.modelId == entry.modelId &&
                            current.source == entry.source;
                 });
-            if (existing != entries_.end()) {
-                *existing = std::move(entry);
-            } else {
-                entries_.push_back(std::move(entry));
-            }
+            if (existing != entries_.end()) *existing = std::move(entry);
+            else entries_.push_back(std::move(entry));
         }
         ++added;
     }
     return added > 0;
+}
+
+bool EntityCatalog::LoadSampIdeCatalogFile(const std::string& path) {
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    std::string content;
+    char buffer[4096];
+    bool readOkay = true;
+    while (true) {
+        const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+        if (count) {
+            content.append(buffer, count);
+            if (content.size() > 16u * 1024u * 1024u) { readOkay = false; break; }
+        }
+        if (count < sizeof(buffer)) {
+            if (std::ferror(file)) readOkay = false;
+            break;
+        }
+    }
+    std::fclose(file);
+    if (!readOkay) return false;
+
+    std::unordered_map<int32_t, CatalogEntry> metadata;
+    for (const CatalogEntry& entry : entries_) {
+        if (entry.type == EntityType::Object && entry.source == "samp_local")
+            metadata[entry.modelId] = entry;
+    }
+
+    std::vector<CatalogEntry> ideEntries;
+    std::unordered_set<int32_t> seenIds;
+    std::istringstream input(content);
+    std::string line;
+    std::string section;
+    size_t rejectedIds = 0;
+    while (std::getline(input, line)) {
+        std::string clean = Trim(line);
+        if (clean.size() >= 3 &&
+            static_cast<unsigned char>(clean[0]) == 0xEF &&
+            static_cast<unsigned char>(clean[1]) == 0xBB &&
+            static_cast<unsigned char>(clean[2]) == 0xBF) {
+            clean.erase(0, 3);
+            clean = Trim(clean);
+        }
+        if (clean.empty() || clean[0] == '#') continue;
+        const std::string lower = ToLower(clean);
+        if (lower == "objs" || lower == "tobj" || lower == "anim" ||
+            lower == "cars" || lower == "peds" || lower == "weap" ||
+            lower == "hier" || lower == "2dfx") {
+            section = lower;
+            continue;
+        }
+        if (lower == "end") { section.clear(); continue; }
+        if (section != "objs" && section != "tobj") continue;
+        const std::vector<std::string> fields = ParseCsvFields(line);
+        if (fields.size() < 3) continue;
+        long parsedId = 0;
+        if (!ParseModelId(fields[0], 0, 19999, parsedId)) { ++rejectedIds; continue; }
+        const int32_t modelId = static_cast<int32_t>(parsedId);
+        const std::string modelName = fields[1];
+        if (modelName.empty() || !seenIds.insert(modelId).second) continue;
+
+        CatalogEntry entry;
+        const auto existing = metadata.find(modelId);
+        if (existing != metadata.end()) {
+            entry = existing->second;
+            entry.modelName = modelName;
+            if (entry.name.empty()) entry.name = modelName;
+            if (entry.category.empty() || entry.category == "Uncategorized")
+                entry.category = section == "tobj" ? "SA-MP / Time Objects" : "SA-MP / Objects";
+        } else {
+            entry.type = EntityType::Object;
+            entry.modelId = modelId;
+            entry.name = modelName;
+            entry.category = section == "tobj" ? "SA-MP / Time Objects" : "SA-MP / Objects";
+            entry.source = "samp_local";
+            entry.vehicleClass = VehicleClass::Land;
+            entry.modelName = modelName;
+        }
+        entry.type = EntityType::Object;
+        entry.modelId = modelId;
+        entry.source = "samp_local";
+        entry.vehicleClass = VehicleClass::Land;
+        ideEntries.push_back(std::move(entry));
+    }
+    if (ideEntries.empty()) {
+        std::fprintf(stderr, "DamzMapEditor: SA-MP IDE contained no valid objs/tobj entries (%zu invalid IDs).\n",
+                     rejectedIds);
+        return false;
+    }
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+        [](const CatalogEntry& entry) {
+            return entry.type == EntityType::Object && entry.source == "samp_local";
+        }), entries_.end());
+    entries_.insert(entries_.end(),
+                    std::make_move_iterator(ideEntries.begin()),
+                    std::make_move_iterator(ideEntries.end()));
+    return true;
 }
 
 bool EntityCatalog::LoadEmbeddedStockCatalog() {

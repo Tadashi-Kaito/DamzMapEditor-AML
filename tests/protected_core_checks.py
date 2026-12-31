@@ -138,16 +138,22 @@ def main() -> int:
     runtime_loader = extract_braced_block(source, "static void HookedFileLoaderLoadLevel(const char* datPath)")
     require_order(runtime_loader, "SA-MP runtime loader", (
         "IsRetailGtaDat(datPath)",
-        "original(g_sampRuntimeDatPath.c_str());",
+        "g_loadObjectTypes(g_sampIdeGamePath.c_str())",
+        "g_loadCollisionFile(g_sampColGamePath.c_str(), 0)",
+        "g_addImageToList(g_sampImgGamePath.c_str(), true)",
+        "g_sampRuntimeRegistered.store(true",
         "original(datPath);",
     ))
     require_tokens(source, "SA-MP runtime registration", (
-        "IDE ",
-        "IMG ",
-        "COLFILE 0 ",
-        "_ZN11CFileLoader9LoadLevelEPKc",
-        "sampRuntimeReady",
+        "_ZN11CFileLoader15LoadObjectTypesEPKc",
+        "_ZN11CFileLoader17LoadCollisionFileEPKch",
+        "_ZN10CStreaming14AddImageToListEPKcb",
+        "sampAssetsReady",
+        "g_sampRuntimeRegistered",
+        "modelIdValid",
     ))
+    if "sampRuntimeSpawnSupported" in read_source("src/editor_ui.cpp"):
+        raise AssertionError("SA-MP picker must not be hard-disabled in the UI")
 
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (

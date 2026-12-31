@@ -218,6 +218,62 @@ int main() {
     Check(overrideMatches == 1 && overrideSourceFound,
           "SA-MP row replaces the stock catalog row for the same model ID");
 
+    EntityCatalog ideCatalog;
+    ideCatalog.LoadBuiltInDefaults();
+    const std::string ideMetadata =
+        "object,18631,Readable SA-MP name,SA-MP / Props,samp_local,land,old_dff,alias\n"
+        "object,19000,Stale CSV row,SA-MP / Props,samp_local,land,stale_dff,\n";
+    Check(ideCatalog.LoadCatalogText(ideMetadata), "load optional SA-MP display metadata");
+    char idePath[] = "/tmp/damz-samp-ide-XXXXXX";
+    const int ideFd = ::mkstemp(idePath);
+    Check(ideFd >= 0, "create temporary SA-MP IDE");
+    ::close(ideFd);
+    {
+        std::ofstream ide(idePath, std::ios::binary);
+        ide << "\xEF\xBB\xBFobjs\r\n"
+            << "18631, actual_model_a, txd_a, 1, 100, 0\r\n"
+            << "18632, actual_model_b, txd_b, 1, 100, 0\r\n"
+            << "end\r\ntobj\r\n"
+            << "18633, timed_model, txd_t, 1, 100, 0\r\n"
+            << "end\r\nanim\r\n"
+            << "18634, animation_only, txd_anim, 1, 100, 0\r\n"
+            << "end\r\n";
+    }
+    Check(ideCatalog.LoadSampIdeCatalogFile(idePath), "load runtime SA-MP IDE definitions");
+    std::remove(idePath);
+    const auto ideObjects = ideCatalog.Filter(1, "");
+    Check(ideObjects.size() == 3, "IDE picker includes objs/tobj and excludes anim-only rows");
+    size_t id18631 = 0, id18632 = 0, id18633 = 0, staleId19000 = 0, animId18634 = 0;
+    bool preservedMetadata = false;
+    for (const CatalogEntry& entry : ideObjects) {
+        if (entry.modelId == 18631) {
+            ++id18631;
+            preservedMetadata = entry.name == "Readable SA-MP name" &&
+                                entry.modelName == "actual_model_a" &&
+                                entry.category == "SA-MP / Props";
+        }
+        if (entry.modelId == 18632 && entry.modelName == "actual_model_b") ++id18632;
+        if (entry.modelId == 18633 && entry.category == "SA-MP / Time Objects") ++id18633;
+        if (entry.modelId == 19000) ++staleId19000;
+        if (entry.modelId == 18634) ++animId18634;
+        Check(entry.source == "samp_local" && entry.type == EntityType::Object,
+              "all IDE-derived entries are SA-MP objects");
+    }
+    Check(id18631 == 1 && id18632 == 1 && id18633 == 1 &&
+              staleId19000 == 0 && animId18634 == 0 && preservedMetadata,
+          "runtime IDE IDs reconcile exactly with CSV metadata");
+
+    EntityCatalog csvRobust;
+    csvRobust.LoadBuiltInDefaults();
+    Check(csvRobust.LoadCatalogText(
+              "\xEF\xBB\xBF object , 18640 , \"Quoted, SA-MP Object\" , Props , samp_local , land , model_name , alias\r\n"),
+          "parse BOM, spaces, quoted comma fields and CRLF");
+    const auto robustObject = csvRobust.Filter(1, "18640");
+    Check(robustObject.size() == 1 &&
+              robustObject[0].name == "Quoted, SA-MP Object" &&
+              robustObject[0].source == "samp_local",
+          "robust CSV row preserves SA-MP model ID and source");
+
     std::cout << "catalog_tests: PASS\n";
     return 0;
 }
