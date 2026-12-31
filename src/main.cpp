@@ -2350,11 +2350,18 @@ ON_MOD_LOAD() {
                 aml->Hook(reinterpret_cast<void*>(loadLevelAddr),
                           reinterpret_cast<void*>(&HookedFileLoaderLoadLevel),
                           &g_origFileLoaderLoadLevel);
-                WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
-                         g_origFileLoaderLoadLevel);
+                if (g_origFileLoaderLoadLevel) {
+                    WriteLog("Hooked CFileLoader::LoadLevel for pre-stream SA-MP registration (original=%p).",
+                             g_origFileLoaderLoadLevel);
+                } else {
+                    WriteLog("WARN: CFileLoader::LoadLevel hook did not return an original function; SA-MP runtime registration disabled.");
+                    g_sampRuntimeDatPath.clear();
+                    g_state.lastStatus = "Hook loader SA-MP gagal dipasang; objek custom belum bisa spawn.";
+                }
             } else {
                 WriteLog("WARN: CFileLoader::LoadLevel symbol unavailable; SA-MP runtime registration disabled.");
                 g_sampRuntimeDatPath.clear();
+                g_state.lastStatus = "Symbol loader SA-MP tidak tersedia; objek custom belum bisa spawn.";
             }
         }
         g_findPlayerPed       = reinterpret_cast<FindPlayerPedFn>(aml->GetSym(gameLib, "_Z13FindPlayerPedi"));
