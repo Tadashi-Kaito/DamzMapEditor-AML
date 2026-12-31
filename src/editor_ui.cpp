@@ -1233,7 +1233,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                 ImGui::TextDisabled("Model ID: %d  |  %d / %zu",
                                     candidate->modelId, current + 1, visible.size());
                 if (candidate->source == "samp_local") {
-                    ImGui::TextDisabled("SA-MP virtual | Base GTA: %d",
+                    ImGui::TextDisabled("SA-MP Model ID | Base GTA: %d",
                                         candidate->baseModelId);
                     ImGui::TextDisabled("DFF: %s | TXD: %s",
                                         candidate->dffFile.c_str(),
