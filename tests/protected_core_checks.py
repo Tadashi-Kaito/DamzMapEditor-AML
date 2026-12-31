@@ -141,6 +141,12 @@ expect(callbacks, "mapping lifecycle", (
     "g_callbacks.onTransformCancel", "g_callbacks.onDeleteSelected",
     "SaveSlotAtomic", "LoadSlotIntoWorld", "UnloadSlotFromWorld", "EnqueueWorldCommand",
 ))
+expect(UI, "SA-MP live picker keeps its dedicated catalogue filter", (
+    'ent->source == "samp_local" ? 3 : state.catalogTypeFilter',
+    "catalog.FilterIndices(navigationTypeFilter",
+    "nav.typeFilter != navigationTypeFilter",
+))
+
 expect(UI, "object/vehicle transform UI", (
     'DrawSegTab("Objek"', 'DrawSegTab("Kendaraan"',
     "ent->type == EntityType::Object", "drawMovementControls()",

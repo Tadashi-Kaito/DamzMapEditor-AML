@@ -1176,13 +1176,17 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
         static NavigationCache nav;
         const std::string navQuery(state.searchQuery);
         const std::string navCategory(state.catalogCategoryFilter);
+        // The live picker must use the same source partition as the selected entity.
+        // SA-MP virtual objects are intentionally excluded from stock filter 0/1.
+        const int32_t navigationTypeFilter =
+            ent->source == "samp_local" ? 3 : state.catalogTypeFilter;
         if (nav.catalog != &catalog || nav.catalogSize != catalog.All().size() ||
-            nav.typeFilter != state.catalogTypeFilter ||
+            nav.typeFilter != navigationTypeFilter ||
             nav.query != navQuery ||
             nav.category != navCategory || nav.entityType != ent->type ||
             nav.modelId != ent->modelId || nav.source != ent->source ||
             nav.pendingIndex != state.pendingCatalogIndex) {
-            nav.visible = catalog.FilterIndices(state.catalogTypeFilter,
+            nav.visible = catalog.FilterIndices(navigationTypeFilter,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
             nav.current = -1;
@@ -1206,7 +1210,7 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
             }
             nav.catalog = &catalog;
             nav.catalogSize = catalog.All().size();
-            nav.typeFilter = state.catalogTypeFilter;
+            nav.typeFilter = navigationTypeFilter;
             nav.query = navQuery;
             nav.category = navCategory;
             nav.entityType = ent->type;
