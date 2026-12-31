@@ -40,6 +40,17 @@ static bool IsSampObjectEntry(const CatalogEntry& entry) {
     return entry.type == EntityType::Object && entry.source == "samp_local";
 }
 
+static void FilterObjectPageIndices(std::vector<size_t>& indices,
+                                    const EntityCatalog& catalog,
+                                    bool sampPage) {
+    const auto& entries = catalog.All();
+    indices.erase(std::remove_if(indices.begin(), indices.end(),
+        [&](size_t index) {
+            if (index >= entries.size()) return true;
+            return IsSampObjectEntry(entries[index]) != sampPage;
+        }), indices.end());
+}
+
 static MapEntity* FindSelectedEntity(EditorState& state) {
     if (!state.hasSelection) return nullptr;
     for (MapEntity& e : state.entities) {
@@ -887,11 +898,8 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
                                                state.searchQuery,
                                                state.catalogCategoryFilter);
         if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
-            cache.indices.erase(std::remove_if(cache.indices.begin(), cache.indices.end(),
-                [&](size_t index) {
-                    const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
-                    return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
-                }), cache.indices.end());
+            FilterObjectPageIndices(cache.indices, catalog,
+                                    state.catalogTypeFilter == 4);
         }
         cache.source = &catalog;
         cache.sourceSize = sourceSize;
@@ -925,7 +933,10 @@ static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, con
         if (TouchButton("Atur ulang filter", ImVec2(-1.0f, 38.0f * s))) {
             state.catalogCategoryFilter[0] = '\\0';
             state.searchQuery[0] = '\\0';
-            cache.indices = catalog.FilterIndices(state.catalogTypeFilter, "", "");
+            cache.indices.clear();
+            // Invalidate the cached filter so the next frame rebuilds it with
+            // the same SA-MP-vs-stock source isolation as the normal path.
+            cache.typeFilter = -1;
             cache.query.clear();
             cache.category.clear();
         }
@@ -1060,11 +1071,8 @@ static void DrawTransformGizmo(EditorState& state, const EntityCatalog& catalog,
                                                 state.searchQuery,
                                                 state.catalogCategoryFilter);
             if (state.catalogTypeFilter == 1 || state.catalogTypeFilter == 4) {
-                nav.visible.erase(std::remove_if(nav.visible.begin(), nav.visible.end(),
-                    [&](size_t index) {
-                        const bool isSamp = IsSampObjectEntry(catalog.All()[index]);
-                        return state.catalogTypeFilter == 4 ? !isSamp : isSamp;
-                    }), nav.visible.end());
+                FilterObjectPageIndices(nav.visible, catalog,
+                                        state.catalogTypeFilter == 4);
             }
             if (ent->type == EntityType::Actor && state.actorGenderFilter != 0) {
                 const ActorGenderCategory wanted = static_cast<ActorGenderCategory>(

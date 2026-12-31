@@ -12,6 +12,7 @@ public:
     void LoadBuiltInDefaults();
     bool LoadCustomCatalogFile(const std::string& path);
     bool LoadCatalogText(const std::string& content);
+    bool LoadSampIdeCatalogFile(const std::string& path);
     bool LoadEmbeddedStockCatalog();
 
     const std::vector<CatalogEntry>& All() const { return entries_; }

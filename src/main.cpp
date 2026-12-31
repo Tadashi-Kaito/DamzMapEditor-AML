@@ -2395,13 +2395,23 @@ ON_MOD_LOAD() {
     // their dedicated engine APIs during the game's GTA.DAT initialization.
     const bool loadedCustom = g_catalog.LoadCustomCatalogFile(
         g_state.dataRoot + "/SA-MP/catalog.csv");
+    // Reconcile picker IDs against the exact definitions loaded by GTA from
+    // SAMP.ide. This fills missing rows and removes stale CSV-only IDs.
+    const bool loadedSampIdeCatalog = g_catalog.LoadSampIdeCatalogFile(
+        g_state.dataRoot + "/SA-MP/SAMP.ide");
     BuildLodObjectModelIndex();
     SetupCallbacks();
     RefreshSlotList();
 
-    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampRuntimeAssets=%d, entries=%zu).",
+    size_t sampObjectCount = 0;
+    for (const CatalogEntry& entry : g_catalog.All()) {
+        if (entry.type == EntityType::Object && entry.source == "samp_local")
+            ++sampObjectCount;
+    }
+    WriteLog("OnModLoad ready (root=%s, stockObjects=%d, customCatalog=%d, sampIdeCatalog=%d, sampObjects=%zu, sampRuntimeAssets=%d, entries=%zu).",
              g_state.dataRoot.c_str(), loadedStockObjects ? 1 : 0,
-             loadedCustom ? 1 : 0, sampAssetsReady ? 1 : 0,
+             loadedCustom ? 1 : 0, loadedSampIdeCatalog ? 1 : 0,
+             sampObjectCount, sampAssetsReady ? 1 : 0,
              g_catalog.All().size());
     if (loadedCustom && !sampAssetsReady) {
         g_state.lastStatus = "Katalog SA-MP terbaca, tetapi paket runtime IDE/IMG/COL belum lengkap.";
