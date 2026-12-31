@@ -188,9 +188,14 @@ def main() -> int:
     catalog_ui = extract_braced_block(ui_source, "static void DrawCatalogTab(EditorState& state, const EntityCatalog& catalog, const EditorUiCallbacks& cb, float s)")
     require_tokens(catalog_ui, "SA-MP catalog filter UI", (
         'DrawSegTab("SA-MP", sampOnly',
+        'DrawSegTab("Obj", !sampOnly',
+        'filterGap * 4.0f) / 5.0f',
         'cache.sampOnly != sampOnly',
         'catalog.All()[index].source != "samp_local"',
+        'if (sampOnly) kindLabel = "SA-MP";',
     ))
+    if "ImGui::BeginDisabled(sampOnly)" in catalog_ui:
+        raise AssertionError("SA-MP mode still disables ordinary catalog tabs")
 
     enqueue = extract_braced_block(source, "static void EnqueueWorldCommand(const WorldCommand& cmd)")
     require_tokens(enqueue, "EnqueueWorldCommand", (
