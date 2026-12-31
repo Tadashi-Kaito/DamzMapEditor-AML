@@ -143,6 +143,28 @@ def main() -> int:
         "g_worldCmdQueue.push_back(cmd);",
     ))
 
+    lod_index = extract_braced_block(source, "static void BuildLodObjectModelIndex()")
+    require_tokens(lod_index, "BuildLodObjectModelIndex", (
+        "entry.type != EntityType::Object",
+        "entry.modelName[0]",
+        "g_lodObjectModelIds.insert(entry.modelId)",
+        "g_lodObjectModelIds.insert(3553)",
+    ))
+
+    cover_hook = extract_braced_block(source, "static bool HookedCanBeUsedToTakeCoverBehind(void* object)")
+    require_tokens(cover_hook, "HookedCanBeUsedToTakeCoverBehind", (
+        "g_lodObjectModelIds.find(modelId)",
+        "return false;",
+        "g_origCanBeUsedToTakeCoverBehind",
+    ))
+
+    on_mod_load = extract_braced_block(source, "ON_MOD_LOAD()")
+    require_tokens(on_mod_load, "ON_MOD_LOAD", (
+        "BuildLodObjectModelIndex();",
+        "_ZN7CObject26CanBeUsedToTakeCoverBehindEv",
+        "HookedCanBeUsedToTakeCoverBehind",
+    ))
+
     print("protected_core_checks: PASS")
     return 0
 
