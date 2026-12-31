@@ -1,6 +1,7 @@
 # DamzMapEditor SA-MP simple object manifest
 # Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile
 # IDs are SA-MP virtual object IDs in the range -1000..-30000.
-# Copy DFF to SA-MP/models and TXD to SA-MP/textures.
-# baseModelId is a stock GTA object used for collision and fallback.
-object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd
+# Copy matching DFF/TXD files to SA-MP/models and SA-MP/textures.
+# Matching basenames are auto-discovered; use this row when a DFF uses a differently named/shared TXD.
+# 1225 is a verified stock fallback object. Select another stock object for a better approximate collision shape.
+object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,1225,wallzzz.dff,wallzzz.txd
