@@ -2,7 +2,7 @@ name: Build DamzMapEditor AML
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/samp-col-buffer-overflow ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
