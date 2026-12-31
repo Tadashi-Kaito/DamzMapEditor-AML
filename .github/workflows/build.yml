@@ -74,17 +74,10 @@ jobs:
           mkdir -p dist/package/SA-MP/models dist/package/SA-MP/textures dist/package/SA-MP/collision
           install -m 0644 build/arm64-v8a/libDamzMapEditor64.so dist/package/libDamzMapEditor64.so
           # The stock GTA object catalog is embedded in the plugin at build time; do not ship a duplicate CSV.
-          # Include a redistributable SA-MP 0.3.DL sample model (MIT-licensed source).
-          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.dff -o dist/package/SA-MP/models/tde.dff
-          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/models/tde.txd -o dist/package/SA-MP/textures/tde.txd
-          curl -fL --retry 3 https://raw.githubusercontent.com/dockfries/nte/main/LICENSE -o dist/package/SA-MP/ASSET-LICENSE-MIT.txt
-          cat > dist/package/SA-MP/objects.csv <<'EOF'
-          # DamzMapEditor SA-MP simple object sample
-          # Format: type,modelId,name,category,source,vehicleClass,modelName,aliases,baseModelId,dffFile,txdFile
-          object,-2000,TextDraw Editor Sample,SA-MP Sample,samp_local,land,tde,tde,19379,tde.dff,tde.txd
-          EOF
-          test -s dist/package/SA-MP/models/tde.dff
-          test -s dist/package/SA-MP/textures/tde.txd
+          # Ship the SA-MP manifest template and asset instructions only.
+          # Third-party game model binaries are not redistributed by this project.
+          install -m 0644 catalog/samp_objects.example.csv dist/package/SA-MP/objects.csv.example
+          install -m 0644 catalog/SA-MP-ASSET-GUIDE.md dist/package/SA-MP/README.txt
           # Keep the ZIP focused on the plugin and runtime SA-MP assets.
           (cd dist/package && zip -qr ../DamzMapEditor64.zip .)
           unzip -l dist/DamzMapEditor64.zip
