@@ -822,8 +822,8 @@ static void EnsureSampManifestTemplate() {
         "# modelId: SA-MP virtual ID (-1000..-30000) or positive database ID (18632..19999)\n"
         "# baseModelId: verified stock GTA object used for collision and fallback; required\n"
         "# Place DFF in SA-MP/models and TXD in SA-MP/textures.\n"
-        "# Example (uncomment after copying both files):\n"
-        "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,19379,wallzzz.dff,wallzzz.txd\n",
+        "// Example (uncomment after copying both files):\n"
+        "# object,-2000,Custom Wall,SA-MP Custom,samp_local,land,wallzzz,wall,1225,wallzzz.dff,wallzzz.txd\n",
         file);
     if (std::fclose(file) != 0) {
         WriteLog("WARN: failed to finish SA-MP manifest template: %s.", path.c_str());
@@ -1279,8 +1279,27 @@ static bool IsSampCustomObject(const WorldCommand& command) {
     return virtualId || databaseId;
 }
 
+static bool IsKnownStockObjectModelId(int32_t modelId) {
+    return std::any_of(g_catalog.All().begin(), g_catalog.All().end(),
+        [&](const CatalogEntry& entry) {
+            return entry.type == EntityType::Object &&
+                   entry.source == "sa_stock" &&
+                   entry.modelId == modelId;
+        });
+}
+
+static int32_t ResolveSampBaseModelId(int32_t requestedBaseModelId) {
+    constexpr int32_t kDefaultSampBaseModelId = 1225;
+    if (IsKnownStockObjectModelId(requestedBaseModelId))
+        return requestedBaseModelId;
+    return IsKnownStockObjectModelId(kDefaultSampBaseModelId)
+        ? kDefaultSampBaseModelId : -1;
+}
+
 static int32_t GetEngineModelId(const WorldCommand& command) {
-    return IsSampCustomObject(command) ? command.baseModelId : command.modelId;
+    return IsSampCustomObject(command)
+        ? ResolveSampBaseModelId(command.baseModelId)
+        : command.modelId;
 }
 
 static bool IsSafeSampAssetName(const std::string& name, const char* extension) {
@@ -1314,15 +1333,9 @@ static bool EnsureSampModelTemplate(const WorldCommand& command) {
         return false;
     }
 
-    const bool hasStockBaseObject = std::any_of(
-        g_catalog.All().begin(), g_catalog.All().end(),
-        [&](const CatalogEntry& entry) {
-            return entry.type == EntityType::Object &&
-                   entry.source == "sa_stock" &&
-                   entry.modelId == command.baseModelId;
-        });
-    if (!hasStockBaseObject) {
-        WriteLog("SA-MP base model %d is not a known stock object model.", command.baseModelId);
+    if (!IsKnownStockObjectModelId(command.baseModelId)) {
+        WriteLog("SA-MP base model %d could not be resolved to a stock object model.",
+                 command.baseModelId);
         return false;
     }
 
@@ -1507,7 +1520,24 @@ static void FlushWorldCommands() {
             const bool isObject = c.type == EntityType::Object;
             const bool isVehicle = c.type == EntityType::Vehicle;
             const bool isSampObject = IsSampCustomObject(c);
-            const int32_t engineModelId = GetEngineModelId(c);
+            int32_t engineModelId = GetEngineModelId(c);
+            if (isSampObject && engineModelId >= 0 && engineModelId != c.baseModelId) {
+                WriteLog("WARN: SA-MP manifest base %d is not a bundled stock object; "
+                         "using safe fallback base %d for virtual model %d.",
+                         c.baseModelId, engineModelId, c.modelId);
+                c.baseModelId = engineModelId;
+                std::lock_guard<std::mutex> stateLock(g_stateMutex);
+                for (MapEntity& entity : g_state.entities) {
+                    if (entity.key == c.key && entity.source == "samp_local" &&
+                        entity.modelId == c.modelId) {
+                        entity.baseModelId = engineModelId;
+                        if (g_state.backup.valid && g_state.backup.key == c.key)
+                            g_state.backup.baseModelId = engineModelId;
+                        SetSlotFlag(g_state.dirtySlots, c.key.ownerSlot, true);
+                        break;
+                    }
+                }
+            }
             const bool modelIdValid =
                 engineModelId >= 0 && engineModelId < 20000 &&
                 (isSampObject || (c.modelId >= 0 && c.modelId < 20000));
@@ -2080,7 +2110,7 @@ static void SetupCallbacks() {
             g_catalog.All()[static_cast<size_t>(g_state.pendingCatalogIndex)];
         const int32_t chosenEngineModelId =
             chosen.source == "samp_local"
-                ? chosen.baseModelId : chosen.modelId;
+                ? ResolveSampBaseModelId(chosen.baseModelId) : chosen.modelId;
         if (!selected->gameEntity || selected->liveType != chosen.type ||
             selected->liveModelId != chosenEngineModelId) {
             g_state.lastStatus = "Preview model belum berhasil dimuat. Tunggu sampai aktor/model berubah, lalu tekan Pilih lagi.";
