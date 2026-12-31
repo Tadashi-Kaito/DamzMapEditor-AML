@@ -116,6 +116,15 @@ bool EntityCatalog::LoadCatalogText(const std::string& content) {
         }
 
         const EntityType type = EntityTypeFromString(typeText);
+        const std::string normalizedName = ToLower(name);
+        const std::string normalizedModelName = ToLower(modelName.empty() ? name : modelName);
+        // ID 18631 is SA-MP's internal "NoModelFile" sentinel. It is not a
+        // placeable model and must never appear in the user-facing spawn catalog.
+        if (type == EntityType::Object && source == "samp_local" &&
+            (modelId == 18631 || normalizedName == "no model file" ||
+             normalizedName == "nomodelfile" || normalizedModelName == "nomodelfile")) {
+            continue;
+        }
         const VehicleClass vehicleClass = ParseVehicleClass(classText);
         if (type == EntityType::Vehicle && !IsAllowedVehicleClass(vehicleClass)) continue;
 
